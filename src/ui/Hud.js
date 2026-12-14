@@ -11,7 +11,7 @@ export const CONTROLS = [
   ['Q / E', 'Um die Ecke spaehen (peeken)'], ['Q + E (geduckt)', 'Ueber die Deckung spaehen'],
   ['Linke Maus', 'Schiessen / Zustechen / Granate'], ['Rechte Maus', 'Zielen / schwerer Stich / Granate rollen'],
   ['R', 'Nachladen'], ['R (halten)', 'Magazin pruefen'], ['B', 'Feuermodus (AK)'], ['F', 'Taschenlampe'], ['G', 'Schnellwurf Granate'], ['V', 'Messer'],
-  ['1 2 3 4', 'Glock / AK / Messer / Granate'], ['T (halten)', 'Ziel sichern (Angreifer, Team-Runden)'], ['Tab (halten)', 'Punkte'],
+  ['1 2 3 4', 'Glock / AK / Messer / Granate'], ['T (halten)', 'Ziel sichern (Angreifer, Team-Runden)'], ['Tab (halten)', 'Punkte'], ['M', 'Taktische 3D-Karte (ohne Gegner)'],
   ['Linke Maus (tot)', 'Zuschauen: naechster Mitspieler'], ['H', 'Hilfe ein/aus'], ['ESC', 'Pause / Team wechseln'],
 ];
 

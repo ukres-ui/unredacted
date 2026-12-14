@@ -14,6 +14,7 @@ import { GrenadeSystem } from '../weapons/Grenade.js';
 import { Flashlight } from '../weapons/Flashlight.js';
 import { Hud } from '../ui/Hud.js';
 import { Menu } from '../ui/Menu.js';
+import { MapView } from '../ui/MapView.js';
 import { Net } from '../net/Net.js';
 import { Avatars } from '../net/Avatars.js';
 import { MODES, WEAPON_IDS, TEAM_NAME } from '../shared/Room.js';
@@ -95,6 +96,8 @@ export class Game {
       this.fx.prewarm(warm);
       for (const a of this.avatars.list) a.root.visible = true;
       try { await this.engine.renderer.compileAsync(this.engine.scene, this.engine.camera); } catch (e) { /* egal */ }
+      this.mapView = new MapView(this);
+      await this.mapView.warm();
       for (const a of this.avatars.list) a.root.visible = false;
       warm.removeFromParent();
       this.fx.chunkList?.forEach((c) => { this.physics.removeBody(c.body); c.mesh.removeFromParent(); });
@@ -173,6 +176,7 @@ export class Game {
   }
 
   leave() {
+    if (this.mapView) this.mapView.toggle(false);
     this.net.close();
     this.avatars.clear();
     this.grenades.clear();
@@ -187,6 +191,7 @@ export class Game {
 
   pause() {
     if (this.state !== 'play' && this.state !== 'dead') return;
+    if (this.mapView) this.mapView.toggle(false);
     this.paused = true;
     this.menu.show('pause');
   }
@@ -382,8 +387,10 @@ export class Game {
     if (this.state === 'play' || this.state === 'dead') {
       const ph = this.net.meta ? this.net.meta.ph : 'live';
       this.player.frozen = ph === 'prep';
+      // Taste M: taktische 3D-Karte
+      if (i.hit('map') && !this.paused) this.mapView.toggle();
       if (this.state === 'play' && !this.paused) {
-        this.player.look(i.mouse.dx, i.mouse.dy);
+        if (!this.mapView.open) this.player.look(i.mouse.dx, i.mouse.dy);
         this.player.readInput();
         if (i.hit('help')) this.hud.toggleHelp();
       } else this.player.moveInput.set(0, 0);
@@ -423,7 +430,10 @@ export class Game {
       this.flashlight.update(real);
     }
     if (this.state === 'play') this.engine.adaptResolution(real);
-    this.engine.render(real, this.time);
+    if (this.mapView && this.mapView.open && (this.state === 'play' || this.state === 'dead')) {
+      this.mapView.update(real);
+      this.mapView.render();
+    } else this.engine.render(real, this.time);
     i.endFrame();
   }
 }

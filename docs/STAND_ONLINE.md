@@ -23,6 +23,12 @@
 - **Bild:** Umgebungsverdeckung (GTAO, abschaltbar), kräftigere Oberflächen-Normalen, radialer Verwischer beim Rückstoß.
 - Recherche: Bodycam setzt auf Lumen-Licht, Megascans und viele Nachlade-Varianten mit Fehlern; Unrecord auf freies Zielen, Kamera, die den Händen verzögert folgt, und Bewegungsunschärfe beim Rückstoß. Fotogrammetrie-Menschen wie dort gibt es frei nur mit Anmeldung (Sketchfab/Mixamo) – deshalb Figuren aus dem vorhandenen Bestand.
 
+## Nachtrag 2: Taktische 3D-Karte (Taste M) und Foto-Oberflächen
+- **Taste M = taktische Karte** (`src/ui/MapView.js`): die echte 3D-Welt von schräg oben als aufgeschnittenes Architekturmodell (Dächer/obere Etage weggeschnitten, Wandschnitte dunkel mit hellen Kanten wie ein Bauplan). Maus dreht/kippt, Mausrad zoomt, Linksklick wechselt Erdgeschoss/Obergeschoss. Eingezeichnet: du (Pfeil, Blickkegel, Lichtstrahl), Mitspieler (blau, mit Namen), Ziele (Team-Runden). **Gegner werden nie angezeigt.** Während die Karte offen ist, kann man nicht schießen, aber weiterlaufen.
+- **Oberflächen** (`src/world/Materials.js`, `enhanceSurface`): Kachelmuster gebrochen, großflächige Verschmutzung, Schmutzkante unten an Wänden, spiegelnde Pfützen auf Straße/Pflaster/Hof (Lampen spiegeln sich).
+- **Texturen**: alle Poly-Haven-Texturen jetzt in 2K. Neue Foto-Decals von ambientCG (CC0): Wasser- und Schmutzläufe an Wänden, Gully-/Schachtdeckel, Asphaltschäden, Reifenspuren (`public/assets/decals/`, Werkzeug `tools/fetch_hq.py`).
+- Sketchfab-Downloads gehen nur mit Konto/Token – deshalb Poly Haven und ambientCG (frei, ohne Anmeldung).
+
 ## Dateien
 - `src/shared/maps/ruine.js`, `src/shared/maps/hof.js` – Karten als Quader (Client und Server identisch), Spawns, Ziele, Wegpunkte
 - `src/shared/collide.js` – Sichtlinien/Kugel-Prüfung auf dem Server
@@ -30,7 +36,8 @@
 - `server/worker.js` + `wrangler.toml` – Cloudflare
 - `src/net/Net.js` – Verbindung, Offline-Raum, Interpolation (100 ms)
 - `src/net/Avatars.js` – andere Spieler/Bots (Figur, Animation, Waffe, Ragdoll, Schritte, Lampen, Treffer)
-- `src/world/Level.js` – baut die Ruine aus map.js
+- `src/world/Level.js` – baut die Karte aus `src/shared/maps/<id>.js` (inkl. Decals)
+- `src/ui/MapView.js` – taktische 3D-Karte (M)
 - `src/core/Game.js`, `src/ui/Hud.js`, `src/ui/Menu.js`, `index.html`, `src/style.css`
 - `src/player/Player.js`, `src/weapons/*` – Peeken, freies Zielen, Nachladen, Treffer an den Server
 

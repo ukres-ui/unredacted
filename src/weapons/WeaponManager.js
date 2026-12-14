@@ -281,7 +281,7 @@ export class WeaponManager {
     const i = g.input;
     const p = g.player;
     // Eingaben
-    if (!p.dead && g.state === 'play') {
+    if (!p.dead && g.state === 'play' && !(g.mapView && g.mapView.open)) {
       if (i.hit('w1')) this.switchTo(0);
       if (i.hit('w2')) this.switchTo(1);
       if (i.hit('w3')) this.switchTo(2);

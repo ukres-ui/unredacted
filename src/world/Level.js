@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
-import { createMaterials, boxGeometry } from './Materials.js';
+import { SURFACE, createMaterials, boxGeometry } from './Materials.js';
 import { G, groups } from '../core/Physics.js';
 import { getMap } from '../shared/maps/index.js';
 
@@ -51,6 +51,7 @@ export class Level {
     const keys = new Set(['metal', 'plywood', 'concrete', 'grass', 'gravel', 'iron', this.M.ENV.ground]);
     for (const b of this.M.BOX_LIST) if (b.mat) keys.add(b.mat);
     for (const g of this.M.GROUND_PATCHES) keys.add(g.mat);
+    SURFACE.uFloor2.value = this.M.FLOOR2;
     this.mats = await createMaterials(this.assets, keys);
     await this._environment();
     onStep && onStep();
@@ -58,6 +59,7 @@ export class Level {
     this._groundVisual();
     this._glass();
     await this._graffiti();
+    await this._decals();
     this._objectiveMarks();
     await this._props();
     this._lights();
@@ -240,6 +242,91 @@ export class Level {
       m.position.set((o.min[0] + o.max[0]) / 2, o.min[1] + 0.55, (o.min[2] + o.max[2]) / 2);
       this.scene.add(m);
       this.objMarks.push(m);
+    }
+  }
+
+  // ---------------------------------------------------------------- Decals (ambientCG, CC0)
+  // Echte, fotografierte Wasser- und Rostlaeufe an Waenden, Schachtdeckel, Asphaltschaeden, Reifenspuren.
+  async _decals() {
+    const A = this.assets, MAP = this.M;
+    const LEAK = ['Leaking013A', 'Leaking015A', 'Leaking017A', 'Leaking019A', 'Leaking012B', 'Leaking016C'];
+    const load = async (id) => {
+      const [col, nor] = await Promise.all([A.texture(`assets/decals/${id}/col.webp`, { srgb: true }).catch(() => null),
+        A.texture(`assets/decals/${id}/nor.webp`).catch(() => null)]);
+      if (!col) return null;
+      col.anisotropy = 4;
+      return new THREE.MeshStandardMaterial({ map: col, normalMap: id.startsWith('Leak') ? null : nor, transparent: true, depthWrite: false,
+        roughness: id.startsWith('Leak') ? 0.42 : 0.85,
+        polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, envMapIntensity: 0.15 });
+    };
+    const ids = [...LEAK, 'ManholeCover010', 'ManholeCover011', 'AsphaltDamage001', 'TireTracks001'];
+    const mats = {};
+    (await Promise.all(ids.map(load))).forEach((m, i) => { if (m) mats[ids[i]] = m; });
+    const leaks = LEAK.filter((id) => mats[id]);
+    // Zufall mit festem Startwert: jede Runde sieht gleich aus
+    let seed = 1337;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const solid = MAP.BOX_LIST.filter((b) => b.vis && b.kind !== 'bush' && b.kind !== 'deco');
+    const inside = (x, y, z) => solid.some((b) => x > b.min[0] && x < b.max[0] && y > b.min[1] && y < b.max[1] && z > b.min[2] && z < b.max[2]);
+    const groups = {};
+    const add = (id, pos, quat, w, h) => { (groups[id] = groups[id] || []).push(new THREE.Matrix4().compose(pos, quat, new THREE.Vector3(w, h, 1))); };
+    const q = new THREE.Quaternion(), e = new THREE.Euler();
+    // 1) Laeufe an Waenden: von der Oberkante (Dach, Fenstersturz) nach unten
+    if (leaks.length) {
+      let n = 0;
+      const walls = solid.filter((b) => (b.kind === 'wall' || b.kind === 'wood') && b.max[1] - b.min[1] > 1.4);
+      for (const b of walls) {
+        if (n > 70) break;
+        const sx = b.max[0] - b.min[0], sz = b.max[2] - b.min[2], sy = b.max[1] - b.min[1];
+        const alongX = sx > sz;
+        const len = alongX ? sx : sz;
+        if (len < 1.3) continue;
+        for (const side of [-1, 1]) {
+          if (rnd() > 0.38) continue;
+          const w = Math.min(len - 0.2, 0.9 + rnd() * 1.6), h = Math.min(sy, w * (0.9 + rnd() * 0.6));
+          const t = (len - w) * rnd() + w / 2;
+          const cy = b.max[1] - h / 2 - 0.02;
+          const pos = alongX ? new THREE.Vector3(b.min[0] + t, cy, side > 0 ? b.max[2] + 0.004 : b.min[2] - 0.004)
+            : new THREE.Vector3(side > 0 ? b.max[0] + 0.004 : b.min[0] - 0.004, cy, b.min[2] + t);
+          // nicht in andere Bauteile hinein (Wand ist dort verdeckt) und nicht ins Leere unter der Erde
+          const probe = pos.clone().add(alongX ? new THREE.Vector3(0, 0, side * 0.12) : new THREE.Vector3(side * 0.12, 0, 0));
+          if (inside(probe.x, cy, probe.z) || inside(probe.x, b.max[1] - 0.1, probe.z) || cy - h / 2 < -0.05) continue;
+          e.set(0, alongX ? (side > 0 ? 0 : Math.PI) : (side > 0 ? Math.PI / 2 : -Math.PI / 2), 0);
+          q.setFromEuler(e);
+          add(leaks[(n + (rnd() * 3 | 0)) % leaks.length], pos, q.clone(), w, h);
+          n++;
+        }
+      }
+    }
+    // 2) Boden: Schachtdeckel, Asphaltschaeden, Reifenspuren auf Strasse/Pflaster/Kies
+    const flat = (id, x, z, size, rot, h = size) => {
+      if (!mats[id] || inside(x, 0.3, z)) return;
+      e.set(-Math.PI / 2, 0, rot); q.setFromEuler(e);
+      add(id, new THREE.Vector3(x, 0.012, z), q.clone(), size, h);
+    };
+    const pads = MAP.GROUND_PATCHES.filter((p) => p.mat === 'asphalt' || p.mat === 'gravel' || p.mat === 'pavement');
+    pads.forEach((p, i) => {
+      const x0 = Math.min(p.min[0], p.max[0]), x1 = Math.max(p.min[0], p.max[0]), z0 = Math.min(p.min[1], p.max[1]), z1 = Math.max(p.min[1], p.max[1]);
+      const at = () => [x0 + 1 + rnd() * Math.max(0.1, x1 - x0 - 2), z0 + 1 + rnd() * Math.max(0.1, z1 - z0 - 2)];
+      if (p.mat !== 'pavement') {
+        let [x, z] = at(); flat(i % 2 ? 'ManholeCover010' : 'ManholeCover011', x, z, 0.9, rnd() * 6);
+        [x, z] = at(); flat('AsphaltDamage001', x, z, 2.2 + rnd() * 1.5, rnd() * 6);
+        [x, z] = at(); flat('AsphaltDamage001', x, z, 1.6 + rnd(), rnd() * 6);
+      }
+      if (p.mat === 'asphalt' && x1 - x0 > 20) for (let k = 0; k < 3; k++) { const [x, z] = at(); flat('TireTracks001', x, z, 4.4, (rnd() - 0.5) * 0.3, 1.1); }
+    });
+    if (MAP.ENV.ground === 'cobble') {
+      flat('ManholeCover011', MAP.W(30), MAP.Z(27), 0.8, 0.4);
+    }
+    const plane = new THREE.PlaneGeometry(1, 1);
+    for (const [id, list] of Object.entries(groups)) {
+      const im = new THREE.InstancedMesh(plane, mats[id], list.length);
+      list.forEach((m, i) => im.setMatrixAt(i, m));
+      im.receiveShadow = true;
+      im.renderOrder = 1;
+      im.computeBoundingSphere();
+      im.name = 'decal_' + id;
+      this.scene.add(im);
     }
   }
 

@@ -169,3 +169,26 @@ button:disabled { color: #55534f; cursor: default; }
 #board tr.me td { color: #ffd25a; }
 #board tr.dead td { opacity: 0.45; }
 #servers .srv .sm i { font-style: normal; color: rgba(230,225,210,0.55); font-size: 10px; letter-spacing: 0.16em; }
+
+/* ---------------- Taktische Karte (M) ---------------- */
+#mapui { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.18s ease-out; }
+#mapui.show { opacity: 1; }
+#mapui .mframe { position: absolute; inset: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(4,6,9,0.75) 100%),
+              repeating-linear-gradient(0deg, rgba(255,255,255,0.018) 0 1px, transparent 1px 3px); }
+#mapui .mhead { position: absolute; left: 32px; top: 26px; font: 12px 'Consolas', monospace; letter-spacing: 0.24em; color: rgba(240,232,210,0.9); text-shadow: 0 0 6px #000; }
+#mapui .mhead .mt { color: #ffd25a; margin-right: 14px; }
+#mapui .mhead .sep { margin: 0 10px; opacity: 0.5; }
+#map-north { position: absolute; right: 38px; top: 26px; width: 46px; height: 46px; border: 1px solid rgba(240,232,210,0.45); border-radius: 50%;
+  display: flex; align-items: flex-start; justify-content: center; font: 12px 'Consolas', monospace; color: #ffd25a; }
+#map-north b { margin-top: 3px; }
+#mapui .mhelp { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); text-align: center; font: 11px 'Consolas', monospace;
+  letter-spacing: 0.18em; color: rgba(240,232,210,0.7); text-shadow: 0 0 5px #000; line-height: 1.8; }
+#mapui .mhelp i { font-style: normal; color: rgba(255,140,120,0.75); }
+#mapui .mlegend { position: absolute; left: 32px; bottom: 26px; display: flex; gap: 16px; font: 11px 'Consolas', monospace; letter-spacing: 0.15em; text-shadow: 0 0 5px #000; }
+#mapui .lme { color: #ffd25a; } #mapui .lmate { color: #7fb2ff; } #mapui .lobj { color: #ffa63a; }
+#mapui .mlabel { position: absolute; left: 0; top: 0; font: 11px 'Consolas', monospace; letter-spacing: 0.12em; white-space: nowrap; padding: 2px 6px;
+  background: rgba(8,9,11,0.72); border: 1px solid rgba(240,232,210,0.25); color: #eee6d2; }
+#mapui .mlabel.me { color: #ffd25a; border-color: rgba(255,210,90,0.6); }
+#mapui .mlabel.mate { color: #9fc2ff; }
+#mapui .mlabel.obj { color: #ffa63a; border-color: rgba(255,166,58,0.6); }

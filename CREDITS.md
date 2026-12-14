@@ -40,6 +40,9 @@ Alles in diesem Prototyp ist frei nutzbar (CC0) oder steht unter **CC-BY 4.0** (
 - Karte „Der Hinterhof“ (Dezember 2026), Texturen: red_brick_03, worn_cracked_plaster, decrepit_wallpaper, wood_floor_worn, old_linoleum_flooring_01, worn_tile_floor, cobblestone_02, worn_asphalt, pavement_03, garage_floor
 - Karte „Der Hinterhof“, Modelle: sofa_02, dining_table, dining_chair_02, painted_wooden_cabinet, wooden_bookshelf_worn, metal_tool_chest, tool_cart, bench_vice_01, portable_welding_cart, wooden_picnic_table, fire_hydrant, street_lamp_02, utility_box_01, potted_plant_02, barrel_stove, industrial_wall_lamp, ladder_sectioned_01, plastic_monobloc_chair_01, small_wooden_table_01, vintage_cabinet_01
 
+## ambientCG (CC0, https://ambientcg.com)
+- Decals: Leaking012B, Leaking013A, Leaking015A, Leaking016C, Leaking017A, Leaking019A (zu Wasser-/Schmutzlaeufen umgerechnet), ManholeCover010, ManholeCover011, AsphaltDamage001, TireTracks001
+
 ## Graffiti
 
 Graffiti-Bilder selbst erzeugt mit der lokalen Bild-KI „Dunkelkammer“ (bzw. im Spiel gemalte Ersatz-Schriftzüge). Glasknirschen: im Spiel synthetisiert.
