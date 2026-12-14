@@ -3,3 +3,6 @@ dist/
 SourceArt/
 .wrangler/
 *.log
+__pycache__/
+*.pyc
+PROMPT_*.md

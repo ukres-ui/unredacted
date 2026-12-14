@@ -1,4 +1,20 @@
-# UNREDACTED – Browser-Prototyp
+# UNREDACTED – Bodycam-Shooter im Browser
+
+Realistischer Bodycam-Shooter (three.js + Rapier), jetzt mit **Online-PvP** auf der Karte **„Die Ruine“**.
+
+## Sofort spielen
+**▶ https://ukres-ui.github.io/unredacted/** – im Browser (Chrome/Edge, Maus + Tastatur). Erstes Laden dauert etwas.
+
+- Auf GitHub Pages läuft der Spielserver **im eigenen Browser**: du spielst gegen **Bots** (Team-Runden, Team-Deathmatch oder Jeder gegen jeden).
+- **Gegeneinander mit Freunden** geht, sobald der Cloudflare-Server online ist (Doppelklick auf `UNREDACTED online stellen.cmd`, einmal kostenlos bei Cloudflare anmelden). Dann den `…workers.dev`-Link teilen.
+
+## Neu im Online-Stand
+Team-Runden mit einem Leben (Ziele A/B mit **T halten** sichern), TDM, FFA, Bots füllen auf · echtes Peeken (Q/E, geduckt Q+E über Deckung) · freies Zielen · Magazin fällt beim Nachladen, **R halten** = Magazin prüfen · Glasscherben knirschen · Tab = Punkte. Details: `docs/STAND_ONLINE.md`.
+
+---
+
+## Alter Stand (Einzelspieler-Prototyp)
+
 
 Realistischer Bodycam-Shooter, erster spielbarer Prototyp im Browser (three.js + Rapier). Vorlauf für die spätere Umsetzung in **Unreal Engine 5.9** (siehe `docs/UE5_PORTIERUNG.md`).
 

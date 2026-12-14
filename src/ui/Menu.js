@@ -75,7 +75,7 @@ export class Menu {
     }).join('');
     box.querySelectorAll('.srv').forEach((b) => { b.onclick = () => this.join(r.online ? b.dataset.id : 'offline:' + b.dataset.mode); });
     $('lobby-status').textContent = r.online ? 'Server auswaehlen. Leere Plaetze fuellen Bots auf.'
-      : 'Kein Online-Server erreichbar (lokal gestartet?) - du spielst offline gegen Bots, gleiche Regeln.';
+      : 'Kein Online-Server erreichbar - du spielst im Browser gegen Bots (gleiche Regeln, gleiche Karte).';
   }
 
   join(server) {
