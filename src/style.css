@@ -108,3 +108,63 @@ button:disabled { color: #55534f; cursor: default; }
 #banner .s { margin-top: 6px; font: 13px 'Consolas', monospace; letter-spacing: 0.18em; color: rgba(235,230,215,0.8); text-shadow: 0 0 6px rgba(0,0,0,0.9); }
 #banner.show { animation: bn 3.6s ease-out forwards; }
 @keyframes bn { 0% { opacity: 0; letter-spacing: 0.5em; } 10% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
+
+/* ---------------- Mehrspieler ---------------- */
+#lobby { margin: 18px 0 6px; width: min(620px, 92vw); }
+#lobby .row.name { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+#lobby .row.name label { font: 12px 'Consolas', monospace; letter-spacing: 0.2em; color: rgba(230,225,210,0.7); }
+#lobby input#name { flex: 1; background: rgba(0,0,0,0.55); border: 1px solid rgba(230,225,210,0.3); color: #eee8da; padding: 8px 10px;
+  font: 15px 'Consolas', monospace; letter-spacing: 0.08em; outline: none; }
+#lobby input#name:focus { border-color: rgba(255,210,90,0.8); }
+#servers { display: grid; gap: 8px; }
+#servers .srv { display: grid; grid-template-columns: 1fr 1.2fr 1.3fr; align-items: center; text-align: left; padding: 12px 14px; width: 100%; }
+#servers .srv .sn { font-weight: bold; letter-spacing: 0.16em; }
+#servers .srv .sm { color: rgba(255,210,90,0.9); letter-spacing: 0.12em; font-size: 12px; }
+#servers .srv .sp { text-align: right; font-size: 12px; color: rgba(230,225,210,0.65); letter-spacing: 0.08em; }
+#lobby-status { min-height: 18px; margin-top: 10px; font: 12px 'Consolas', monospace; color: rgba(230,225,210,0.6); letter-spacing: 0.06em; }
+
+#round { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 16px;
+  font: 13px 'Consolas', monospace; color: rgba(240,236,226,0.9); text-shadow: 0 0 5px rgba(0,0,0,0.9); pointer-events: none; }
+#round #r-a, #round #r-b { font-size: 20px; min-width: 34px; text-align: center; padding: 2px 8px; background: rgba(0,0,0,0.35); }
+#round #r-a { color: #9fc2ff; } #round #r-b { color: #ff9f8a; }
+#round.ffa #r-a { color: #eee; } #round.ffa #r-b { color: #ffd25a; }
+#round #r-mid { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+#round #r-time { font-size: 17px; letter-spacing: 0.12em; }
+#round #r-time.low { color: #ff7a6a; } #round #r-time.prep { color: #ffd25a; }
+#round #r-info { font-style: normal; font-size: 10px; letter-spacing: 0.2em; color: rgba(230,225,210,0.65); }
+
+#killfeed { position: absolute; right: 24px; top: 54px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; pointer-events: none; }
+#killfeed .kf { font: 12px 'Consolas', monospace; letter-spacing: 0.08em; color: rgba(240,236,226,0.92); background: rgba(0,0,0,0.4);
+  padding: 3px 8px; text-shadow: 0 0 4px #000; animation: kfIn 0.18s ease-out; }
+#killfeed .kf i { font-style: normal; color: rgba(230,225,210,0.55); margin: 0 6px; font-size: 10px; letter-spacing: 0.18em; }
+#killfeed .kf.mine { border-left: 2px solid rgba(255,210,90,0.9); }
+@keyframes kfIn { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+
+#secure { position: absolute; left: 50%; top: 66%; transform: translateX(-50%); width: 260px; text-align: center; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+#secure.show { opacity: 1; }
+#secure .l { font: 11px 'Consolas', monospace; letter-spacing: 0.22em; color: #ffd25a; text-shadow: 0 0 4px #000; margin-bottom: 6px; }
+#secure .bar { height: 3px; background: rgba(255,255,255,0.15); }
+#secure-fill { height: 100%; width: 0; background: #ffd25a; transition: width 0.25s linear; }
+
+#spec { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); font: 12px 'Consolas', monospace; letter-spacing: 0.22em;
+  color: rgba(240,236,226,0.85); text-shadow: 0 0 5px #000; pointer-events: none; white-space: nowrap; }
+
+#hitmark { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; opacity: 0; pointer-events: none;
+  background: linear-gradient(45deg, transparent 44%, rgba(255,255,255,0.85) 44%, rgba(255,255,255,0.85) 56%, transparent 56%),
+              linear-gradient(-45deg, transparent 44%, rgba(255,255,255,0.85) 44%, rgba(255,255,255,0.85) 56%, transparent 56%);
+  -webkit-mask: radial-gradient(circle, transparent 4px, #000 4.5px); mask: radial-gradient(circle, transparent 4px, #000 4.5px); }
+#hitmark.show { animation: hitm 0.28s ease-out; }
+#hitmark.head { filter: drop-shadow(0 0 2px #ff5040) sepia(1) saturate(6) hue-rotate(-20deg); }
+@keyframes hitm { 0% { opacity: 1; transform: scale(1.25); } 100% { opacity: 0; transform: scale(0.9); } }
+
+#board { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(720px, 92vw); max-height: 80vh; overflow: auto;
+  background: rgba(8,9,11,0.86); border: 1px solid rgba(230,225,210,0.18); padding: 18px 22px; font: 12px 'Consolas', monospace; color: #e8e3d6; }
+#board .case { letter-spacing: 0.22em; font-size: 11px; color: rgba(230,225,210,0.6); margin-bottom: 10px; }
+#board h3 { font-size: 13px; letter-spacing: 0.2em; margin: 12px 0 6px; }
+#board h3.tA { color: #9fc2ff; } #board h3.tB { color: #ff9f8a; }
+#board table { width: 100%; border-collapse: collapse; }
+#board th { text-align: left; font-weight: normal; color: rgba(230,225,210,0.5); font-size: 10px; letter-spacing: 0.18em; padding: 3px 6px; }
+#board td { padding: 4px 6px; border-top: 1px solid rgba(255,255,255,0.06); }
+#board td i { font-style: normal; font-size: 9px; color: rgba(230,225,210,0.45); letter-spacing: 0.15em; }
+#board tr.me td { color: #ffd25a; }
+#board tr.dead td { opacity: 0.45; }

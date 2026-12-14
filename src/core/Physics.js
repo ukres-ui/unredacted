@@ -9,6 +9,7 @@ export const G = {
   DEBRIS: 0x0008,    // Huelsen, kleine Teile
   RAGDOLL: 0x0010,
   ENEMY: 0x0020,     // Gegner-Kapseln (nur damit der Spieler nicht durchlaeuft)
+  BLOCK: 0x0040,     // Zaun, Gelaender, Kartengrenze: nur der Spieler stoesst dagegen
 };
 export const groups = (member, filter) => (member << 16) | filter;
 

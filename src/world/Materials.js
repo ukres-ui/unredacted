@@ -3,14 +3,19 @@ import * as THREE from 'three';
 // PBR-Materialien aus Poly-Haven-Texturen (CC0). tile = wie viele Meter eine Kachel abdeckt.
 // UE: Material Instances eines Master-Materials (BaseColor/Normal/ARM).
 const DEFS = {
-  floor_in:   { id: 'concrete_floor_worn_001', tile: 3.2 },          // 4K, Hauptboden
-  ground:     { id: 'concrete_floor_02', tile: 4.0 },
-  asphalt:    { id: 'asphalt_02', tile: 5.0 },
-  wall:       { id: 'concrete_wall_003', tile: 3.0 },
-  plywood:    { id: 'plywood', tile: 2.44 },
-  iron:       { id: 'corrugated_iron', tile: 2.2 },
-  rust:       { id: 'rusty_metal_02', tile: 1.5, metal: true },
-  plate:      { id: 'metal_plate', tile: 2.0, metal: true },
+  ext:      { id: 'rough_plaster_broken', tile: 3.0 },         // Aussenwaende (Putz, Ziegel darunter)
+  int:      { id: 'peeling_painted_wall', tile: 2.6 },         // Innenwaende
+  floor:    { id: 'damaged_concrete_floor', tile: 3.2 },       // Boden innen
+  slab:     { id: 'concrete_wall_003', tile: 3.0 },            // Decken, Dach
+  concrete: { id: 'concrete_wall_003', tile: 2.0 },            // Treppe, Brocken
+  tiles:    { id: 'dirty_tiles', tile: 1.6 },                  // Waschraum
+  wood:     { id: 'old_wood_floor', tile: 2.4 },               // Obergeschoss-Dielen
+  grass:    { id: 'sparse_grass', tile: 4.0 },                 // verwilderter Garten
+  gravel:   { id: 'gravel_floor_02', tile: 3.0 },              // Zufahrt, Ladehof
+  rubble:   { id: 'rubble', tile: 2.0 },                       // Schutt
+  plywood:  { id: 'plywood', tile: 2.44 },                     // Bretter, Tische (Kugeln gehen durch)
+  iron:     { id: 'corrugated_iron', tile: 2.2 },              // Schuppen, Rolltor, Container
+  metal:    { id: 'rusty_metal_02', tile: 1.5, metal: true },  // Feuertreppe, Spinde, Gelaender
 };
 
 export async function createMaterials(assets) {
@@ -32,6 +37,8 @@ export async function createMaterials(assets) {
     out[key] = m;
   }));
   // einfache Zusatzmaterialien
+  out.mattress = new THREE.MeshStandardMaterial({ color: 0x7d7566, roughness: 1 });
+  out.mattress.userData.tile = 1;
   out.pipe = new THREE.MeshStandardMaterial({ color: 0x3a3632, metalness: 0.85, roughness: 0.55 });
   out.pipe.userData.tile = 1;
   out.paint = new THREE.MeshStandardMaterial({ color: 0xd8d2c2, roughness: 0.9 });

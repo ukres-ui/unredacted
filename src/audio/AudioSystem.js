@@ -95,6 +95,32 @@ export class AudioSystem {
     }
   }
 
+  // Zusaetzliche Toene, die es nicht als Aufnahme gibt: Glasscherben unter den Schuhen (knirschen + klirren)
+  synthExtras() {
+    if (!this.ctx) return;
+    const ctx = this.ctx, sr = ctx.sampleRate;
+    const list = [];
+    for (let v = 0; v < 5; v++) {
+      const len = Math.floor(sr * (0.16 + Math.random() * 0.08));
+      const buf = ctx.createBuffer(1, len, sr);
+      const d = buf.getChannelData(0);
+      // viele kurze, helle Knackser (Splitter brechen) mit leisem Rauschteppich
+      let lp = 0;
+      for (let i = 0; i < len; i++) { const n = Math.random() * 2 - 1; lp += (n - lp) * 0.6; d[i] = (n - lp) * 0.05 * Math.exp(-i / (sr * 0.06)); }
+      const clicks = 18 + Math.floor(Math.random() * 14);
+      for (let c = 0; c < clicks; c++) {
+        const at = Math.floor(Math.pow(Math.random(), 1.6) * len * 0.85);
+        const f = 2500 + Math.random() * 6500, amp = 0.15 + Math.random() * 0.45, dec = sr * (0.002 + Math.random() * 0.01);
+        for (let i = 0; i < dec * 5 && at + i < len; i++) d[at + i] += Math.sin((i / sr) * f * Math.PI * 2) * amp * Math.exp(-i / dec);
+      }
+      let mx = 0;
+      for (let i = 0; i < len; i++) mx = Math.max(mx, Math.abs(d[i]));
+      for (let i = 0; i < len; i++) d[i] *= 0.85 / (mx || 1);
+      list.push(buf);
+    }
+    this.buffers.set('glass_step', list);
+  }
+
   pick(name) {
     const list = this.buffers.get(name);
     if (!list || !list.length) return null;

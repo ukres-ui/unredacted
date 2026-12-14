@@ -91,6 +91,12 @@ export class Player {
     this.courseState = 'idle';
     this.courseT = 0;
     this.courseBest = null;
+    this.frozen = false;
+    this.peekUp = 0;          // ueber Deckung spaehen (geduckt, Q+E)
+    this.peekUpTarget = 0;
+    this.leanV = 0;           // Feder fuers Lehnen
+    this.aimOff = new THREE.Vector2();   // freies Zielen: Waffe darf etwas gegen die Kamera wandern
+    this.turnRoll = 0;
   }
 
   init() {
@@ -115,7 +121,7 @@ export class Player {
     if (this.collider) this.physics.world.removeCollider(this.collider, false);
     const hh = Math.max(0.001, s.height / 2 - s.radius);
     this.collider = this.physics.world.createCollider(
-      R.ColliderDesc.capsule(hh, s.radius).setCollisionGroups(groups(G.PLAYER, G.WORLD | G.DYNAMIC | G.ENEMY)).setFriction(0),
+      R.ColliderDesc.capsule(hh, s.radius).setCollisionGroups(groups(G.PLAYER, G.WORLD | G.DYNAMIC | G.ENEMY | G.BLOCK)).setFriction(0),
       this.body);
     this.shape = kind;
     this.half = s.height / 2;
@@ -139,6 +145,28 @@ export class Player {
     this.recoilPitch = this.recoilYaw = 0;
     this.courseState = 'idle';
     this.courseT = 0;
+  }
+
+  // vom Server: an Startpunkt setzen
+  respawnAt(pos, yaw) {
+    this.respawn();
+    this.feet.copy(pos);
+    this.prevFeet.copy(pos);
+    this.renderFeet.copy(pos);
+    this.yaw = yaw;
+    this.aimOff.set(0, 0);
+    this.lean = this.leanTarget = 0;
+    this.body.setTranslation(this.center(), true);
+  }
+
+  // vom Server bestaetigter Treffer: Wirkung zeigen, Lebenspunkte uebernehmen
+  serverHit(amount, fromPos, hp) {
+    if (this.dead) return;
+    const before = this.health;
+    this.damage(amount, fromPos, fromPos ? 'bullet' : 'fall', true);
+    this.health = hp;
+    if (hp <= 0 && !this.dead) this.die();
+    else if (before > 0 && hp > 0) this.dead = false;
   }
 
   // ------------------------------------------------------------ Haltungen
@@ -175,8 +203,15 @@ export class Player {
     if (this.dead) return;
     const s = this.game.settings;
     const sens = 0.0021 * s.get('sensitivity') * (this.aiming ? 0.62 : 1);
-    this.yaw -= dx * sens;
-    this.pitch -= dy * sens * (s.get('invertY') ? -1 : 1);
+    const ddx = -dx * sens, ddy = -dy * sens * (s.get('invertY') ? -1 : 1);
+    // Freies Zielen (wie Unrecord): kleine Bewegungen schwenken erst nur die Waffe, darueber dreht die Kamera mit
+    const dz = this.aiming ? 0 : (s.get('freeAim') ?? true) ? 0.045 : 0;
+    const ox = this.aimOff.x + ddx, oy = this.aimOff.y + ddy;
+    const cx = THREE.MathUtils.clamp(ox, -dz, dz), cy = THREE.MathUtils.clamp(oy, -dz * 0.7, dz * 0.7);
+    this.yaw += ox - cx;
+    this.pitch += oy - cy;
+    this.aimOff.set(cx, cy);
+    this.yawVel = (this.yawVel || 0) * 0.8 + ddx * 0.2;
     const lim = this.stance === 'prone' ? 62 * DEG : 86 * DEG;
     this.pitch = THREE.MathUtils.clamp(this.pitch, -lim, lim);
     this.lookDelta.set(dx, dy);
@@ -186,6 +221,7 @@ export class Player {
     const i = this.input;
     if (this.dead) { this.moveInput.set(0, 0); return; }
     const a = i.axis();
+    if (this.frozen) { a.x = 0; a.y = 0; }
     this.moveInput.set(a.x, a.y);
     if (i.hit('jump')) this.wantJump = true;
     if (i.hit('crouch')) this.wantCrouchToggle = true;
@@ -196,7 +232,10 @@ export class Player {
     const wantSprint = i.is('sprint') && a.y > 0 && !this.aiming && this.stance !== 'prone';
     this.sprintKey = wantSprint;
     const lq = i.is('leanLeft'), le = i.is('leanRight');
-    this.leanTarget = this.sprinting || this.mantle ? 0 : (le ? 1 : 0) - (lq ? 1 : 0);
+    // Q + E zusammen (geduckt): ueber die Deckung hochspaehen
+    const both = lq && le && this.stance === 'crouch';
+    this.peekUpTarget = both ? 1 : 0;
+    this.leanTarget = this.sprinting || this.mantle || both ? 0 : (le ? 1 : 0) - (lq ? 1 : 0);
   }
 
   // ------------------------------------------------------------ feste Schritte (60 Hz)
@@ -303,7 +342,7 @@ export class Player {
   _move(h) {
     const desired = { x: this.vel.x * h, y: this.vel.y * h, z: this.vel.z * h };
     const wasGrounded = this.grounded;
-    this.cc.computeColliderMovement(this.collider, desired, this.physics.R.QueryFilterFlags.EXCLUDE_SENSORS, groups(G.PLAYER, G.WORLD | G.DYNAMIC | G.ENEMY));
+    this.cc.computeColliderMovement(this.collider, desired, this.physics.R.QueryFilterFlags.EXCLUDE_SENSORS, groups(G.PLAYER, G.WORLD | G.DYNAMIC | G.ENEMY | G.BLOCK));
     const mv = this.cc.computedMovement();
     this.grounded = this.cc.computedGrounded();
     this.feet.x += mv.x; this.feet.y += mv.y; this.feet.z += mv.z;
@@ -332,7 +371,11 @@ export class Player {
       this.audio.play(impact > 5 ? 'land' : 'land_gear', { volume: Math.min(1, 0.25 + impact * 0.12), reverb: 0.15 });
       this.game.ai?.noise(this.feet, Math.min(18, impact * 3));
     }
-    if (drop > M.fallDamageHeight) this.damage((drop - M.fallDamageHeight) * 28, null);
+    if (drop > M.fallDamageHeight) {
+      const dmg = (drop - M.fallDamageHeight) * 28;
+      if (this.game.net && this.game.net.connected) this.game.net.send({ t: 'fall', d: +dmg.toFixed(1) });
+      else this.damage(dmg, null);
+    }
     this.vel.y = -1;
   }
 
@@ -462,11 +505,17 @@ export class Player {
     const g = this.game;
 
     // Augenhoehe weich nachfuehren
-    const targetEye = this.dead ? 0.25 : this.sliding ? STANCE.slide.eye : STANCE[this.stance].eye;
+    this.peekUp += (this.peekUpTarget - this.peekUp) * (1 - Math.exp(-7 * dt));
+    const targetEye = (this.dead ? 0.25 : this.sliding ? STANCE.slide.eye : STANCE[this.stance].eye) + this.peekUp * 0.36;
     this.eyeH += (targetEye - this.eyeH) * (1 - Math.exp(-(this.stance === 'prone' ? 5 : 9) * dt));
 
     // Lehnen (mit Wandpruefung)
-    this.lean += (this.leanTarget - this.lean) * (1 - Math.exp(-8 * dt));
+    {
+      const k = 150, c = 2 * 0.82 * Math.sqrt(k);
+      this.leanV += (-k * (this.lean - this.leanTarget) - c * this.leanV) * dt;
+      this.lean += this.leanV * dt;
+      this.lean = THREE.MathUtils.clamp(this.lean, -1.08, 1.08);
+    }
     if (Math.abs(this.lean) > 0.01) {
       const side = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).multiplyScalar(Math.sign(this.lean));
       const eye = this.renderFeet.clone().addScaledVector(UP, this.eyeH);
@@ -518,14 +567,17 @@ export class Player {
       .addScaledVector(right, this.bob.x + leanAmt * M.leanOffset)
       .addScaledVector(fwd, this.stance === 'prone' ? 0.3 : 0.06);
     // Lehnen senkt den Kopf etwas
-    cam.position.y -= Math.abs(leanAmt) * 0.06;
-    let roll = -leanAmt * M.leanAngleDeg * DEG + this.bobRoll + pr * DEG + (this.sliding ? 4 * DEG : 0);
+    cam.position.y -= Math.abs(leanAmt) * 0.075;
+    // beim Drehen kippt die Koerperkamera leicht in die Kurve (Bodycam-Gefuehl)
+    this.yawVel = (this.yawVel || 0) * Math.exp(-10 * dt);
+    this.turnRoll += (THREE.MathUtils.clamp(-this.yawVel * 2.2, -0.035, 0.035) - this.turnRoll) * Math.min(1, dt * 8);
+    let roll = -leanAmt * M.leanAngleDeg * DEG + this.bobRoll + pr * DEG + (this.sliding ? 4 * DEG : 0) + this.turnRoll;
     // Medizin: Blick senkt/hebt sich mit der Animation; Schmerz: leichtes Zittern
     this.medPitchS = (this.medPitchS || 0) + ((this.medPitch || 0) - (this.medPitchS || 0)) * Math.min(1, dt * 6);
     const tr = g.medical ? g.medical.tremor : 0;
     const trx = tr * (Math.sin(t * 9.1) * 0.6 + Math.sin(t * 17.3) * 0.4) * 0.35 * DEG;
     const trY = tr * (Math.sin(t * 7.7 + 2) * 0.6 + Math.sin(t * 13.9) * 0.4) * 0.3 * DEG;
-    let pitch = this.pitch + this.recoilPitch + pp * DEG + shx + this.medPitchS + trx;
+    let pitch = this.pitch + this.recoilPitch + pp * DEG + shx + this.medPitchS + trx - (this.reloadLook || 0) * 3.5 * DEG;
     let yaw = this.yaw + this.recoilYaw + py * DEG + shy + trY;
     if (this.mantle) {
       const k = Math.sin(Math.min(1, this.mantle.t / this.mantle.dur) * Math.PI);
@@ -559,8 +611,6 @@ export class Player {
     bc.u.uPulse.value = Math.pow(Math.max(0, Math.sin(t * (this.health < 20 ? 8.5 : 6.6))), 6);
     bc.updateBlood(dt);
 
-    // Parcours-Zeit
-    this._course(dt);
     // Halle oder Hof (fuer Hall und Licht)
     const inside = g.level.isIndoor(this.renderFeet) ? 1 : 0;
     this.indoor += (inside - this.indoor) * Math.min(1, dt * 2.5);
@@ -578,6 +628,7 @@ export class Player {
     const r = this.physics.ray(this.feet.clone().addScaledVector(UP, 0.2), new THREE.Vector3(0, -1, 0), 0.6);
     const metal = r && r.info && r.info.surface === 'metal';
     this.audio.play('step_concrete', { volume: vol, rate: metal ? 0.82 : 1, pitch: 0.08, reverb: 0.12 + this.indoor * 0.12 });
+    if (this.game.level.onGlass(this.feet)) this.audio.play('glass_step', { volume: vol * 1.2 + 0.12, reverb: 0.08 });
     if (metal) this.audio.play('casing', { volume: vol * 0.15, rate: 0.5, reverb: 0.1 });
     this.game.ai?.noise(this.feet, radius);
   }
@@ -614,7 +665,7 @@ export class Player {
   addPunch(p, y, r) { this.punchP.v += p; this.punchY.v += y; this.punchR.v += r; }
   addShake(a) { this.shake = Math.min(1.4, Math.max(this.shake, a)); }
 
-  damage(amount, fromPos, kind = null) {
+  damage(amount, fromPos, kind = null, fromServer = false) {
     if (this.dead) return;
     this.health -= amount;
     // Blut spritzt auf die Bodycam-Linse (Seite: woher der Schuss kam)
@@ -635,7 +686,7 @@ export class Player {
     this.damageFlash = Math.min(1, this.damageFlash + amount / 40);
     this.addPunch((Math.random() - 0.3) * amount * 0.5, (Math.random() - 0.5) * amount * 0.4, (Math.random() - 0.5) * amount * 0.5);
     this.audio.play('pain', { volume: 0.7, reverb: 0.05 });
-    if (this.health <= 0) this.die();
+    if (this.health <= 0 && !fromServer) this.die();
   }
 
   die() {

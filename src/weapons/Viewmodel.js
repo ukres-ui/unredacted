@@ -188,9 +188,11 @@ export class Viewmodel {
       sy * 0.1 + bob.y * 0.6 * (1 - this.ads * 0.85) - this.lower * 0.1 - e * 0.32 + this.extraPos.y,
       kz + this.lower * 0.04 + this.extraPos.z,
     );
+    const fa = this.game.player ? this.game.player.aimOff : null;
+    const fax = fa ? fa.x * (1 - this.ads) : 0, fay = fa ? fa.y * (1 - this.ads) : 0;
     const rot = new THREE.Euler(
-      sy + kp - this.lower * 0.55 - e * 0.9 + this.extraRot.x,
-      sx * 1.2 + ky + this.lower * 0.35 + this.extraRot.y,
+      sy + kp - this.lower * 0.55 - e * 0.9 + this.extraRot.x + fay,
+      sx * 1.2 + ky + this.lower * 0.35 + this.extraRot.y + fax,
       sx * 0.6 - (ctx.lean || 0) * 0.07 + this.extraRot.z, 'YXZ');
     const proc = new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromEuler(rot), new THREE.Vector3(1, 1, 1));
 

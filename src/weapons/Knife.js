@@ -88,6 +88,7 @@ export class Knife {
     const w = g.physics.ray(o, f, range, { filter: G.WORLD | G.DYNAMIC | G.RAGDOLL });
     if (best && (!w || best.distance < w.distance)) {
       const dmg = a.heavy ? this.data.heavyDamage : this.data.lightDamage;
+      this.mgr.lastShot = { t: performance.now(), o: o.clone(), energy: 1, heavy: a.heavy };
       best.enemy.damage(dmg * (best.part === 'head' ? 2 : 1), best.part, best.dir, best.point, 'knife');
       g.fx.blood(best.point, best.dir.clone().negate(), 1.4);
       g.audio.play('knife_stab', { volume: 1.0, pitch: 0.08, reverb: 0.1 });
@@ -105,6 +106,5 @@ export class Knife {
       g.player.addPunch(2.5, 0, (Math.random() - 0.5) * 3);
       if (w.info.kind === 'dynamic' && w.info.body) w.info.body.applyImpulseAtPoint({ x: f.x * 25, y: f.y * 25, z: f.z * 25 }, w.point, true);
     }
-    g.ai?.noise(g.player.feet, 5);
   }
 }

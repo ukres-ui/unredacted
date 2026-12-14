@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>UNREDACTED – Prototyp</title>
+  <title>UNREDACTED – Online</title>
 </head>
 <body>
   <div id="app"></div>
@@ -24,7 +24,12 @@
     <div id="feed"></div>
     <div id="banner"><div class="t"></div><div class="s"></div></div>
     <div id="hint"></div>
-    <div id="course"></div>
+    <div id="round"><span id="r-a">0</span><span id="r-mid"><b id="r-time">0:00</b><i id="r-info"></i></span><span id="r-b">0</span></div>
+    <div id="killfeed"></div>
+    <div id="secure"><div class="l" id="secure-l"></div><div class="bar"><div id="secure-fill"></div></div></div>
+    <div id="spec"></div>
+    <div id="hitmark"></div>
+    <div id="board" class="hidden"><div class="case" id="board-title"></div><div id="board-body"></div></div>
     <div id="damage"></div>
     <div id="fade"></div>
   </div>
@@ -34,14 +39,19 @@
     <div class="evidence">
       <div class="case">BEWEISMITTEL&nbsp;&nbsp;#&nbsp;17-0412-B&nbsp;&nbsp;·&nbsp;&nbsp;KÖRPERKAMERA&nbsp;&nbsp;·&nbsp;&nbsp;UNGESCHNITTEN</div>
       <h1 class="title"><span class="bar"></span>UNREDACTED<span class="bar"></span></h1>
-      <div class="sub">Browser-Prototyp · Vorlauf für Unreal Engine 5</div>
+      <div class="sub">Online · Die Ruine · Team-Runden, Team-Deathmatch, Jeder gegen jeden</div>
       <div id="load-wrap">
         <div id="load-label">Aufnahme wird geladen …</div>
         <div id="load-bar"><div id="load-fill"></div></div>
       </div>
+      <div id="lobby" class="hidden">
+        <div class="row name"><label for="name">DEIN NAME</label><input id="name" maxlength="16" spellcheck="false" autocomplete="off"></div>
+        <div id="servers"></div>
+        <div id="lobby-status"></div>
+      </div>
       <div class="buttons">
-        <button id="btn-start" disabled>WELLEN-EINSATZ</button>
-        <button id="btn-train" disabled>FREIES TRAINING</button>
+        <button id="btn-refresh">SERVER AKTUALISIEREN</button>
+        <button id="btn-offline">OFFLINE ÜBEN (BOTS)</button>
         <button id="btn-controls">STEUERUNG</button>
         <button id="btn-settings">EINSTELLUNGEN</button>
         <button id="btn-credits">QUELLEN</button>
@@ -56,21 +66,16 @@
       <div class="case">AUFNAHME ANGEHALTEN</div>
       <div class="buttons">
         <button id="btn-resume">WEITER</button>
-        <button id="btn-reset">NEU BEGINNEN</button>
-        <button id="btn-respawn">ZUM START</button>
+        <button id="btn-team">TEAM WECHSELN</button>
+        <button id="btn-leave">SERVER VERLASSEN</button>
         <button id="btn-pcontrols">STEUERUNG</button>
         <button id="btn-psettings">EINSTELLUNGEN</button>
       </div>
     </div>
   </div>
 
-  <!-- Tod -->
-  <div id="dead" class="screen hidden">
-    <div class="evidence small">
-      <div class="case">ÜBERTRAGUNG BEENDET</div>
-      <div class="sub">Taste <b>R</b> oder Klick: neuer Versuch</div>
-    </div>
-  </div>
+  <!-- Tod (nicht mehr genutzt, Anzeige im Spiel) -->
+  <div id="dead" class="screen hidden"></div>
 
   <!-- Unterseiten -->
   <div id="panel" class="screen hidden">

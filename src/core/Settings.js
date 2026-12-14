@@ -11,7 +11,8 @@ export const DEFAULTS = {
   sensitivity: 1.0,
   invertY: false,
   volume: 0.85,
-  dot: true,             // kleiner Mittelpunkt
+  dot: false,            // kleiner Mittelpunkt (aus: realistischer)
+  freeAim: true,         // freies Zielen
   hints: true,
 };
 

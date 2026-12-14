@@ -148,10 +148,9 @@ export class Grenade {
     if (hit) pos.copy(hit.point).addScaledVector(f, -0.1);
     const speed = this.under ? this.data.tossSpeed : this.data.throwSpeed;
     const vel = f.clone().multiplyScalar(speed).addScaledVector(u, this.under ? 1.4 : 2.8).add(g.player.vel.clone().multiplyScalar(0.8));
-    g.grenades.spawn(pos, vel, this.data, this.gltf);
+    g.grenades.spawn(pos, vel, this.data, this.gltf, { local: true, owner: g.net?.myId || 0 });
     this.count--;
     this.inHand.visible = false;
-    g.ai?.noise(g.player.feet, 6);
   }
 
   update(dt, active) {
@@ -201,7 +200,7 @@ export class GrenadeSystem {
     this.list = [];
   }
 
-  spawn(pos, vel, data, gltf) {
+  spawn(pos, vel, data, gltf, { owner = 0, fuse = null, remote = false, local = false } = {}) {
     const g = this.game;
     const P = g.physics;
     const R = P.R;
@@ -220,16 +219,16 @@ export class GrenadeSystem {
     });
     body.setLinvel({ x: vel.x, y: vel.y, z: vel.z }, true);
     body.setAngvel({ x: (Math.random() - 0.5) * 18, y: (Math.random() - 0.5) * 10, z: (Math.random() - 0.5) * 18 }, true);
-    const item = { model, body, collider, t: 0, fuse: data.fuse + Math.random() * 0.4, data, lastBounce: 0 };
+    const item = { model, body, collider, t: 0, fuse: fuse ?? data.fuse + Math.random() * 0.4, data, lastBounce: 0, owner, remote, local };
     P.onContact(collider, (force) => {
       const now = performance.now();
       if (force < 2 || now - item.lastBounce < 90) return;
       item.lastBounce = now;
       const p = model.position;
       g.audio.play('grenade_bounce', { pos: p.clone(), volume: Math.min(1, 0.2 + force / 140), maxDist: 40, reverb: 0.2 });
-      g.ai?.noise(p, 9);
     });
     this.list.push(item);
+    if (local && g.net && g.net.connected) g.net.send({ t: 'nade', p: [pos.x, pos.y, pos.z].map((v) => +v.toFixed(2)), v: [vel.x, vel.y, vel.z].map((v) => +v.toFixed(2)), fu: +item.fuse.toFixed(2) });
     // Buegel fliegt ab (klein, eigene Physik)
     if (spoon) {
       const sp = new THREE.Group();
@@ -253,9 +252,24 @@ export class GrenadeSystem {
         const pos = it.model.position.clone();
         this.game.physics.removeBody(it.body);
         this.game.engine.scene.remove(it.model);
-        this.game.explode(pos, it.data);
+        this.game.explode(pos, it.data, it);
       }
     }
+    this.list = this.list.filter((i) => !i.exploded);
+  }
+
+  // Werfer meldet die Explosion: passende fremde Granate dort hochgehen lassen
+  remoteBoom(owner, pos) {
+    let best = null, bd = 1e9;
+    for (const it of this.list) if (it.remote && it.owner === owner && !it.exploded) { const d = it.model.position.distanceTo(pos); if (d < bd) { bd = d; best = it; } }
+    const data = best ? best.data : this.game.weapons.list[3].data;
+    if (best) { best.exploded = true; this.game.physics.removeBody(best.body); this.game.engine.scene.remove(best.model); }
+    this.game.explode(pos, data, null);
+  }
+
+  // eigene, noch nicht explodierte Granaten nach dem Tod/Neustart entfernen
+  clearLocal() {
+    for (const it of this.list) if (it.local && !it.exploded) { it.exploded = true; this.game.physics.removeBody(it.body); this.game.engine.scene.remove(it.model); }
     this.list = this.list.filter((i) => !i.exploded);
   }
 

@@ -51,14 +51,8 @@ export class WeaponManager {
     const grenVm = new Viewmodel(this.game, { scene: SkeletonUtils.clone(knifeG.scene), animations: knifeG.animations }, { gunBone: (n) => /^R_wrist/i.test(n), camFrame: KNIFE_CAM, rename: (n) => n.split('|').pop() });
     grenVm.calibrate('__none__');
     const grenade = new Grenade(this, grenVm, W.m67, m67G);
-    // Medizin: je Gegenstand ein Arm-Rig (Klon des Messer-Rigs) mit dem Modell in der Hand
-    const medG = await Promise.all(['med_bandage', 'med_pills', 'med_ifak', 'med_injector'].map((n) => A.gltf(`assets/models/${n}.glb`)));
-    const meds = ['bandage', 'painkiller', 'ifak', 'adrenaline'].map((type, i) => {
-      const v = new Viewmodel(this.game, { scene: SkeletonUtils.clone(knifeG.scene), animations: knifeG.animations }, { gunBone: (n) => /^R_wrist/i.test(n), camFrame: KNIFE_CAM, rename: (n) => n.split('|').pop() });
-      v.calibrate('__none__');
-      return new MedItem(this, v, type, medG[i]);
-    });
-    this.list = [pistol, rifle, knife, grenade, ...meds];
+    // PvP-Ausruestung: Pistole, Sturmgewehr, Messer, Granate (keine Medizin)
+    this.list = [pistol, rifle, knife, grenade];
     this.weaponCount = 4;
   }
 
@@ -227,7 +221,7 @@ export class WeaponManager {
     vm.addSocket('front', gun, front);
     vm.adsDist = W.ak74m.adsDistance;
     vm.adsDrop = 0.0012;
-    return new Firearm(this, 'ak74m', vm, W.ak74m, { idle: 'idle', walk: 'walk', run: 'run', fire: 'fire', reload: 'reload', reloadEmpty: 'reload_empty', draw: 'draw' });
+    return new Firearm(this, 'ak74m', vm, W.ak74m, { idle: 'idle', walk: 'walk', run: 'run', fire: 'fire', reload: 'reload', reloadAlt: 'reload_var2', reloadEmpty: 'reload_empty', draw: 'draw' });
   }
 
   // ---------------------------------------------------------------- Wechseln
@@ -314,7 +308,13 @@ export class WeaponManager {
         if (i.mouse.leftReleased) w.fireUp();
         if (i.mouse.rightPressed) w.altDown();
         if (i.mouse.rightReleased) w.altUp();
-        if (i.hit('reload')) { w.reload(); this.showHud(); }
+        // R kurz: nachladen, R halten: Magazin pruefen (wie in Bodycam-Spielen)
+        if (i.hit('reload')) this.rHeld = 0;
+        if (i.is('reload') && this.rHeld !== null && this.rHeld !== undefined) {
+          this.rHeld += dt;
+          if (this.rHeld > 0.3 && w.checkMag) { w.checkMag(); this.rHeld = null; }
+        }
+        if (i.up('reload') && this.rHeld !== null && this.rHeld !== undefined) { this.rHeld = null; w.reload(); this.showHud(); }
         if (i.hit('fireMode')) w.toggleMode();
       }
       if (i.hit('flashlight')) g.flashlight.toggle();
@@ -369,15 +369,22 @@ export class WeaponManager {
     const range = data.range || 120;
     const hits = traceBullet(g, o, d, { range, power: data.penetration ?? 0.2 });
     const e = g.enemies ? g.enemies.raycast(o, d, range) : null;
+    // Ende der Flugbahn bestimmen und den Schuss zuerst melden (der Server prueft Treffer danach)
+    let endT = range, en = 1;
+    for (const h of hits) { if (e && e.distance < h.total) break; endT = h.total; if (!h.exit) break; en = h.energyAfter; }
+    if (e && e.distance < endT) endT = e.distance;
+    const end = o.clone().addScaledVector(d, endT);
+    if (g.net && g.net.connected) g.net.send({ t: 'shot', w: Math.max(0, ['g17', 'ak74m', 'knife', 'm67'].indexOf(id)), o: [o.x, o.y, o.z].map((v) => +v.toFixed(3)), e: [end.x, end.y, end.z].map((v) => +v.toFixed(2)) });
     let energy = 1;
     for (const h of hits) {
-      if (e && e.distance < h.total) { this._hitEnemy(e, d, data, id, energy); return; }
+      if (e && e.distance < h.total) { this.lastShot = { t: performance.now(), o: o.clone(), energy }; this._hitEnemy(e, d, data, id, energy); return; }
       this._hitSurface(h, d, data, id, energy);
       if (!h.exit) return;
       energy = h.energyAfter;
     }
-    if (e) this._hitEnemy(e, d, data, id, energy);
+    if (e) { this.lastShot = { t: performance.now(), o: o.clone(), energy }; this._hitEnemy(e, d, data, id, energy); }
   }
+
 
   _hitEnemy(e, d, data, id, energy) {
     const g = this.game;
@@ -422,7 +429,6 @@ export class WeaponManager {
       if (info.kind !== 'ragdoll') g.fx.bulletHole(h.exit.point, h.exit.normal, info.surface, info.kind === 'dynamic' ? info.obj : null, { panel: info.kind === 'panel', exit: true });
       if (info.kind === 'panel') g.level.panelHole(info.panel, h.exit.point, id === 'ak74m' ? 0.026 : 0.021, true);
     }
-    g.ai?.noise(h.point, 9);
   }
 
   // Munitionskiste: Reserven und Granaten auffuellen, ein Verband falls keiner mehr da ist

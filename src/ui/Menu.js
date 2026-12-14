@@ -1,4 +1,5 @@
 import { CONTROLS } from './Hud.js';
+import { fetchRooms } from '../net/Net.js';
 
 // Titel, Pause, Tod und Unterseiten (Steuerung, Einstellungen, Quellen).
 const $ = (id) => document.getElementById(id);
@@ -26,42 +27,73 @@ const CREDITS = `
 <tr><td>Betonrohr</td><td>ahmagh2e (CC-BY)</td></tr>
 <tr><td>Sandsack-Barriere</td><td>G4AGamingLabs (CC-BY)</td></tr>
 <tr><td>Holzkiste auf Palette</td><td>sergei_8888 (CC-BY)</td></tr>
-<tr><td>Texturen, Himmel, Requisiten</td><td>Poly Haven (CC0)</td></tr>
+<tr><td>Texturen, Himmel, Requisiten, Buesche, Baeume, Auto, Bett, Schreibtisch, Spruehdosen, Rolltor, Lampen</td><td>Poly Haven (CC0)</td></tr>
+<tr><td>Graffiti-Bilder</td><td>selbst erzeugt (Dunkelkammer, lokal)</td></tr>
 </table>
 <h3>TON</h3>
 <p>Alle Geraeusche: freesound.org, Lizenz CC0 (u. a. serøutōnin--deprivəd, qubodup, unfa, florianreichelt, morganpurkis, GrayJoy, Kinoton, Nox_Sound, leonelmail). Raumhall: Tim_Verberne, newlocknew (CC0). Vollstaendige Liste: CREDITS.md</p>
 <h3>TECHNIK</h3>
-<p>three.js (MIT), Rapier (Apache 2.0), recast-navigation-js (MIT), Yuka (MIT), Vite (MIT)</p>`;
+<p>three.js (MIT), Rapier (Apache 2.0), Vite (MIT), Cloudflare Workers + Durable Objects (Server)</p>`;
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export class Menu {
   constructor(game) {
     this.game = game;
     this.panelBack = null;
-    $('btn-start').onclick = () => game.start('waves');
-    $('btn-train').onclick = () => game.start('training');
+    $('btn-refresh').onclick = () => this.refresh();
+    $('btn-offline').onclick = () => this.join('offline:rounds');
     $('btn-controls').onclick = () => this.panel('STEUERUNG', this.controlsHtml(), 'menu');
     $('btn-settings').onclick = () => this.settings('menu');
     $('btn-credits').onclick = () => this.panel('QUELLEN UND LIZENZEN', CREDITS, 'menu');
     $('btn-resume').onclick = () => game.resume();
-    $('btn-reset').onclick = () => { game.enemies.reset(); game.resume(); };
-    $('btn-respawn').onclick = () => { game.respawn(); game.resume(); };
+    $('btn-team').onclick = () => {
+      if (!game.mode || !game.mode.teams) return;
+      game.net.send({ t: 'team', team: game.myTeam === 'A' ? 'B' : 'A' });
+      game.resume();
+    };
+    $('btn-leave').onclick = () => { game.paused = false; game.leave(); };
     $('btn-pcontrols').onclick = () => this.panel('STEUERUNG', this.controlsHtml(), 'pause');
     $('btn-psettings').onclick = () => this.settings('pause');
     $('btn-back').onclick = () => { $('panel').classList.add('hidden'); $(this.panelBack).classList.remove('hidden'); };
-    $('dead').onclick = () => game.respawn();
+    const nm = $('name');
+    nm.value = localStorage.getItem('unredacted.name') || 'Spieler' + Math.floor(100 + Math.random() * 900);
+    nm.onchange = () => localStorage.setItem('unredacted.name', nm.value.trim().slice(0, 16));
+    this.list = [];
   }
+
+  async refresh() {
+    $('lobby-status').textContent = 'Suche Server …';
+    const r = await fetchRooms();
+    this.online = r.online;
+    this.list = r.list;
+    const box = $('servers');
+    box.innerHTML = r.list.map((s) => {
+      const full = s.players >= s.max;
+      return `<button class="srv" data-id="${esc(s.id)}" data-mode="${esc(s.mode)}" ${full ? 'disabled' : ''}>
+        <span class="sn">${esc(s.name.toUpperCase())}</span><span class="sm">${esc((s.modeName || s.mode).toUpperCase())}</span>
+        <span class="sp">${r.online ? `${s.players} SPIELER · ${s.bots || 0} BOTS` : 'OFFLINE MIT BOTS'}</span></button>`;
+    }).join('');
+    box.querySelectorAll('.srv').forEach((b) => { b.onclick = () => this.join(r.online ? b.dataset.id : 'offline:' + b.dataset.mode); });
+    $('lobby-status').textContent = r.online ? 'Server auswaehlen. Leere Plaetze fuellen Bots auf.'
+      : 'Kein Online-Server erreichbar (lokal gestartet?) - du spielst offline gegen Bots, gleiche Regeln.';
+  }
+
+  join(server) {
+    const nm = $('name').value.trim().slice(0, 16) || 'Spieler';
+    localStorage.setItem('unredacted.name', nm);
+    this.game.join(server, nm);
+  }
+
+  status(t) { $('lobby-status').textContent = t; }
 
   progress(f, label) {
     $('load-fill').style.width = `${Math.round(f * 100)}%`;
     if (label) $('load-label').textContent = label;
   }
   ready() {
-    $('btn-start').disabled = false;
-    $('btn-train').disabled = false;
-    const best = this.game.director ? this.game.director.best : {};
-    if (best.waves) $('load-label').dataset.best = best.waves;
-    $('load-label').textContent = best.waves ? `Aufnahme bereit · Bestwert Wellen-Einsatz: ${best.waves} Punkte` : 'Aufnahme bereit.';
-    $('load-fill').style.width = '100%';
+    $('load-wrap').classList.add('hidden');
+    $('lobby').classList.remove('hidden');
+    this.refresh();
   }
   error(msg) { $('load-label').textContent = 'Fehler beim Laden: ' + msg; }
 
@@ -92,7 +124,8 @@ export class Menu {
       ['sensitivity', 'Mausempfindlichkeit', 'range', [0.3, 2.5, 0.05], (v) => v.toFixed(2)],
       ['invertY', 'Maus Y umkehren', 'check'],
       ['volume', 'Lautstaerke', 'range', [0, 1, 0.01], (v) => `${Math.round(v * 100)} %`],
-      ['dot', 'Mittelpunkt anzeigen', 'check'],
+      ['dot', 'Mittelpunkt anzeigen (Hilfe, nicht realistisch)', 'check'],
+      ['freeAim', 'Freies Zielen (Waffe schwenkt etwas vor der Kamera)', 'check'],
       ['hints', 'Hilfe beim Start anzeigen', 'check'],
     ];
     let html = '';

@@ -12,14 +12,18 @@ import { Effects } from '../fx/Effects.js';
 import { WeaponManager } from '../weapons/WeaponManager.js';
 import { GrenadeSystem } from '../weapons/Grenade.js';
 import { Flashlight } from '../weapons/Flashlight.js';
-import { Enemies } from '../ai/Enemies.js';
 import { Hud } from '../ui/Hud.js';
-import { Medical } from '../player/Medical.js';
-import { Director } from './Director.js';
-import { Loot } from './Loot.js';
 import { Menu } from '../ui/Menu.js';
+import { Net } from '../net/Net.js';
+import { Avatars } from '../net/Avatars.js';
+import { MODES, WEAPON_IDS, TEAM_NAME } from '../shared/Room.js';
+import { OBJECTIVES, SECURE_TIME } from '../shared/map.js';
 
-// Spielablauf: Laden, Menue, Spielschleife, Tod und Neustart. (UE: GameMode + GameInstance.)
+// Spielablauf fuer den Mehrspieler: Laden, Serverwahl, Spawnen, Sterben, Zuschauen, Runden.
+// Der Server (Cloudflare oder Offline im Browser) entscheidet ueber Leben, Tod und Punkte.
+
+const _e = new THREE.Euler(0, 0, 0, 'YXZ');
+
 export class Game {
   constructor() {
     this.settings = new Settings();
@@ -30,6 +34,7 @@ export class Game {
     this.physics = new Physics();
     this.audio = new AudioSystem();
     this.audio.volume = this.settings.get('volume');
+    this.net = new Net(this);
     this.menu = new Menu(this);
     this.hud = new Hud(this);
     this.state = 'loading';
@@ -37,63 +42,55 @@ export class Game {
     this.time = 0;
     this.last = performance.now();
     this.menuT = 0;
+    this.myTeam = null;
+    this.mode = null;
+    this.spec = null;
     this.settings.onChange((k, v) => { if (k === 'volume') this.audio.setVolume(v); });
-    this.input.onLockChange = (locked) => {
-      if (!locked && this.state === 'play') this.pause();
-    };
-    addEventListener('keydown', (e) => {
-      if (e.code === 'KeyR' && this.state === 'dead') this.respawn();
-    });
+    this.input.onLockChange = (locked) => { if (!locked && this.state === 'play') this.pause(); };
+    this._netHandlers();
   }
 
   async load() {
-    const steps = { done: 0, total: 1 };
-    const report = (label) => {
+    const report = () => {
       const a = this.assets.total ? this.assets.done / this.assets.total : 0;
       const s = this.audioTotal ? this.audioDone / this.audioTotal : 0;
-      this.menu.progress(a * 0.75 + s * 0.25, label);
+      this.menu.progress(a * 0.75 + s * 0.25);
     };
     this.assets.onProgress = () => report();
     try {
-      // Alle grossen Dateien sofort parallel anfordern (der Cache in Assets verhindert doppeltes Laden)
-      this.prefetch();
       await this.physics.init();
       this.audioDone = 0;
       this.audioTotal = 152;
       const audioP = this.audio.load(new URL('assets/audio/', document.baseURI).href, () => { this.audioDone++; report(); });
       this.level = new Level(this);
-      this.menu.progress(0.02, 'Tatort wird aufgebaut …');
+      this.menu.progress(0.02, 'Ruine wird aufgebaut …');
       await this.level.build();
       this.player = new Player(this);
       this.player.init();
-      this.medical = new Medical(this);
+      this.medical = null;
       this.fx = new Effects(this);
       this.grenades = new GrenadeSystem(this);
       this.flashlight = new Flashlight(this);
       this.body = new PlayerBody(this);
       this.weapons = new WeaponManager(this);
-      this.enemies = new Enemies(this);
-      this.menu.progress(0.5, 'Ausruestung und Personen werden geladen …');
+      this.menu.progress(0.5, 'Ausrüstung wird geladen …');
       await Promise.all([this.body.load(), this.weapons.load()]);
-      this.menu.progress(0.8, 'Wegenetz der KI wird berechnet …');
-      await this.enemies.load();
-      this.ai = this.enemies;
-      this.director = new Director(this);
-      this.loot = new Loot(this);
-      await this.loot.load();
+      this.avatars = new Avatars(this);
+      this.enemies = this.avatars;     // Waffen fragen "enemies.raycast"
+      this.ai = null;
+      this.menu.progress(0.8, 'Figuren werden geladen …');
+      await this.avatars.load();
       await audioP;
+      this.audio.synthExtras();
       this.menu.progress(0.95, 'Shader werden vorbereitet …');
-      this.engine.camera.position.set(9, 2.2, 42);
-      this.engine.camera.lookAt(0, 1.4, 20);
-      // Vorwaermen: auch spaeter erscheinende Dinge (Explosion, Beute, Nachschub-Gegner) jetzt kompilieren
+      this.engine.camera.position.set(0, 6, 22);
+      this.engine.camera.lookAt(0, 2, 0);
       const warm = new THREE.Group();
       this.engine.scene.add(warm);
       this.fx.prewarm(warm);
-      this.loot.prewarm(warm);
-      const hidden = this.enemies.list.filter((e) => !e.root.visible);
-      for (const e of hidden) e.root.visible = true;
+      for (const a of this.avatars.list) a.root.visible = true;
       try { await this.engine.renderer.compileAsync(this.engine.scene, this.engine.camera); } catch (e) { /* egal */ }
-      for (const e of hidden) e.root.visible = false;
+      for (const a of this.avatars.list) a.root.visible = false;
       warm.removeFromParent();
       this.fx.chunkList?.forEach((c) => { this.physics.removeBody(c.body); c.mesh.removeFromParent(); });
       if (this.fx.chunkList) this.fx.chunkList.length = 0;
@@ -108,19 +105,6 @@ export class Game {
     }
   }
 
-  prefetch() {
-    const M = (n) => `assets/models/${n}.glb`;
-    const list = ['vm_pistol_rig', 'g17', 'vm_ak74m_rig', 'vm_knife_rig', 'm67', 'enemy_operator', 'player_body',
-      'med_bandage', 'med_pills', 'med_ifak', 'med_injector', 'container', 'jersey_barrier', 'concrete_pipe', 'sandbags', 'pallet_box',
-      'ph_barrel_01', 'ph_barrel_03', 'ph_wooden_crate_01', 'ph_cardboard_box_01', 'ph_metal_trash_can', 'ph_old_tyre',
-      'ph_utility_box_02', 'ph_wetfloorsign_01', 'ph_steel_frame_shelves_01', 'ph_exterior_aircon_unit', 'ph_flood_lights',
-      'ph_portable_generator', 'ph_hanging_industrial_lamp', 'ph_mounted_fluorescent_lights', 'ph_old_military_crate',
-      'ph_wooden_military_crate', 'ph_metal_jerrycan', 'ph_cement_bag', 'ph_plastic_crate_01', 'ph_power_box_01',
-      'ph_security_camera_01', 'ph_modular_chainlink_fence', 'g17_lod'];
-    for (const n of list) this.assets.gltf(M(n)).catch(() => {});
-  }
-
-  // Grafikkarte hat aufgegeben (meist voller Grafikspeicher): Hinweis zeigen und mit kleineren Texturen neu laden
   onContextLost() {
     if (this.contextLost) return;
     this.contextLost = true;
@@ -129,7 +113,6 @@ export class Game {
     if (tm > 1024) s.set('textureMax', tm / 2);
     else if (s.get('shadows') > 1) s.set('shadows', 1);
     else if (s.get('renderScale') > 0.75) s.set('renderScale', 0.75);
-    try { sessionStorage.setItem('unredacted.recovered', '1'); } catch (e) { /* egal */ }
     const d = document.createElement('div');
     d.className = 'recover';
     d.textContent = 'Grafikspeicher voll – das Spiel startet gleich mit geringerer Texturqualität neu …';
@@ -137,80 +120,163 @@ export class Game {
     setTimeout(() => location.reload(), 1800);
   }
 
-  async start(mode = null) {
-    this.input.lock();
-    // Modus waehlen: beim ersten Start oder bei Wechsel neu aufbauen
-    if (mode && (mode !== this.director.mode || !this.started)) { this.director.mode = mode; this.player.respawn(); this.weapons.refill(); this.medical.reset(); this.director.restart(); }
-    else if (!this.started) this.director.restart();
-    this.started = true;
+  // ---------------------------------------------------------------- Server beitreten / verlassen
+  async join(server, name) {
+    this.menu.status('Verbinde …');
+    try {
+      const w = await this.net.connect(server, name);
+      this.mode = MODES[w.mode];
+      this.modeId = w.mode;
+      this.serverName = server.startsWith('offline') ? 'OFFLINE' : server.toUpperCase().replace('-', ' ');
+    } catch (e) {
+      this.menu.status('Fehler: ' + e.message);
+      return;
+    }
     try { await this.audio.ctx.resume(); } catch (e) { /* egal */ }
     this.menu.hideAll();
     this.hud.show(true);
-    this.state = 'play';
+    this.state = 'dead';
+    this.player.dead = true;
+    this.weapons.refill();
+    if (!this.weapons.current) this.weapons.switchTo(1);
+    this.input.lock();
     this.startTime = performance.now() / 1000;
-    if (!this.weapons.current) this.weapons.switchTo(0);
-    this.player.respawn();
     if (!this.loopsStarted) {
       this.loopsStarted = true;
-      this.audio.loop('amb1', 'amb_city', 0.55, 'amb');
-      this.audio.loop('amb2', 'amb_wind', 0.32, 'amb');
+      this.audio.loop('amb2', 'amb_wind', 0.42, 'amb');
       this.audio.loop('gear', 'gear_loop', 0);
       this.audio.loop('breath', 'breath_loop', 0);
-      for (const p of this.level.hums) this.audio.play('amb_hum', { pos: p, loop: true, volume: 0.35, maxDist: 1e9, delay: false, reverb: 0.05, pitch: 0 });
+      for (const p of this.level.hums) this.audio.play('amb_hum', { pos: p, loop: true, volume: 0.25, maxDist: 1e9, delay: false, reverb: 0.05, pitch: 0 });
     }
   }
 
-  pause() {
-    this.state = 'pause';
-    this.menu.show('pause');
+  leave() {
+    this.net.close();
+    this.avatars.clear();
+    this.grenades.clear();
+    this.spec = null;
+    this.player.dead = true;
+    this.state = 'menu';
     this.hud.show(false);
+    this.input.unlock();
+    this.menu.show('menu');
+    this.menu.refresh();
+  }
+
+  pause() {
+    if (this.state !== 'play' && this.state !== 'dead') return;
+    this.paused = true;
+    this.menu.show('pause');
   }
   resume() {
+    this.paused = false;
     this.audio.resume();
     this.menu.hideAll();
-    this.hud.show(true);
-    this.state = 'play';
     this.input.lock();
   }
 
-  respawn() {
-    this.player.respawn();
-    this.medical.reset();
-    this.loot.clear();
+  // ---------------------------------------------------------------- Netz-Ereignisse
+  _netHandlers() {
+    const n = this.net;
+    n.on('meta', (m) => {
+      this.avatars?.setRoster(m.list, n.myId);
+      const me = m.list.find((x) => x[0] === n.myId);
+      if (me) this.myTeam = me[2];
+      this.hud.meta(m);
+    });
+    n.on('closed', () => { if (this.state !== 'menu') { this.leave(); this.menu.status('Verbindung zum Server verloren.'); } });
+    n.on('event', (ev) => this._event(ev));
+  }
+
+  _event(ev) {
+    const n = this.net, k = ev[0];
+    const name = (id) => (id === n.myId ? 'DU' : this.avatars.info.get(id)?.name || '?');
+    if (k === 'spawn') {
+      const [, id, sp, x, y, z, yaw] = ev;
+      if (id === n.myId) this._respawnMe(new THREE.Vector3(x, y, z), yaw, sp);
+      else this.avatars.get(id).spawn(new THREE.Vector3(x, y, z), yaw);
+    } else if (k === 'shot') {
+      const [, id, w, ox, oy, oz, ex, ey, ez] = ev;
+      if (id === n.myId) return;
+      this.avatars.get(id).onShot(w, new THREE.Vector3(ox, oy, oz), new THREE.Vector3(ex, ey, ez));
+    } else if (k === 'hit') {
+      const [, att, vic, part, dmg, hp, fx, fy, fz] = ev;
+      const from = new THREE.Vector3(fx, fy, fz);
+      if (vic === n.myId) {
+        if (att !== n.myId || part === 'body') this.player.serverHit(dmg, att === n.myId ? null : from, hp);
+      } else {
+        const a = this.avatars.map.get(vic);
+        if (a && att !== n.myId) {
+          a.kick(part, a.pos.clone().sub(from), dmg);
+          const pt = part === 'head' ? a.head() : a.pos.clone().add(new THREE.Vector3(0, part === 'leg' ? 0.5 : 1.2, 0));
+          this.fx.blood(pt, from.clone().sub(pt).normalize(), part === 'head' ? 1.4 : 0.8);
+          this.audio.play('impact_flesh', { pos: pt, volume: 0.7, maxDist: 40 });
+        }
+        if (att === n.myId) this.hud.hitConfirm(part === 'head');
+      }
+    } else if (k === 'kill') {
+      const [, killer, vic, wi, head] = ev;
+      const wid = WEAPON_IDS[wi] || '';
+      if (wi >= 0) this.hud.killfeed(name(killer), name(vic), wid, head, killer === n.myId || vic === n.myId, killer === vic);
+      const kp = killer && killer !== n.myId ? this.avatars.map.get(killer)?.pos : killer === n.myId ? this.player.feet : null;
+      if (vic === n.myId) {
+        if (!this.player.dead) this.player.die();
+        this.deathT = performance.now() / 1000;
+        this.killerName = killer && killer !== vic ? name(killer) : null;
+      } else {
+        const a = this.avatars.map.get(vic);
+        if (a) a.die(kp ? a.pos.clone().sub(kp) : null, wid, !!head);
+        if (killer === n.myId) this.hud.feed(head ? 'AUSGESCHALTET · KOPFTREFFER' : 'AUSGESCHALTET');
+      }
+    } else if (k === 'nade') {
+      const [, id, px, py, pz, vx, vy, vz, fu] = ev;
+      if (id === n.myId) return;
+      const item = this.weapons.list[3];
+      this.grenades.spawn(new THREE.Vector3(px, py, pz), new THREE.Vector3(vx, vy, vz), item.data, item.gltf, { owner: id, fuse: fu + 2, remote: true });
+    } else if (k === 'boom') {
+      const [, id, x, y, z] = ev;
+      if (id === n.myId) return;
+      this.grenades.remoteBoom(id, new THREE.Vector3(x, y, z));
+    } else if (k === 'msg') {
+      this.hud.banner(ev[1], ev[2]);
+      if (ev[1] === 'LOS!') this.audio.play('cam_beep', { volume: 0.6, reverb: 0 });
+    } else if (k === 'sec') {
+      this.hud.secure(ev[1], ev[2]);
+    } else if (k === 'round') {
+      this.audio.play('cam_beep', { volume: 0.5, reverb: 0, rate: ev[1] === this.myTeam ? 1.2 : 0.8 });
+    } else if (k === 'gone') {
+      this.avatars.remove(ev[1]);
+    }
+  }
+
+  _respawnMe(pos, yaw, sp) {
+    this.mySp = sp;
+    this.player.respawnAt(pos, yaw);
     this.weapons.refill();
-    this.director.restart();
-    this.grenades.clear();
+    this.grenades.clearLocal();
+    if (this.weapons.index !== 1) this.weapons.switchTo(1);
+    this.spec = null;
+    for (const a of this.avatars.list) a.hiddenForSpectate = false;
     this.hud.fade(false);
-    this.menu.hideAll();
-    this.hud.show(true);
     this.state = 'play';
-    this.input.lock();
+    this.engine.bodycam.u.uDamage.value = 0;
   }
 
   onPlayerDeath() {
-    this.state = 'dying';
-    this.director.onPlayerDeath();
-    setTimeout(() => {
-      this.hud.fade(true);
-      setTimeout(() => {
-        this.state = 'dead';
-        this.menu.show('dead');
-        this.input.unlock();
-      }, 900);
-    }, 1300);
+    this.state = 'dead';
+    this.audio.play('bodyfall', { volume: 0.6 });
+    setTimeout(() => { if (this.state === 'dead') this.hud.fade(true); setTimeout(() => this.hud.fade(false), 700); }, 1800);
   }
 
   hitStop(t) { this.hitStopUntil = performance.now() / 1000 + t; }
 
-  // Granate explodiert
-  explode(pos, data) {
+  // Granate explodiert (Optik + Wucht auf Requisiten). Schaden rechnet der Server.
+  explode(pos, data, item = null) {
     const p = this.player;
     this.fx.explosion(pos);
     this.audio.play('explosion', { pos, volume: 1.0, maxDist: 600, reverb: 0.75, ref: 8, pitch: 0.05 });
     setTimeout(() => this.audio.play('debris', { pos, volume: 0.7, maxDist: 80, reverb: 0.3 }), 350);
-    this.ai?.noise(pos, 160, 'shot');
-    this.enemies.explosion(pos, data);
-    // Wucht auf bewegliche Teile
+    if (item && item.local) this.net.send({ t: 'boom', p: [pos.x, pos.y, pos.z].map((v) => +v.toFixed(2)) });
     for (const s of this.physics.synced) {
       const t = s.body.translation();
       const c = new THREE.Vector3(t.x, t.y, t.z);
@@ -219,24 +285,16 @@ export class Game {
       const los = this.physics.lineOfSight(pos.clone().add(new THREE.Vector3(0, 0.25, 0)), c);
       const dir = c.clone().sub(pos).normalize().add(new THREE.Vector3(0, 0.6, 0)).normalize();
       const k = s.body.mass() * data.impulse * 0.12 / (1 + d * d * 0.25) * (los ? 1 : 0.25);
-      s.body.applyImpulseAtPoint({ x: dir.x * k, y: dir.y * k, z: dir.z * k }, { x: t.x + (Math.random() - 0.5) * 0.2, y: t.y + 0.1, z: t.z }, true);
+      s.body.applyImpulseAtPoint({ x: dir.x * k, y: dir.y * k, z: dir.z * k }, { x: t.x, y: t.y + 0.1, z: t.z }, true);
     }
-    // Spieler
+    for (const a of this.avatars.list) if (a.ragdoll) { const c = a.pos; const d = c.distanceTo(pos); if (d < 8) a.ragdoll.impulseAll(c.clone().sub(pos).normalize().add(new THREE.Vector3(0, 0.6, 0)).multiplyScalar(6 / (1 + d))); }
     const d = p.chest.distanceTo(pos);
-    const los = this.physics.lineOfSight(pos.clone().add(new THREE.Vector3(0, 0.3, 0)), p.chest);
-    if (d < data.damageRadius) {
-      const k = Math.max(0, 1 - Math.max(0, d - data.lethalRadius) / (data.damageRadius - data.lethalRadius));
-      const dmg = (d < data.lethalRadius ? data.maxDamage * (1 - d / data.lethalRadius * 0.5) : data.maxDamage * 0.45 * k) * (los ? 1 : 0.2);
-      if (dmg > 1) p.damage(dmg, pos, 'blast');
-    }
     const strength = Math.max(0, 1.4 - d / 20);
     p.addShake(strength);
     p.addPunch(-strength * 6, (Math.random() - 0.5) * strength * 6, (Math.random() - 0.5) * strength * 8);
     if (d < 14) this.audio.stun(Math.min(1, 1.2 - d / 14), 2 + (14 - d) * 0.35);
     const bc = this.engine.bodycam.u;
     bc.uStun.value = Math.max(bc.uStun.value, Math.max(0, 1 - d / 12));
-    bc.uFlash.value = Math.max(bc.uFlash.value, los ? Math.max(0, 1 - d / 20) * 0.1 : 0);
-    // Druckwelle auf dem Bild
     const ndc = pos.clone().project(this.engine.camera);
     if (ndc.z < 1 && Math.abs(ndc.x) < 1.4 && Math.abs(ndc.y) < 1.4) {
       bc.uShockCenter.value.set(ndc.x * 0.5 + 0.5, ndc.y * 0.5 + 0.5);
@@ -245,6 +303,46 @@ export class Game {
     }
   }
 
+  // ---------------------------------------------------------------- Eigenen Zustand senden (20 Hz)
+  _sendState(dt) {
+    this.sendT = (this.sendT || 0) - dt;
+    if (this.sendT > 0 || !this.net.connected || this.player.dead) return;
+    this.sendT = 0.05;
+    const p = this.player, w = this.weapons.current;
+    let f = 0;
+    if (p.aiming) f |= 1;
+    if (p.sprinting) f |= 2;
+    if (this.flashlight.on) f |= 4;
+    if (w && w.reloading) f |= 8;
+    if (this.input.is('use') && !this.paused) f |= 16;
+    const s = p.stance === 'prone' ? 2 : p.stance === 'crouch' || p.sliding ? 1 : 0;
+    this.net.send({ t: 'st', sp: this.mySp, p: [p.feet.x, p.feet.y, p.feet.z].map((v) => +v.toFixed(3)), y: +p.yaw.toFixed(3), pi: +p.pitch.toFixed(3),
+      s, l: +(p.lean * p.leanLimit).toFixed(2), w: Math.max(0, Math.min(3, this.weapons.index)), f });
+  }
+
+  // ---------------------------------------------------------------- Zuschauen (Team-Runden)
+  _spectate() {
+    if (this.modeId !== 'rounds' || !this.player.dead) return false;
+    if (performance.now() / 1000 - (this.deathT || 0) < 2.5 && this.deathT) return false;
+    const mates = [...this.avatars.map.values()].filter((a) => a.alive && !a.dead && a.team === this.myTeam && a.id !== this.net.myId);
+    if (!mates.length) { if (this.spec) { this.spec.hiddenForSpectate = false; this.spec = null; } return false; }
+    if (!this.spec || !mates.includes(this.spec) || this.input.mouse.leftPressed) {
+      if (this.spec) this.spec.hiddenForSpectate = false;
+      const i = this.spec ? (mates.indexOf(this.spec) + 1) % mates.length : 0;
+      this.spec = mates[i];
+    }
+    const a = this.spec;
+    a.hiddenForSpectate = true;
+    const cam = this.engine.camera;
+    const head = a.head(new THREE.Vector3());
+    const fwd = new THREE.Vector3(-Math.sin(a.yaw), 0, -Math.cos(a.yaw));
+    cam.position.copy(head).addScaledVector(fwd, 0.14).add(new THREE.Vector3(0, -0.02, 0));
+    _e.set(a.pitch, a.yaw, -a.lean * 0.16, 'YXZ');
+    cam.quaternion.setFromEuler(_e);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- Bild
   frame() {
     const now = performance.now();
     const real = Math.min(0.05, (now - this.last) / 1000);
@@ -258,44 +356,45 @@ export class Game {
     bc.uStun.value = Math.max(0, bc.uStun.value - real * 0.25);
     bc.uFlash.value = Math.max(0, bc.uFlash.value - real * 2.5);
 
-    if (this.state === 'play' || this.state === 'dying') {
-      if (this.state === 'play') {
+    if (this.state === 'play' || this.state === 'dead') {
+      const ph = this.net.meta ? this.net.meta.ph : 'live';
+      this.player.frozen = ph === 'prep';
+      if (this.state === 'play' && !this.paused) {
         this.player.look(i.mouse.dx, i.mouse.dy);
         this.player.readInput();
         if (i.hit('help')) this.hud.toggleHelp();
-        if (i.hit('resetEnemies')) this.director.restart();
-      }
+      } else this.player.moveInput.set(0, 0);
+      this.net.update(real);
       const alpha = this.physics.step(dt, (h) => this.player.fixed(h));
-      this.enemies.postPhysics();
+      this.avatars.postPhysics();
       this.player.update(dt, alpha);
-      this.medical.update(dt);
       this.body.update(dt);
       this.weapons.update(dt);
       this.engine.updateFrustum();
-      this.enemies.update(dt);
-      this.director.update(dt);
-      this.loot.update(dt);
+      this.avatars.update(dt);
       this.grenades.update(dt);
       this.fx.update(dt);
       this.level.update(dt, this.time);
       this.level.followShadow(this.player.renderFeet);
       this.flashlight.update(dt);
-      const indoor = this.player.indoor > 0.5 ? 1 : 0;
+      const speccing = this._spectate();
+      if (this.weapons.current) this.weapons.current.vm.group.visible = !speccing && !this.player.dead;
+      const indoor = this.level.isIndoor(this.engine.camera.position) ? 1 : 0;
       if (indoor !== this.audio.indoor) this.audio.setIndoor(indoor);
       this.audio.updateListener(this.engine.camera);
+      this._sendState(real);
       this.hud.update(real);
     } else {
-      // Menue: langsame Kamerafahrt ueber den Hof
+      // Menue: langsame Kamerafahrt um die Ruine
       this.menuT += real;
-      const t = this.menuT * 0.05;
+      const t = this.menuT * 0.04;
       const cam = this.engine.camera;
-      cam.position.set(9 * Math.cos(t) - 2, 2.4 + Math.sin(t * 0.7) * 0.3, 40 + Math.sin(t) * 3);
-      cam.lookAt(0, 1.5, 18);
+      cam.position.set(Math.sin(t) * 30, 7 + Math.sin(t * 0.7) * 1.5, Math.cos(t) * 26);
+      cam.lookAt(0, 2, 0);
       this.physics.step(real);
-      this.enemies.postPhysics();
       this.fx.update(real);
       this.level.update(real, this.time);
-      this.level.followShadow(new THREE.Vector3(0, 0, 25));
+      this.level.followShadow(cam.position);
       this.flashlight.update(real);
     }
     if (this.state === 'play') this.engine.adaptResolution(real);
