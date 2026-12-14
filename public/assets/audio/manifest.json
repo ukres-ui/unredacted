@@ -1,0 +1,258 @@
+{
+ "g17_shot": [
+  "g17_shot_1.ogg",
+  "g17_shot_2.ogg",
+  "g17_shot_3.ogg",
+  "g17_shot_4.ogg",
+  "g17_shot_5.ogg"
+ ],
+ "g17_magout": [
+  "g17_magout_1.ogg"
+ ],
+ "g17_reload": [
+  "g17_reload_1.ogg",
+  "g17_reload_2.ogg",
+  "g17_reload_3.ogg",
+  "g17_reload_4.ogg",
+  "g17_reload_5.ogg",
+  "g17_reload_6.ogg"
+ ],
+ "g17_slide": [
+  "g17_slide_1.ogg",
+  "g17_slide_2.ogg",
+  "g17_slide_3.ogg",
+  "g17_slide_4.ogg"
+ ],
+ "g17_slide_release": [
+  "g17_slide_release_1.ogg"
+ ],
+ "g17_reload_full": [
+  "g17_reload_full_1.ogg"
+ ],
+ "ak_shot": [
+  "ak_shot_1.ogg",
+  "ak_shot_2.ogg",
+  "ak_shot_3.ogg",
+  "ak_shot_4.ogg"
+ ],
+ "ak_reload": [
+  "ak_reload_1.ogg"
+ ],
+ "ak_charge": [
+  "ak_charge_1.ogg",
+  "ak_charge_2.ogg",
+  "ak_charge_3.ogg"
+ ],
+ "dryfire": [
+  "dryfire_1.ogg"
+ ],
+ "casing": [
+  "casing_1.ogg",
+  "casing_2.ogg",
+  "casing_3.ogg",
+  "casing_4.ogg",
+  "casing_5.ogg",
+  "casing_6.ogg",
+  "casing_7.ogg",
+  "casing_8.ogg",
+  "casing_9.ogg",
+  "casing_10.ogg"
+ ],
+ "flyby": [
+  "flyby_1.ogg"
+ ],
+ "ricochet": [
+  "ricochet_1.ogg",
+  "ricochet_2.ogg"
+ ],
+ "impact_concrete": [
+  "impact_concrete_1.ogg",
+  "impact_concrete_2.ogg"
+ ],
+ "impact_flesh": [
+  "impact_flesh_1.ogg",
+  "impact_flesh_2.ogg"
+ ],
+ "knife_swing": [
+  "knife_swing_1.ogg",
+  "knife_swing_2.ogg",
+  "knife_swing_3.ogg"
+ ],
+ "knife_stab": [
+  "knife_stab_1.ogg",
+  "knife_stab_2.ogg",
+  "knife_stab_3.ogg",
+  "knife_stab_4.ogg",
+  "knife_stab_5.ogg",
+  "knife_stab_6.ogg",
+  "knife_stab_7.ogg",
+  "knife_stab_8.ogg",
+  "knife_stab_9.ogg"
+ ],
+ "knife_draw": [
+  "knife_draw_1.ogg"
+ ],
+ "knife_metal": [
+  "knife_metal_1.ogg"
+ ],
+ "grenade_handle": [
+  "grenade_handle_1.ogg",
+  "grenade_handle_2.ogg",
+  "grenade_handle_3.ogg",
+  "grenade_handle_4.ogg",
+  "grenade_handle_5.ogg",
+  "grenade_handle_6.ogg"
+ ],
+ "grenade_bounce": [
+  "grenade_bounce_1.ogg",
+  "grenade_bounce_2.ogg",
+  "grenade_bounce_3.ogg",
+  "grenade_bounce_4.ogg",
+  "grenade_bounce_5.ogg",
+  "grenade_bounce_6.ogg",
+  "grenade_bounce_7.ogg"
+ ],
+ "explosion": [
+  "explosion_1.ogg",
+  "explosion_2.ogg"
+ ],
+ "debris": [
+  "debris_1.ogg",
+  "debris_2.ogg",
+  "debris_3.ogg",
+  "debris_4.ogg",
+  "debris_5.ogg"
+ ],
+ "tinnitus": [
+  "tinnitus_1.ogg"
+ ],
+ "flashlight": [
+  "flashlight_1.ogg",
+  "flashlight_2.ogg"
+ ],
+ "step_concrete": [
+  "step_concrete_1.ogg",
+  "step_concrete_2.ogg",
+  "step_concrete_3.ogg",
+  "step_concrete_4.ogg",
+  "step_concrete_5.ogg",
+  "step_concrete_6.ogg",
+  "step_concrete_7.ogg",
+  "step_concrete_8.ogg",
+  "step_concrete_9.ogg",
+  "step_concrete_10.ogg",
+  "step_concrete_11.ogg",
+  "step_concrete_12.ogg",
+  "step_concrete_13.ogg",
+  "step_concrete_14.ogg",
+  "step_concrete_15.ogg",
+  "step_concrete_16.ogg",
+  "step_concrete_17.ogg",
+  "step_concrete_18.ogg",
+  "step_concrete_19.ogg",
+  "step_concrete_20.ogg",
+  "step_concrete_21.ogg",
+  "step_concrete_22.ogg",
+  "step_concrete_23.ogg",
+  "step_concrete_24.ogg",
+  "step_concrete_25.ogg",
+  "step_concrete_26.ogg",
+  "step_concrete_27.ogg",
+  "step_concrete_28.ogg"
+ ],
+ "cloth": [
+  "cloth_1.ogg",
+  "cloth_2.ogg",
+  "cloth_3.ogg"
+ ],
+ "gear_loop": [
+  "gear_loop_1.ogg"
+ ],
+ "breath_loop": [
+  "breath_loop_1.ogg"
+ ],
+ "breath": [
+  "breath_1.ogg"
+ ],
+ "land": [
+  "land_1.ogg",
+  "land_2.ogg"
+ ],
+ "land_gear": [
+  "land_gear_1.ogg"
+ ],
+ "slide": [
+  "slide_1.ogg",
+  "slide_2.ogg"
+ ],
+ "pain": [
+  "pain_1.ogg",
+  "pain_2.ogg"
+ ],
+ "enemy_hit": [
+  "enemy_hit_1.ogg",
+  "enemy_hit_2.ogg",
+  "enemy_hit_3.ogg",
+  "enemy_hit_4.ogg"
+ ],
+ "enemy_death": [
+  "enemy_death_1.ogg"
+ ],
+ "bodyfall": [
+  "bodyfall_1.ogg",
+  "bodyfall_2.ogg",
+  "bodyfall_3.ogg"
+ ],
+ "amb_city": [
+  "amb_city_1.ogg"
+ ],
+ "amb_wind": [
+  "amb_wind_1.ogg"
+ ],
+ "amb_hum": [
+  "amb_hum_1.ogg"
+ ],
+ "impact_wood": [
+  "impact_wood_1.ogg",
+  "impact_wood_2.ogg",
+  "impact_wood_3.ogg",
+  "impact_wood_4.ogg"
+ ],
+ "wood_crack": [
+  "wood_crack_1.ogg",
+  "wood_crack_2.ogg"
+ ],
+ "med_bandage": [
+  "med_bandage_1.ogg"
+ ],
+ "med_rip": [
+  "med_rip_1.ogg"
+ ],
+ "med_velcro": [
+  "med_velcro_1.ogg"
+ ],
+ "med_pills": [
+  "med_pills_1.ogg"
+ ],
+ "med_pills_grab": [
+  "med_pills_grab_1.ogg"
+ ],
+ "med_cap": [
+  "med_cap_1.ogg"
+ ],
+ "med_gulp": [
+  "med_gulp_1.ogg"
+ ],
+ "med_syringe": [
+  "med_syringe_1.ogg"
+ ],
+ "med_zip": [
+  "med_zip_1.ogg"
+ ],
+ "heartbeat": [
+  "heartbeat_1.ogg"
+ ],
+ "cam_beep": [
+  "cam_beep_1.ogg"
+ ]
+}

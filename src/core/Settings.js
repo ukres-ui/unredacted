@@ -1,0 +1,36 @@
+// Einstellungen (UE: UGameUserSettings). Werden im Browser gespeichert.
+const KEY = 'unredacted.settings.v1';
+
+export const DEFAULTS = {
+  textureMax: 2048,      // 4096 = 4K (nur Boden), 2048 = 2K, 1024 = 1K
+  renderScale: 1.0,      // Anteil der Fensteraufloesung
+  autoRes: true,         // dynamische Aufloesung bei wenig Bildern pro Sekunde
+  shadows: 2,            // 0 aus, 1 mittel, 2 hoch
+  cameraLook: true,      // dezenter Bodycam-Look
+  fov: 68,               // vertikales Sichtfeld in Grad (68 = ca. 100 Grad horizontal bei 16:9)
+  sensitivity: 1.0,
+  invertY: false,
+  volume: 0.85,
+  dot: true,             // kleiner Mittelpunkt
+  hints: true,
+};
+
+export class Settings {
+  constructor() {
+    this.values = { ...DEFAULTS };
+    try {
+      const s = JSON.parse(localStorage.getItem(KEY) || '{}');
+      // Umstellung Runde 3: 4K-Texturen haben 4-GB-Grafikkarten ueberfordert -> einmalig auf 2K
+      if (!s._v3) { if (s.textureMax === 4096) s.textureMax = 2048; s._v3 = true; }
+      Object.assign(this.values, s);
+    } catch (e) { /* egal */ }
+    this.listeners = [];
+  }
+  get(k) { return this.values[k]; }
+  set(k, v) {
+    this.values[k] = v;
+    try { localStorage.setItem(KEY, JSON.stringify(this.values)); } catch (e) { /* egal */ }
+    for (const f of this.listeners) f(k, v);
+  }
+  onChange(f) { this.listeners.push(f); }
+}

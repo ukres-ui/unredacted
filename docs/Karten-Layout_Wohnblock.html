@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UNREDACTED – Kartenentwurf „Lindenhof 14“</title>
+<style>
+  :root { --bg:#0f1114; --panel:#171a1f; --line:#2a2f37; --text:#e6e8eb; --dim:#9aa1ab; --a:#4ea1ff; --b:#ff6b5a; --obj:#ffc24a; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 "Segoe UI",system-ui,sans-serif; }
+  header { padding:20px 24px 8px; }
+  h1 { margin:0; font-size:22px; letter-spacing:.5px; }
+  header p { margin:4px 0 0; color:var(--dim); }
+  .wrap { display:grid; grid-template-columns:minmax(0,1fr) 360px; gap:16px; padding:12px 24px 24px; }
+  @media (max-width:1000px){ .wrap{ grid-template-columns:1fr; } }
+  .tabs { display:flex; gap:6px; margin-bottom:8px; flex-wrap:wrap; }
+  .tabs button { background:var(--panel); color:var(--text); border:1px solid var(--line); padding:6px 14px; border-radius:6px; cursor:pointer; font:inherit; }
+  .tabs button.on { border-color:var(--obj); color:var(--obj); }
+  .map { background:#111418; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  svg { width:100%; height:auto; display:block; }
+  aside { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  aside h2 { font-size:15px; margin:14px 0 6px; color:var(--obj); }
+  aside h2:first-child { margin-top:0; }
+  .info { min-height:90px; background:#0f1216; border:1px solid var(--line); border-radius:6px; padding:8px 10px; color:var(--dim); }
+  .info b { color:var(--text); }
+  ul { margin:4px 0; padding-left:18px; }
+  li { margin:2px 0; }
+  .leg { display:grid; grid-template-columns:18px 1fr; gap:4px 8px; align-items:center; font-size:13px; }
+  .sw { width:16px; height:12px; border-radius:2px; border:1px solid #0008; }
+  .note { color:var(--dim); font-size:13px; }
+  text { font-family:"Segoe UI",system-ui,sans-serif; pointer-events:none; }
+  .hot { cursor:pointer; }
+  .hot:hover { filter:brightness(1.35); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kartenentwurf „Lindenhof 14“ – Wohnblock bei Nacht</h1>
+  <p>Fläche 100 × 80 m · für 2 bis 10 Spieler · Draufsicht, Norden oben, 1 Kästchen = 5 m · Auf Flächen tippen oder zeigen für Details</p>
+</header>
+<div class="wrap">
+  <div>
+    <div class="tabs" id="tabs"></div>
+    <div class="map"><svg id="svg" viewBox="0 0 900 740"></svg></div>
+  </div>
+  <aside>
+    <h2>Was ist das?</h2>
+    <div class="info" id="info">Auf eine Fläche zeigen oder tippen.</div>
+    <h2>Legende</h2>
+    <div class="leg" id="legend"></div>
+    <h2>So läuft eine Team-Runde</h2>
+    <ul class="note">
+      <li><b style="color:var(--a)">SEK (Angreifer)</b> startet an den Einsatzwagen auf der Straße (unten links).</li>
+      <li><b style="color:var(--b)">Bande (Verteidiger)</b> startet in der Gasse hinter den Garagen (oben rechts) und hat 15 s zum Einrichten.</li>
+      <li>Ziel: Die Angreifer sichern <b style="color:var(--obj)">A (Labor im 2. OG)</b> oder <b style="color:var(--obj)">B (Werkstatt in Garage 4)</b>, 6 s lang „E“ halten. Oder alle Gegner ausschalten.</li>
+      <li>Verteidiger gewinnen, wenn die Zeit (2:30) abläuft oder alle Angreifer tot sind.</li>
+      <li>Ein Leben pro Runde. Wer stirbt, schaut über die Bodycam eines Mitspielers zu. Nach 6 Runden Seitenwechsel, Sieg bei 7.</li>
+    </ul>
+    <h2>Andere Modi auf derselben Karte</h2>
+    <ul class="note">
+      <li><b>Team-Deathmatch</b> und <b>Jeder gegen jeden</b>: 12 verteilte Wiedereinstiegspunkte (weiße Kreise), es wird der Punkt genommen, den gerade kein Gegner sieht.</li>
+      <li><b>Bots</b> füllen leere Plätze und laufen über ein Wegenetz, das ich aus diesem Plan erzeuge.</li>
+    </ul>
+    <h2>Warum so?</h2>
+    <ul class="note">
+      <li>Drei Ebenen (Hof, Etagen, Dach) und je Ziel drei Wege, damit nicht jede Runde gleich läuft.</li>
+      <li>Viele Türrahmen, Flurecken und Fensterlaibungen: ideal zum Rauspeeken.</li>
+      <li>Nacht mit Straßenlaternen, Treppenhauslicht und dunklen Wohnungen, die Taschenlampe wird wichtig (Unrecord-Gefühl).</li>
+      <li>Lange Sichtlinien gibt es nur auf der Straße und im Hof, und sie werden von Autos, Bushaltestelle, Spielplatz und Müllhaus gebrochen.</li>
+    </ul>
+    <h2>Modelle (CC0, Poly Haven)</h2>
+    <p class="note">Mülltonnen, Paletten, Fässer, Bauzaun, Strom- und Klimakästen, Lampen, Regale, Kisten, Autoreifen. Dazu kommen neue Texturen für Putz, Fliesen, Holzboden, Pflaster und Asphalt. Wände, Türen, Treppen und Fenster baue ich selbst im Code, damit Kugeln und Bots sie genau kennen.</p>
+  </aside>
+</div>
+<script>
+// Koordinaten in Metern: x nach Osten (0..100), y nach Norden (0..80)
+const S = 8, OX = 50, OY = 30, H = 80;
+const X = x => OX + x * S, Y = y => OY + (H - y) * S;
+const C = {
+  road:'#24272c', walk:'#3a3d42', yard:'#2b3527', gravel:'#3d3a33', build:'#5b5f66', room:'#474b52', stair:'#7a6f5c',
+  site:'#4a4236', alley:'#33302c', shop:'#55606a', garage:'#53565c', roof:'#3f4349', scaff:'#8a7a3c',
+  spawnA:'#4ea1ff', spawnB:'#ff6b5a', obj:'#ffc24a', cover:'#8d8f93', car:'#6d7782', light:'#ffe9a8', play:'#3c5a3a'
+};
+const LEG = [
+  ['road','Straße/Asphalt'],['walk','Gehweg, Pflaster'],['yard','Hof, Rasen'],['site','Baustelle, Kies'],
+  ['build','Außenwand/Gebäude'],['room','Raum (begehbar)'],['stair','Treppenhaus'],['scaff','Gerüst (2 Ebenen)'],
+  ['car','Fahrzeug (Deckung)'],['cover','Deckung (Mauer, Kisten, Container)'],['spawnA','Start SEK (Angreifer)'],
+  ['spawnB','Start Bande (Verteidiger)'],['obj','Ziel A / B'],['light','Lichtquelle']
+];
+// [Typ, x, y, Breite, Tiefe, Name, Beschreibung]
+const GROUND = [
+  ['walk',0,0,100,3,'Gehweg Süd','Kartenrand: Hecke und Ladenfronten (nicht begehbar).'],
+  ['road',0,3,100,8,'Lindenstraße','Breite Straße, lange Sichtlinie Ost–West. Geparkte Autos und Bushaltestelle brechen sie.'],
+  ['walk',0,11,100,4,'Gehweg Nord','Bordstein, Laternen, Fahrradständer.'],
+  ['site',2,15,20,33,'Baustelle','Kies, Sandhaufen, Bauzaun, zwei Container, Bauwagen (begehbar). Weg zum Gerüst und zum West-Tor des Hofs.'],
+  ['yard',22,31,62,31,'Innenhof','Rasen mit Wegen, Spielplatz in der Mitte, Wäschestangen, Müllhaus. Der zentrale Knoten der Karte.'],
+  ['alley',65,15,5,16,'Durchgang Ost','2,5 m breite Gasse zwischen Haus und Späti, enger Engpass zum Hof. Zwei Mülltonnen als Deckung.'],
+  ['gravel',84,26,16,40,'Parkplatz Ost','Schotterplatz mit Lieferwagen und Paletten. Verbindet Straße, Späti-Hintertür und Hof.'],
+  ['alley',30,70,70,10,'Hintergasse','Schmale Gasse hinter den Garagen, Kartenrand Nord. Startgebiet der Bande.'],
+  ['build',25,16,40,15,'Haus Lindenhof 14','3 Etagen + Dach. Zwei Treppenhäuser (West mit Haupteingang, Ost mit Hof- und Gassentür).'],
+  ['stair',25,16,6,15,'Treppenhaus West','Haupteingang von der Straße, Treppe bis 2. OG. Fenster zum Gerüst im 1. OG.'],
+  ['room',31,22,14,9,'Whg 0.1','Erdgeschoss-Wohnung: Wohnzimmer + Küche, 2 Fenster zur Straße, Tür zum Flur.'],
+  ['room',45,22,14,9,'Whg 0.2','Erdgeschoss-Wohnung, leer stehend, Möbel unter Planen. Fenster zum Hof eingeschlagen (Durchstieg!).'],
+  ['room',31,16,28,6,'Flur EG','Langer Flur zwischen den Treppenhäusern. Briefkästen, Kinderwagen, eine Tür in der Mitte zum Keller (geschlossen).'],
+  ['stair',59,16,6,15,'Treppenhaus Ost','Tür zum Durchgang Ost und Hintertür zum Hof. Einziger Weg aufs Dach (Leiter + Luke).'],
+  ['scaff',22,16,3,15,'Gerüst','Baugerüst an der Westwand, 2 Ebenen mit Leiter. Fenster ins Treppenhaus West (1. OG) und in Whg 1.1.'],
+  ['shop',70,15,14,11,'Späti (Kiosk)','Kleiner Laden mit Theke, Regalen, Kühlschränken. Eingang zur Straße, Hintertür zum Parkplatz.'],
+  ['garage',30,62,40,8,'Garagenreihe','6 Garagen (je 6,5 m). G1, G2, G5 offen, G3, G6 zu, G4 = Werkstatt (Ziel B) mit Rolltor zum Hof und Seitentür zur Gasse.'],
+  ['obj',49.5,62.5,6,7,'Ziel B: Werkstatt (Garage 4)','Werkbank mit „Beweisen“. Zugänge: Rolltor vom Hof, Seitentür aus der Hintergasse, Loch in der Wand zu Garage 5.'],
+  ['play',44,40,12,10,'Spielplatz','Klettergerüst, Rutsche, Sandkasten. Niedrige Deckung mitten im Hof.'],
+  ['cover',30,48,6,4,'Müllhaus','Gemauerter Unterstand mit 4 großen Tonnen. Gute Deckung mit Blick auf Garagen.'],
+  ['cover',66,45,8,2,'Mauer mit Hecke','Hüfthohe Mauer, teilt den Hof. Zum Rauspeeken über die Kante.'],
+  ['cover',5,20,6,2.5,'Container 1','Baucontainer, man kann dahinter und darauf (über Kisten).'],
+  ['cover',5,34,6,2.5,'Container 2','Zweiter Container, quer gestellt.'],
+  ['room',12,38,8,3,'Bauwagen','Begehbarer Bauwagen mit Fenster zum Hof-Tor.'],
+  ['cover',22,40,0.6,8,'Hof-Tor West','Bauzaun mit offenem Tor zwischen Baustelle und Hof.'],
+  ['car',4,4,6,2.4,'Einsatzwagen 1','Polizeitransporter, Startdeckung SEK, Blaulicht.'],
+  ['car',12,4,6,2.4,'Einsatzwagen 2','Zweiter Transporter.'],
+  ['car',34,7.6,4.5,2,'Auto','Geparktes Auto, Deckung auf der Straße.'],
+  ['car',52,7.6,4.5,2,'Auto','Geparktes Auto.'],
+  ['car',76,4,4.5,2,'Auto','Geparktes Auto, Gegenseite.'],
+  ['cover',58,11.4,5,1.6,'Bushaltestelle','Glaswand (Kugeln gehen durch, Glas splittert).'],
+  ['car',88,40,6,2.6,'Lieferwagen','Kastenwagen, Tür offen.'],
+  ['cover',90,52,4,3,'Paletten','Palettenstapel.'],
+  ['spawnA',2,3,18,9,'Start SEK','Angreifer starten hier und sind 10 s eingefroren, während die Bande sich einrichtet.'],
+  ['spawnB',72,71,26,8,'Start Bande','Verteidiger starten hier. Zum Ziel B in 8 s, zum Ziel A (über Hintertür Ost) in 14 s.'],
+];
+const OG1 = [
+  ['build',25,16,40,15,'1. OG','Grundriss wie EG.'],
+  ['stair',25,16,6,15,'Treppenhaus West','Fenster zum Gerüst (Durchstieg).'],
+  ['room',31,22,9,9,'Whg 1.1 Wohnzimmer','Fenster zur Straße und zum Gerüst. Sofa, Schrankwand, Fernseher.'],
+  ['room',40,22,5,9,'Whg 1.1 Bad/Küche','Enger Raum, Fliesen.'],
+  ['room',45,22,14,9,'Whg 1.2','Messie-Wohnung, Kisten bis zur Decke, enge Gänge. Balkon zum Hof.'],
+  ['room',31,16,28,6,'Flur 1. OG','Flur mit zwei Ecken (Nischen vor den Wohnungstüren) – Peek-Duelle.'],
+  ['stair',59,16,6,15,'Treppenhaus Ost','Tür zum Balkongang.'],
+  ['scaff',22,16,3,15,'Gerüst Ebene 2','Obere Gerüstebene.'],
+  ['cover',45,31,14,1.5,'Balkon Whg 1.2','Balkon mit Blick über den ganzen Hof. Brüstung als Deckung.'],
+];
+const OG2 = [
+  ['build',25,16,40,15,'2. OG','Oberste Etage.'],
+  ['stair',25,16,6,15,'Treppenhaus West','Endet hier.'],
+  ['room',31,22,14,9,'Whg 2.1','Normale Wohnung, Licht an, Fernseher läuft (Geräusch).'],
+  ['room',31,16,28,6,'Flur 2. OG','Flurlicht flackert.'],
+  ['obj',45,22,14,9,'Ziel A: Labor (Whg 2.2)','Fenster mit Folie verklebt, Tische mit Laborkram. Zugänge: Wohnungstür vom Flur, Verbindungstür von Whg 2.1, Dachluke darüber.'],
+  ['stair',59,16,6,15,'Treppenhaus Ost','Leiter zur Dachluke.'],
+  ['roof',25,16,40,15,'Dach (gestrichelt)','Flachdach über allem: Klimakästen, Antennen, Lüftungsschacht. Blick auf Hof und Straße, aber man steht frei.'],
+];
+const LIGHTS_G = [[10,12],[30,12],[50,12],[70,12],[90,12],[40,56],[75,56],[95,30],[78,20]];
+const LIGHTS_1 = [[28,23],[62,23],[45,19]];
+const LIGHTS_2 = [[28,23],[62,23],[40,19]];
+const RESPAWNS = [[8,8],[45,6],[92,8],[10,28],[16,44],[30,36],[56,36],[78,38],[94,60],[40,75],[62,75],[86,22]];
+// Wege der Angreifer (Pfeile)
+const ROUTES = [
+  [[12,9],[27,15],[28,26]],          // Haupteingang -> Treppenhaus West
+  [[14,12],[18,26],[23,28]],         // Baustelle -> Gerüst
+  [[22,9],[67,12],[67,33],[52,55]],  // Durchgang Ost -> Hof -> B
+  [[16,13],[14,36],[22,44],[46,58]], // Baustelle -> Hof-Tor -> B
+];
+const SIGHT = [[[2,7],[98,7]],[[33,47],[33,61]],[[62,58],[24,40]]];
+
+const FLOORS = {
+  'Gelände + Erdgeschoss': { items: GROUND, lights: LIGHTS_G, routes:true, respawn:true },
+  '1. Obergeschoss': { items: OG1, lights: LIGHTS_1, ghost:true },
+  '2. Obergeschoss + Dach': { items: OG2, lights: LIGHTS_2, ghost:true },
+};
+const svg = document.getElementById('svg');
+const info = document.getElementById('info');
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent = svg) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
+
+function draw(name) {
+  svg.innerHTML = '';
+  const f = FLOORS[name];
+  el('rect', { x:0, y:0, width:900, height:740, fill:'#111418' });
+  // Raster 5 m
+  for (let x = 0; x <= 100; x += 5) el('line', { x1:X(x), y1:Y(0), x2:X(x), y2:Y(80), stroke:x%25?'#1b1f25':'#262b33', 'stroke-width':1 });
+  for (let y = 0; y <= 80; y += 5) el('line', { x1:X(0), y1:Y(y), x2:X(100), y2:Y(y), stroke:y%25?'#1b1f25':'#262b33', 'stroke-width':1 });
+  if (f.ghost) for (const it of GROUND) if (!['spawnA','spawnB','obj'].includes(it[0])) el('rect', { x:X(it[1]), y:Y(it[2]+it[4]), width:it[3]*S, height:it[4]*S, fill:C[it[0]], opacity:0.12 });
+  for (const it of f.items) {
+    const [t, x, y, w, d, nm, txt] = it;
+    const isRoof = t === 'roof', isZone = t === 'spawnA' || t === 'spawnB';
+    const r = el('rect', { x:X(x), y:Y(y+d), width:w*S, height:d*S, rx:isZone?6:1,
+      fill: isRoof ? 'none' : C[t], 'fill-opacity': isZone ? 0.22 : t==='obj' ? 0.85 : 1,
+      stroke: isRoof ? '#c9ccd1' : isZone ? C[t] : '#0b0d10', 'stroke-width': isRoof ? 2 : isZone ? 2 : 1,
+      'stroke-dasharray': isRoof ? '8 6' : isZone ? '6 4' : '' , class:'hot' });
+    if (isRoof) r.setAttribute('pointer-events','stroke');
+    const show = () => info.innerHTML = `<b>${nm}</b><br>${txt}<br><span style="font-size:12px">Größe ${w} × ${d} m</span>`;
+    r.addEventListener('mouseenter', show); r.addEventListener('click', show);
+    if (w*S > 60 && d*S > 14 && !isRoof) {
+      const tt = el('text', { x:X(x+w/2), y:Y(y+d/2)+4, 'text-anchor':'middle', 'font-size': d*S > 40 ? 12 : 10, fill: t==='obj'?'#1a1300':'#e9ebee', 'font-weight': t==='obj'||isZone?700:500 });
+      tt.textContent = nm.length > 26 ? nm.split(':')[0] : nm;
+    }
+  }
+  // Türen/Durchgänge als gelbe Striche (nur EG/OG, schematisch)
+  const doors = name.startsWith('Gel') ? [[27.5,16,'h'],[62,31,'h'],[65,24,'v'],[38,22,'h'],[52,22,'h'],[52,31,'h'],[52.5,62,'h'],[70,20,'v'],[84,22,'v'],[22,44,'v']]
+               : name.startsWith('1') ? [[35,22,'h'],[52,22,'h'],[25,24,'v'],[25,28,'v'],[52,31,'h']]
+               : [[38,22,'h'],[52,22,'h'],[45,26,'v'],[62,28,'h']];
+  for (const [dx,dy,o] of doors) el('line', o==='h' ? { x1:X(dx-0.8), y1:Y(dy), x2:X(dx+0.8), y2:Y(dy), stroke:'#ffd84a', 'stroke-width':3 } : { x1:X(dx), y1:Y(dy-0.8), x2:X(dx), y2:Y(dy+0.8), stroke:'#ffd84a', 'stroke-width':3 });
+  for (const [lx,ly] of f.lights) { el('circle', { cx:X(lx), cy:Y(ly), r:16, fill:C.light, opacity:0.08 }); el('circle', { cx:X(lx), cy:Y(ly), r:3.5, fill:C.light }); }
+  if (f.routes) {
+    const defs = el('defs', {});
+    const mk = el('marker', { id:'arr', viewBox:'0 0 10 10', refX:8, refY:5, markerWidth:6, markerHeight:6, orient:'auto-start-reverse' }, defs);
+    el('path', { d:'M0,0 L10,5 L0,10 z', fill:'#4ea1ff' }, mk);
+    for (const r of ROUTES) el('polyline', { points:r.map(p=>X(p[0])+','+Y(p[1])).join(' '), fill:'none', stroke:'#4ea1ff', 'stroke-width':2, 'stroke-dasharray':'5 4', opacity:0.8, 'marker-end':'url(#arr)' });
+    for (const s of SIGHT) el('line', { x1:X(s[0][0]), y1:Y(s[0][1]), x2:X(s[1][0]), y2:Y(s[1][1]), stroke:'#ff6b5a', 'stroke-width':1.5, 'stroke-dasharray':'2 5', opacity:0.7 });
+  }
+  if (f.respawn) for (const [rx,ry] of RESPAWNS) el('circle', { cx:X(rx), cy:Y(ry), r:5, fill:'none', stroke:'#ffffff', 'stroke-width':1.5, opacity:0.8 });
+  // Nordpfeil + Maßstab
+  el('text', { x:870, y:40, 'text-anchor':'middle', fill:'#c9ccd1', 'font-size':14, 'font-weight':700 }).textContent = 'N';
+  el('path', { d:'M870,46 l-6,14 l6,-4 l6,4 z', fill:'#c9ccd1' });
+  el('line', { x1:X(0), y1:Y(0)+20, x2:X(25), y2:Y(0)+20, stroke:'#c9ccd1', 'stroke-width':2 });
+  el('text', { x:X(12.5), y:Y(0)+16, 'text-anchor':'middle', fill:'#c9ccd1', 'font-size':11 }).textContent = '25 m';
+  if (f.routes) {
+    el('text', { x:X(100), y:Y(0)+20, 'text-anchor':'end', fill:'#9aa1ab', 'font-size':11 }).textContent = 'blau gestrichelt = Angriffswege · rot gepunktet = lange Sichtlinie · gelb = Tür · weißer Kreis = Wiedereinstieg (Deathmatch)';
+  }
+}
+const tabs = document.getElementById('tabs');
+Object.keys(FLOORS).forEach((n, i) => {
+  const b = document.createElement('button'); b.textContent = n; if (!i) b.classList.add('on');
+  b.onclick = () => { tabs.querySelectorAll('button').forEach(x => x.classList.remove('on')); b.classList.add('on'); draw(n); };
+  tabs.appendChild(b);
+});
+const lg = document.getElementById('legend');
+for (const [k, t] of LEG) lg.insertAdjacentHTML('beforeend', `<div class="sw" style="background:${C[k]}"></div><div>${t}</div>`);
+draw(Object.keys(FLOORS)[0]);
+</script>
+</body>
+</html>

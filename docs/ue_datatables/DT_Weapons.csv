@@ -1,0 +1,5 @@
+Name,adsDistance,adsFov,adsSpreadDeg,adsTime,armorMult,auto,caliber,count,damage,damageRadius,drawTime,friction,fuse,headMult,heavyDamage,hipSpreadDeg,hitStop,impulse,kickBack,lethalRadius,lightDamage,limbMult,lunge,magSize,mass,maxDamage,moveSpeedMult,moveSpreadDeg,muzzleVelocity,name,radius,range,recoilPitchDeg,recoilRecover,recoilYawDeg,reserve,restitution,rpm,slot,throwSpeed,tossSpeed
+g17,26.0,0.78,0.25,0.16,0.45,False,9x19 mm,,34,,0.42,,,5.0,,1.6,,,3.5,,,0.65,,17,,,1.0,2.2,37500,Glock 17 Gen5,,12000,1.9,9.0,0.55,68,,420,1,,
+ak74m,20.0,0.72,0.12,0.24,0.75,True,5.45x39 mm,,41,,0.6,,,4.0,,2.4,,,2.8,,,0.7,,30,,,0.93,3.0,90000,AK-74M,,40000,1.05,6.0,0.6,120,,650,2,,
+knife,,,,,,,,,,,,,,,140,,0.075,,,,55,,2.2,,,,1.04,,,Kampfmesser,,170.0,,,,,,,3,,
+m67,,,,,,,,3,,1500.0,,0.7,3.8,,,,,90,,500.0,,,,,0.4,260,1.02,,,M67 Splittergranate,3.2,,,,,,0.32,,4,1550.0,650.0

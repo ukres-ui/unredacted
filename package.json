@@ -1,0 +1,23 @@
+{
+  "name": "unredacted",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "UNREDACTED - Bodycam-Shooter Browser-Prototyp (Three.js + Rapier), Vorlauf fuer Unreal Engine 5",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 4317"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@recast-navigation/three": "^0.44.0",
+    "recast-navigation": "^0.44.0",
+    "three": "^0.187.0",
+    "yuka": "^0.7.8"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
+    "vite": "^8.4.0"
+  }
+}

@@ -1,0 +1,160 @@
+{
+  "_info": "Waffen-Datentabelle. In Unreal 1:1 als DataTable (Struktur FWeaponData) importierbar: tools/export_ue_datatables.py erzeugt daraus CSV. Einheiten: Meter, Sekunden, Grad. UE rechnet in Zentimetern (x100).",
+  "g17": {
+    "name": "Glock 17 Gen5",
+    "slot": 1,
+    "caliber": "9x19 mm",
+    "magSize": 17,
+    "reserve": 68,
+    "rpm": 420,
+    "auto": false,
+    "damage": 34,
+    "headMult": 5.0,
+    "limbMult": 0.65,
+    "armorMult": 0.45,
+    "range": 120,
+    "muzzleVelocity": 375,
+    "hipSpreadDeg": 1.6,
+    "adsSpreadDeg": 0.25,
+    "moveSpreadDeg": 2.2,
+    "recoilPitchDeg": 1.9,
+    "recoilYawDeg": 0.55,
+    "recoilRecover": 9.0,
+    "kickBack": 0.035,
+    "adsFov": 0.78,
+    "adsTime": 0.16,
+    "adsDistance": 0.34,
+    "drawTime": 0.42,
+    "moveSpeedMult": 1.0,
+    "sounds": {
+      "shot": "g17_shot",
+      "dry": "dryfire"
+    },
+    "reload": [
+      {
+        "t": 0.18,
+        "sound": "g17_magout"
+      },
+      {
+        "t": 0.52,
+        "sound": "g17_reload"
+      },
+      {
+        "t": 0.7,
+        "event": "refill"
+      }
+    ],
+    "reloadEmpty": [
+      {
+        "t": 0.15,
+        "sound": "g17_magout"
+      },
+      {
+        "t": 0.45,
+        "sound": "g17_reload"
+      },
+      {
+        "t": 0.6,
+        "event": "refill"
+      },
+      {
+        "t": 0.8,
+        "sound": "g17_slide_release"
+      }
+    ],
+    "casing": {
+      "radius": 0.0049,
+      "length": 0.0192,
+      "color": "#b5893d"
+    },
+    "penetration": 0.16
+  },
+  "ak74m": {
+    "name": "AK-74M",
+    "slot": 2,
+    "caliber": "5.45x39 mm",
+    "magSize": 30,
+    "reserve": 120,
+    "rpm": 650,
+    "auto": true,
+    "damage": 41,
+    "headMult": 4.0,
+    "limbMult": 0.7,
+    "armorMult": 0.75,
+    "range": 400,
+    "muzzleVelocity": 900,
+    "hipSpreadDeg": 2.4,
+    "adsSpreadDeg": 0.12,
+    "moveSpreadDeg": 3.0,
+    "recoilPitchDeg": 1.05,
+    "recoilYawDeg": 0.6,
+    "recoilRecover": 6.0,
+    "kickBack": 0.028,
+    "adsFov": 0.72,
+    "adsTime": 0.24,
+    "adsDistance": 0.31,
+    "drawTime": 0.6,
+    "moveSpeedMult": 0.93,
+    "sounds": {
+      "shot": "ak_shot",
+      "dry": "dryfire"
+    },
+    "reload": [
+      {
+        "t": 0.25,
+        "sound": "ak_reload"
+      },
+      {
+        "t": 0.62,
+        "event": "refill"
+      }
+    ],
+    "reloadEmpty": [
+      {
+        "t": 0.2,
+        "sound": "ak_reload"
+      },
+      {
+        "t": 0.58,
+        "event": "refill"
+      },
+      {
+        "t": 0.78,
+        "sound": "ak_charge"
+      }
+    ],
+    "casing": {
+      "radius": 0.0053,
+      "length": 0.039,
+      "color": "#7a6a45"
+    },
+    "penetration": 0.42
+  },
+  "knife": {
+    "name": "Kampfmesser",
+    "slot": 3,
+    "lightDamage": 55,
+    "heavyDamage": 140,
+    "range": 1.7,
+    "lunge": 2.2,
+    "hitStop": 0.075,
+    "moveSpeedMult": 1.04
+  },
+  "m67": {
+    "name": "M67 Splittergranate",
+    "slot": 4,
+    "count": 3,
+    "fuse": 3.8,
+    "throwSpeed": 17.5,
+    "tossSpeed": 8.0,
+    "mass": 0.4,
+    "radius": 0.032,
+    "restitution": 0.28,
+    "friction": 0.9,
+    "lethalRadius": 5.0,
+    "damageRadius": 15.0,
+    "maxDamage": 260,
+    "impulse": 90,
+    "moveSpeedMult": 1.02
+  }
+}

@@ -1,0 +1,107 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+
+// Laedt Modelle, Texturen und Umgebungslicht. Verkleinert Texturen auf die eingestellte Hoechstgroesse
+// (4K/2K/1K), damit auch Grafikkarten mit 4 GB Speicher mitkommen. (UE: Texture Streaming + LOD-Bias.)
+export class Assets {
+  constructor(renderer, maxTex = 4096) {
+    this.renderer = renderer;
+    this.maxTex = maxTex;
+    this.manager = new THREE.LoadingManager();
+    this.gltfLoader = new GLTFLoader(this.manager);
+    this.texLoader = new THREE.TextureLoader(this.manager);
+    this.hdrLoader = new HDRLoader(this.manager);
+    this.cache = new Map();
+    this.total = 0;
+    this.done = 0;
+    this.onProgress = null;
+    this.aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  }
+
+  _track(p) {
+    this.total++;
+    this._report();
+    return p.finally(() => { this.done++; this._report(); });
+  }
+  _report() { if (this.onProgress) this.onProgress(this.done, this.total); }
+
+  url(path) { return new URL(path, document.baseURI).href; }
+
+  gltf(path) {
+    if (this.cache.has(path)) return this.cache.get(path);
+    const p = this._track(this.gltfLoader.loadAsync(this.url(path)).then(async (g) => {
+      await this.capTextures(g.scene);
+      g.scene.traverse((o) => {
+        if (o.isMesh) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) if (m[k]) m[k].anisotropy = this.aniso;
+        }
+      });
+      return g;
+    }));
+    this.cache.set(path, p);
+    return p;
+  }
+
+  texture(path, { srgb = false, repeat = null } = {}) {
+    const key = path + (srgb ? '#s' : '');
+    if (this.cache.has(key)) return this.cache.get(key);
+    const p = this._track(this.texLoader.loadAsync(this.url(path)).then(async (t) => {
+      await this.capOne(t);
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = this.aniso;
+      if (repeat) t.repeat.set(repeat[0], repeat[1]);
+      return t;
+    }));
+    this.cache.set(key, p);
+    return p;
+  }
+
+  hdr(path) {
+    return this._track(this.hdrLoader.loadAsync(this.url(path)).then((t) => {
+      t.mapping = THREE.EquirectangularReflectionMapping;
+      return t;
+    }));
+  }
+
+  async capOne(tex) {
+    const img = tex.image;
+    if (!img || !img.width) return;
+    const m = Math.max(img.width, img.height);
+    if (m <= this.maxTex) return;
+    const f = this.maxTex / m;
+    try {
+      // ImageBitmaps werden von WebGL nie gespiegelt: Spiegelung deshalb schon beim Verkleinern einrechnen
+      const wasBitmap = typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap;
+      const bmp = await createImageBitmap(img, {
+        resizeWidth: Math.max(1, Math.round(img.width * f)),
+        resizeHeight: Math.max(1, Math.round(img.height * f)),
+        resizeQuality: 'high',
+        imageOrientation: !wasBitmap && tex.flipY ? 'flipY' : 'none',
+      });
+      if (img.close) img.close();
+      tex.image = bmp;
+      tex.flipY = false;
+      tex.needsUpdate = true;
+    } catch (e) {
+      console.warn('Textur konnte nicht verkleinert werden', e);
+    }
+  }
+
+  async capTextures(root) {
+    const jobs = [];
+    const seen = new Set();
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        for (const v of Object.values(m)) {
+          if (v && v.isTexture && !seen.has(v)) { seen.add(v); jobs.push(this.capOne(v)); }
+        }
+      }
+    });
+    await Promise.all(jobs);
+  }
+}
