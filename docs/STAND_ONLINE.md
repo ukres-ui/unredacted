@@ -14,8 +14,17 @@
 - **HUD**: Runden-Zeile oben, Abschussliste rechts, Treffer-Marker, Tab = Punkte, Zuschauen über die Bodycam eines Mitspielers (Team-Runden).
 - Medizin, Wellen-Modus, alte KI und Parcours sind für PvP rausgenommen (Dateien liegen noch da: src/ai, Director.js, Loot.js, Medical.js).
 
+## Nachtrag (später in der Nacht): zweite Karte, bessere Figuren, Animationen, Bild
+- **Neue Karte „Der Hinterhof“** (`src/shared/maps/hof.js`): Berliner Altbau-Block bei Nacht – Straße mit Autos und Kiosk (zerschlagene Schaufenster), Hausdurchfahrt, Treppenhaus mit U-Treppe, Wohnungen in zwei Etagen (Tapete, Dielen, Sofa, Betten), Hof mit halbhoher Mauer, Mülltonnen, Holzverschlag und Feuertonne, Werkstatt mit Hebebühne und Büro-Empore, Waschküche, Lager, Hintergasse mit Containern. Viele kurze Sichtlinien und dunkle Ecken. 10 neue Poly-Haven-Texturen und 20 neue Modelle (alle CC0).
+- **Server:** 1 = Team-Runden auf der Ruine, 2 = Team-Runden im Hinterhof, 3 = TDM im Hinterhof, 4 = Jeder gegen jeden auf der Ruine. Wechselt man auf einen Server mit anderer Karte, lädt die Seite die Karte neu und tritt automatisch bei (danach einmal klicken).
+- **Karten-System:** alle Karten in `src/shared/maps/` (Bausteine in `builder.js`, Liste in `index.js`). Server-Prüfungen (`collide.js`: `makeWorld(map)`) und Bot-Wegenetz gelten je Karte.
+- **Gegner:** Team B ist jetzt ein eigener Tarnfleck-Operator (`opfor_operator.glb`, aus dem FSB-Operator mit Blender + Quaternius-Bewegungen gebaut), Team A bleibt der schwarze SWAT-Operator. Andere halten die AK jetzt mit **beiden Händen** (linke Hand per IK am Handschutz) und zucken bei Treffern mit echten Treffer-Animationen.
+- **Nachladen wie Bodycam/Unrecord:** jedes Mal etwas anders (Tempo, Kippwinkel), unter Stress (gerade getroffen, Dauerfeuer) manchmal ein **Patzer** (Magazin klemmt kurz, Klappern, Nachsetzen). Die Brustkamera folgt den Händen verzögert.
+- **Bild:** Umgebungsverdeckung (GTAO, abschaltbar), kräftigere Oberflächen-Normalen, radialer Verwischer beim Rückstoß.
+- Recherche: Bodycam setzt auf Lumen-Licht, Megascans und viele Nachlade-Varianten mit Fehlern; Unrecord auf freies Zielen, Kamera, die den Händen verzögert folgt, und Bewegungsunschärfe beim Rückstoß. Fotogrammetrie-Menschen wie dort gibt es frei nur mit Anmeldung (Sketchfab/Mixamo) – deshalb Figuren aus dem vorhandenen Bestand.
+
 ## Dateien
-- `src/shared/map.js` – Karte als Quader (Client und Server identisch), Spawns, Ziele, Wegpunkte
+- `src/shared/maps/ruine.js`, `src/shared/maps/hof.js` – Karten als Quader (Client und Server identisch), Spawns, Ziele, Wegpunkte
 - `src/shared/collide.js` – Sichtlinien/Kugel-Prüfung auf dem Server
 - `src/shared/Room.js` – komplette Spiellogik (Server-autoritativ: Leben, Treffer-Prüfung, Runden, Bots)
 - `server/worker.js` + `wrangler.toml` – Cloudflare

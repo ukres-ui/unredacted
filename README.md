@@ -1,6 +1,6 @@
 # UNREDACTED – Bodycam-Shooter im Browser
 
-Realistischer Bodycam-Shooter (three.js + Rapier), jetzt mit **Online-PvP** auf der Karte **„Die Ruine“**.
+Realistischer Bodycam-Shooter (three.js + Rapier), jetzt mit **Online-PvP** auf zwei Karten: **„Die Ruine“** und **„Der Hinterhof“**.
 
 ## Sofort spielen
 **▶ https://ukres-ui.github.io/unredacted/** – im Browser (Chrome/Edge, Maus + Tastatur). Erstes Laden dauert etwas.

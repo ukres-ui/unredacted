@@ -25,6 +25,7 @@ const BodycamShader = {
     uBlood: { value: 0.0 },          // Blut auf der Linse (0..1)
     uLow: { value: 0.0 },            // wenig Leben: Farbe raus, Puls
     uPulse: { value: 0.0 },
+    uKick: { value: 0.0 },           // Rueckstoss: kurzer radialer Verwischer (wie eine echte Brustkamera)
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -34,7 +35,7 @@ const BodycamShader = {
     uniform sampler2D tDiffuse;
     uniform float uTime, uAspect, uLook, uDistort, uChroma, uVignette, uGrain, uGain;
     uniform vec2 uRes, uShockCenter;
-    uniform float uShockTime, uShockStrength, uDamage, uStun, uFlash, uBlood, uLow, uPulse;
+    uniform float uShockTime, uShockStrength, uDamage, uStun, uFlash, uBlood, uLow, uPulse, uKick;
     uniform sampler2D tBlood;
     varying vec2 vUv;
 
@@ -78,6 +79,12 @@ const BodycamShader = {
       col.r = texture2D(tDiffuse, duv + cdir * ca).r;
       col.g = texture2D(tDiffuse, duv).g;
       col.b = texture2D(tDiffuse, duv - cdir * ca).b;
+      // Rueckstoss: das Bild verwischt fuer einen Moment strahlenfoermig (Kamera wird durchgeschuettelt)
+      if (uKick > 0.01) {
+        vec3 acc = col;
+        for (int i = 1; i <= 5; i++) acc += texture2D(tDiffuse, duv - cdir * float(i) * 0.006 * uKick).rgb;
+        col = acc / 6.0;
+      }
 
       // Betaeubung: weich zeichnen
       if (uStun > 0.01) {

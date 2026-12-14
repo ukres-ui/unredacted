@@ -59,7 +59,12 @@ export class Firearm {
     // AK: abwechselnd zwei Varianten des Magazinwechsels
     let name = empty ? this.anims.reloadEmpty : this.anims.reload;
     if (!empty && this.anims.reloadAlt && this.vm.anim.has(this.anims.reloadAlt)) { this.altFlip = !this.altFlip; if (this.altFlip) name = this.anims.reloadAlt; }
-    this.vm.anim.playOnce(name, { fadeIn: 0.08, fadeOut: 0.2 });
+    // jedes Nachladen etwas anders: Tempo, Kippwinkel, manchmal ein Patzer (wie unter Stress)
+    const p = this.game.player;
+    const stress = Math.min(1, (performance.now() / 1000 - (p.lastDamage || -99) < 4 ? 0.6 : 0) + Math.min(0.4, this.heat * 0.15));
+    const rate = (0.92 + Math.random() * 0.16) * (1 + stress * 0.08);
+    const once = this.vm.anim.playOnce(name, { fadeIn: 0.08, fadeOut: 0.2, rate });
+    this.rlVar = { roll: 0.75 + Math.random() * 0.5, yaw: (Math.random() - 0.5) * 0.6, fumble: Math.random() < 0.1 + stress * 0.12 ? 0.35 + Math.random() * 0.25 : 0, fumbleAt: 0.38 + Math.random() * 0.12, once, rate };
     const cues = (empty ? this.data.reloadEmpty : this.data.reload).map((c) => ({ ...c, done: false }));
     this.reloading = { cues, empty, name, dropped: false };
     this.checking = null;
@@ -133,6 +138,7 @@ export class Firearm {
     p.addRecoil(d.recoilPitchDeg * adsK * (1 + this.heat * 0.25), yawKick * adsK);
     this.vm.kick(d.kickBack, d.recoilPitchDeg * 0.02 * (1 - this.adsT * 0.5), yawKick * 0.004);
     p.addShake(0.12);
+    const bk = g.engine.bodycam.u.uKick; bk.value = Math.min(1.2, bk.value + (this.id === 'ak74m' ? 0.75 : 0.55) * (1 - this.adsT * 0.4));
     this.heat = Math.min(4, this.heat + 0.6);
 
     // Muendungsfeuer + Rauch + Huelse
@@ -153,7 +159,8 @@ export class Firearm {
     // freies Zielen: Kugel fliegt dorthin, wohin die Waffe zeigt
     if (p.aimOff && (p.aimOff.x || p.aimOff.y)) {
       const up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1), rt = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
-      _d.applyAxisAngle(up, p.aimOff.x).applyAxisAngle(rt, p.aimOff.y);
+      const cf = p.camFollow || { x: 0, y: 0 };
+      _d.applyAxisAngle(up, p.aimOff.x - cf.x).applyAxisAngle(rt, p.aimOff.y - cf.y);
     }
     const moveSpread = Math.min(1, p.speedH / 4) * d.moveSpreadDeg;
     const base = THREE.MathUtils.lerp(d.hipSpreadDeg, d.adsSpreadDeg, this.adsT) + moveSpread * (1 - this.adsT * 0.6) + this.heat * 0.25 + (p.grounded ? 0 : 3);
@@ -203,6 +210,20 @@ export class Firearm {
     if (this.reloading) {
       const prog = this.vm.anim.onceName === this.reloading.name ? this.vm.anim.onceProgress : 1;
       tilt = Math.sin(Math.min(1, prog) * Math.PI) ** 0.7;
+      // Patzer: Magazin trifft den Schacht nicht -> kurzes Stocken, Klappern, Nachsetzen
+      const v = this.rlVar;
+      if (v && v.fumble > 0 && v.once && v.once.action && prog >= v.fumbleAt) {
+        if (!v.fumbling) {
+          v.fumbling = v.fumble;
+          v.once.action.timeScale = 0.05;
+          this.game.audio.play('casing', { volume: 0.5, rate: 0.55, reverb: 0.05 });
+          this.vm.kick(0.012, 0.03, (Math.random() - 0.5) * 0.02);
+          p.addShake(0.08);
+        } else {
+          v.fumbling -= dt;
+          if (v.fumbling <= 0) { v.fumble = 0; v.once.action.timeScale = v.rate * 1.1; this.game.audio.play(this.id === 'ak74m' ? 'ak_reload' : 'g17_magout', { volume: 0.3, rate: 1.4, reverb: 0.05 }); }
+        }
+      }
     }
     if (this.checking) {
       const c = this.checking;
@@ -213,7 +234,8 @@ export class Firearm {
     }
     this.tiltS = (this.tiltS || 0) + (tilt - (this.tiltS || 0)) * Math.min(1, dt * 10);
     const T = this.tiltS;
-    this.vm.extraRot.set(-T * 0.12, T * 0.06, T * (this.id === 'ak74m' ? 0.42 : 0.3));
+    const V = this.rlVar && this.reloading ? this.rlVar : { roll: 1, yaw: 0 };
+    this.vm.extraRot.set(-T * 0.12, T * (0.06 + V.yaw * 0.1), T * (this.id === 'ak74m' ? 0.42 : 0.3) * V.roll);
     this.vm.extraPos.set(-T * 0.02, -T * 0.025, T * 0.02);
     p.reloadLook = T;
     // Grundschleife: Stehen, Gehen, Rennen

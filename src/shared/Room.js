@@ -2,14 +2,15 @@
 // Laeuft unveraendert im Cloudflare Durable Object und im Browser (Offline-Training).
 // Keine three.js-Abhaengigkeit. Zeiten in Sekunden, Positionen = Fusspunkt in Weltmetern.
 import WD from '../data/weapons.json';
-import { WAYPOINTS, LINKS, SPAWNS, OBJECTIVES, SECURE_TIME, BOX_LIST, W, Z } from './map.js';
-import { bulletClear, sightClear, walkClear, inBox } from './collide.js';
+import { getMap } from './maps/index.js';
+import { makeWorld, inBox } from './collide.js';
 
 export const PROTOCOL = 3;
 export const SERVERS = [
-  { id: 'server-1', name: 'Server 1', mode: 'rounds' },
-  { id: 'server-2', name: 'Server 2', mode: 'tdm' },
-  { id: 'server-3', name: 'Server 3', mode: 'ffa' },
+  { id: 'server-1', name: 'Server 1', mode: 'rounds', map: 'ruine' },
+  { id: 'server-2', name: 'Server 2', mode: 'rounds', map: 'hof' },
+  { id: 'server-3', name: 'Server 3', mode: 'tdm', map: 'hof' },
+  { id: 'server-4', name: 'Server 4', mode: 'ffa', map: 'ruine' },
 ];
 export const MODES = {
   rounds: { name: 'Team-Runden', short: 'TEAM-RUNDEN', teams: true, fill: 8, max: 10, roundTime: 150, prep: 6, post: 6, win: 7, swap: 6 },
@@ -31,14 +32,16 @@ const yawTo = (from, to) => Math.atan2(-(to[0] - from[0]), -(to[2] - from[2]));
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 // ------------------------------------------------------------------ Wegenetz (einmal je Prozess)
-const FLOORS = BOX_LIST.filter((b) => b.kind === 'floor' && b.col);
-function floorNear(x, z, y) {
+function floorNear(FLOORS, x, z, y) {
   for (const b of FLOORS) if (x >= b.min[0] - 0.05 && x <= b.max[0] + 0.05 && z >= b.min[2] - 0.05 && z <= b.max[2] + 0.05 && Math.abs(b.max[1] - y) < 0.45) return true;
   return false;
 }
-let GRAPH = null;
-export function graph() {
-  if (GRAPH) return GRAPH;
+const GRAPHS = new Map();
+export function graph(M) {
+  if (GRAPHS.has(M.ID)) return GRAPHS.get(M.ID);
+  const { WAYPOINTS, LINKS, W, Z } = M;
+  const { walkClear } = makeWorld(M);
+  const FLOORS = M.BOX_LIST.filter((b) => b.kind === 'floor' && b.col);
   const nodes = WAYPOINTS.map(([px, py, y = 0]) => ({ p: [W(px), y, Z(py)], e: [] }));
   const clear = (a, b) => {
     for (const h of [0.45, 1.3]) for (const off of [0, 0.3, -0.3]) {
@@ -50,7 +53,7 @@ export function graph() {
     const n = Math.ceil(dist2(a.p, b.p));
     for (let i = 1; i < n; i++) {
       const k = i / n;
-      if (!floorNear(a.p[0] + (b.p[0] - a.p[0]) * k, a.p[2] + (b.p[2] - a.p[2]) * k, a.p[1])) return false;
+      if (!floorNear(FLOORS, a.p[0] + (b.p[0] - a.p[0]) * k, a.p[2] + (b.p[2] - a.p[2]) * k, a.p[1])) return false;
     }
     return true;
   };
@@ -72,8 +75,9 @@ export function graph() {
     const ids = L.path.map(([px, py, y]) => find(px, py, y));
     for (let k = 0; k < ids.length - 1; k++) { link(ids[k], ids[k + 1]); if (!L.oneway) link(ids[k + 1], ids[k]); }
   }
-  GRAPH = { nodes };
-  return GRAPH;
+  const out = { nodes };
+  GRAPHS.set(M.ID, out);
+  return out;
 }
 
 function astar(g, from, to) {
@@ -96,8 +100,11 @@ function astar(g, from, to) {
 
 // ------------------------------------------------------------------ Raum
 export class Room {
-  constructor({ id = 'local', mode = 'rounds', now = () => Date.now() / 1000 } = {}) {
+  constructor({ id = 'local', mode = 'rounds', map = 'ruine', now = () => Date.now() / 1000 } = {}) {
     this.id = id;
+    this.mapId = getMap(map).ID;
+    // Karte: Daten + Strahltests (bulletClear, sightClear, walkClear)
+    this.M = { ...getMap(map), ...makeWorld(getMap(map)) };
     this.modeId = MODES[mode] ? mode : 'rounds';
     this.mode = MODES[this.modeId];
     this.now = now;
@@ -106,7 +113,7 @@ export class Room {
     this.conns = new Map();   // conn -> ent
     this.nextId = 1;
     this.events = [];
-    this.g = graph();
+    this.g = graph(getMap(this.mapId));
     this.metaT = 0;
     this.resetMatch();
   }
@@ -114,7 +121,7 @@ export class Room {
   get time() { return this.now() - this.t0; }
   humans() { return [...this.ents.values()].filter((e) => !e.bot); }
   humanCount() { return this.humans().length; }
-  status() { return { mode: this.modeId, players: this.humanCount(), bots: [...this.ents.values()].filter((e) => e.bot).length, max: this.mode.max, phase: this.phase }; }
+  status() { return { mode: this.modeId, map: this.mapId, players: this.humanCount(), bots: [...this.ents.values()].filter((e) => e.bot).length, max: this.mode.max, phase: this.phase }; }
 
   resetMatch() {
     this.score = { A: 0, B: 0 };
@@ -134,7 +141,7 @@ export class Room {
     this.conns.set(conn, e);
     e.team = this._pickTeam();
     this._fillBots();
-    conn.send(JSON.stringify({ t: 'welcome', id: e.id, room: this.id, mode: this.modeId, proto: PROTOCOL, T: r3(this.time) }));
+    conn.send(JSON.stringify({ t: 'welcome', id: e.id, room: this.id, mode: this.modeId, map: this.mapId, proto: PROTOCOL, T: r3(this.time) }));
     if (this.modeId !== 'rounds' || this.phase === 'wait' || this.phase === 'prep') {
       if (this.phase === 'wait' && this.modeId === 'rounds') this._startRound(true);
       else this._spawn(e);
@@ -293,7 +300,7 @@ export class Room {
     }
     if (!ok) return;
     const back = [p[0] - (p[0] - o[0]) * 0.03, p[1] - (p[1] - o[1]) * 0.03, p[2] - (p[2] - o[2]) * 0.03];
-    if (wid !== 'knife' && !bulletClear(o, back)) return;
+    if (wid !== 'knife' && !this.M.bulletClear(o, back)) return;
     a.lastHit[wid] = T;
     const part = ['head', 'chest', 'body', 'arm', 'leg'].includes(m.part) ? m.part : 'body';
     let dmg;
@@ -341,7 +348,7 @@ export class Room {
       const c = [v.pos[0], v.pos[1] + CHEST[v.st], v.pos[2]];
       const d = dist(c, p);
       if (d > n.damageRadius) continue;
-      const los = bulletClear(up, c);
+      const los = this.M.bulletClear(up, c);
       const k = Math.max(0, 1 - Math.max(0, d - n.lethalRadius) / (n.damageRadius - n.lethalRadius));
       const dmg = (d < n.lethalRadius ? n.maxDamage * (1 - (d / n.lethalRadius) * 0.5) : n.maxDamage * 0.4 * k) * (los ? 1 : 0.15);
       if (dmg > 1) this._damage(owner, v, 'body', dmg, 'm67', p);
@@ -354,12 +361,12 @@ export class Room {
     let list;
     if (this.modeId === 'rounds') {
       const side = this._side(e.team);
-      list = SPAWNS[side];
+      list = this.M.SPAWNS[side];
       const taken = [...this.ents.values()].filter((x) => x.alive && x !== e).map((x) => x.pos);
       const free = list.filter((s) => taken.every((p) => dist2(p, s.p) > 1.2));
       return pick(free.length ? free : list);
     }
-    list = SPAWNS.FREE;
+    list = this.M.SPAWNS.FREE;
     // weit weg von Gegnern und nicht in ihrer Sicht
     let best = null, bs = -Infinity;
     for (const s of list) {
@@ -369,7 +376,7 @@ export class Room {
         if (!o.alive || o === e || (this.mode.teams && o.team === e.team)) continue;
         const d = dist(o.pos, s.p);
         minD = Math.min(minD, d);
-        if (d < 30 && sightClear([o.pos[0], o.pos[1] + EYE[o.st], o.pos[2]], [s.p[0], s.p[1] + 1.4, s.p[2]])) score -= 25;
+        if (d < 30 && this.M.sightClear([o.pos[0], o.pos[1] + EYE[o.st], o.pos[2]], [s.p[0], s.p[1] + 1.4, s.p[2]])) score -= 25;
       }
       score += Math.min(minD, 25);
       if (score > bs) { bs = score; best = s; }
@@ -405,7 +412,7 @@ export class Room {
     this.roundWinner = null;
     for (const e of this.ents.values()) this._spawn(e);
     const att = this.attackers();
-    this._botPlan = { obj: pick(OBJECTIVES).id };
+    this._botPlan = { obj: pick(this.M.OBJECTIVES).id };
     this._msg(`RUNDE ${this.round}`, `${TEAM_NAME[att]} greift an · ${TEAM_NAME[att === 'A' ? 'B' : 'A']} verteidigt`);
     this._sendMeta(true);
   }
@@ -484,13 +491,13 @@ export class Room {
   _objectives(dt) {
     if (this.modeId !== 'rounds' || this.phase !== 'live') return;
     const att = this.attackers();
-    for (const o of OBJECTIVES) {
+    for (const o of this.M.OBJECTIVES) {
       const users = [...this.ents.values()].filter((e) => e.alive && e.team === att && (e.fl & 16) && inBox(e.pos, o, 0.3));
       const before = this.secure[o.id];
       if (users.length) this.secure[o.id] += dt;
       else this.secure[o.id] = Math.max(0, this.secure[o.id] - dt * 3);
-      if (this.secure[o.id] !== before) this.events.push(['sec', o.id, r2(this.secure[o.id] / SECURE_TIME)]);
-      if (this.secure[o.id] >= SECURE_TIME) { this._endRound(att, `Ziel ${o.id} gesichert`); return; }
+      if (this.secure[o.id] !== before) this.events.push(['sec', o.id, r2(this.secure[o.id] / this.M.SECURE_TIME)]);
+      if (this.secure[o.id] >= this.M.SECURE_TIME) { this._endRound(att, `Ziel ${o.id} gesichert`); return; }
     }
   }
 
@@ -530,7 +537,7 @@ export class Room {
     this.g.nodes.forEach((n, i) => {
       if (Math.abs(n.p[1] - p[1]) > 0.9) return;
       const d = dist2(n.p, p);
-      if (d < bd && (d < 1 || walkClear([p[0], p[1] + 0.8, p[2]], [n.p[0], n.p[1] + 0.8, n.p[2]]))) { bd = d; best = i; }
+      if (d < bd && (d < 1 || this.M.walkClear([p[0], p[1] + 0.8, p[2]], [n.p[0], n.p[1] + 0.8, n.p[2]]))) { bd = d; best = i; }
     });
     return best;
   }
@@ -550,13 +557,13 @@ export class Room {
 
   _chooseGoal(b) {
     if (this.modeId === 'rounds') {
-      const obj = OBJECTIVES.find((o) => o.id === (this._botPlan?.obj || 'A'));
+      const obj = this.M.OBJECTIVES.find((o) => o.id === (this._botPlan?.obj || 'A'));
       if (b.team === this.attackers()) {
         const inside = this._nodesIn(obj, 0.2);
         return inside.length ? pick(inside) : this._nearestNode(obj.min);
       }
       // Verteidiger: auf beide Ziele verteilen, Positionen in der Naehe halten
-      const my = OBJECTIVES[b.id % 2];
+      const my = this.M.OBJECTIVES[b.id % 2];
       const c = [(my.min[0] + my.max[0]) / 2, my.min[1] + 0.5, (my.min[2] + my.max[2]) / 2];
       const near = this._nodesNear(c, 11, my.min[1] + 0.5);
       return near.length ? pick(near) : this._nearestNode(c);
@@ -580,7 +587,7 @@ export class Room {
         if (!o.alive || o === b || (this.mode.teams && o.team === b.team)) continue;
         const d = dist(o.pos, b.pos);
         const lit = (o.fl & 4) !== 0;
-        const indoor = o.pos[0] > W(12) && o.pos[0] < W(48) && o.pos[2] > Z(36) && o.pos[2] < Z(12);
+        const indoor = this.M.isIndoor(o.pos[0], o.pos[1] + 1, o.pos[2]);
         let range = lit ? 42 : indoor ? 17 : 27;
         if (o.st === 1) range *= 0.8; if (o.st === 2) range *= 0.55;
         if (T - (o.lastShotT || -9) < 1.5) range = 50;
@@ -589,7 +596,7 @@ export class Room {
         if (ang > (b.alertT > 0 || b.target ? 1.9 : 1.15) && d > 2.5) continue;
         const tgt = [o.pos[0], o.pos[1] + CHEST[o.st], o.pos[2]];
         const head = [o.pos[0], o.pos[1] + EYE[o.st] + 0.05, o.pos[2]];
-        if (!sightClear(eye, tgt) && !sightClear(eye, head)) continue;
+        if (!this.M.sightClear(eye, tgt) && !this.M.sightClear(eye, head)) continue;
         if (d < bd) { bd = d; best = o; }
       }
       if (best) {
@@ -630,7 +637,7 @@ export class Room {
     if (!b.path.length) {
       b.holdT -= dt;
       const att = this.modeId === 'rounds' && b.team === this.attackers();
-      const obj = att ? OBJECTIVES.find((o) => o.id === this._botPlan?.obj) : null;
+      const obj = att ? this.M.OBJECTIVES.find((o) => o.id === this._botPlan?.obj) : null;
       if (obj && inBox(b.pos, obj, 0.3)) {
         b.fl |= 16;            // Ziel sichern
         b.st = 1;
@@ -670,7 +677,7 @@ export class Room {
     b.hist.push([T, b.pos[0], b.pos[1], b.pos[2], b.st]);
     while (b.hist.length && b.hist[0][0] < T - 1) b.hist.shift();
     // Taschenlampe im Gebaeude manchmal an
-    const indoor = b.pos[0] > W(12) && b.pos[0] < W(48) && b.pos[2] > Z(36) && b.pos[2] < Z(12);
+    const indoor = this.M.isIndoor(b.pos[0], b.pos[1] + 1, b.pos[2]);
     if (indoor && b.id % 3 === 0) b.fl |= 4; else b.fl &= ~4;
   }
 
@@ -691,7 +698,7 @@ export class Room {
     let p = 0.62 - D * 0.011 - moving * 0.18 - (t.st === 1 ? 0.07 : t.st === 2 ? 0.16 : 0) - Math.abs(t.lean) * 0.1 + Math.min(0.2, b.seenT * 0.06);
     if (wid === 'ak74m' && b.burst < 2) p -= 0.08;
     p = Math.max(0.06, Math.min(0.8, p * b.skill));
-    const hit = Math.random() < p && bulletClear(eye, aim);
+    const hit = Math.random() < p && this.M.bulletClear(eye, aim);
     let end;
     if (hit) {
       const r = Math.random();

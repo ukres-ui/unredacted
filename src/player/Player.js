@@ -589,6 +589,11 @@ export class Player {
       roll += Math.min(1, this.deadT * 1.5) * 70 * DEG;
       pitch += Math.min(1, this.deadT * 1.5) * 20 * DEG;
     }
+    // Brustkamera folgt den Haenden verzoegert: Waffen-Schwenk (freies Zielen) zieht die Kamera leicht mit
+    this.camFollow = this.camFollow || new THREE.Vector2();
+    this.camFollow.x += (this.aimOff.x * 0.25 - this.camFollow.x) * Math.min(1, dt * 4);
+    this.camFollow.y += (this.aimOff.y * 0.25 - this.camFollow.y) * Math.min(1, dt * 4);
+    yaw += this.camFollow.x; pitch += this.camFollow.y;
     _e.set(pitch, yaw, roll, 'YXZ');
     cam.quaternion.setFromEuler(_e);
     g.engine.fovMult = this.fovMult;

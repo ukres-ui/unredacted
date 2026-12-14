@@ -385,3 +385,23 @@ export const LINKS = [
   // Sprung durch das Bodenloch in den Heizungskeller (nur abwaerts)
   { path: [[44.8, 29.6, 3.4], [42.5, 31.5, 3.4], [42.5, 31.6, 0], [41, 34.5, 0]], oneway: true },
 ];
+
+// ===================================================================== Angaben fuer die Grafik (Mehr-Karten-System)
+export const ID = 'ruine';
+export const NAME = 'Die Ruine';
+export const ENV = { ground: 'grass', backdrop: true, fog: 0.022, moon: 0.75 };
+export const DECOR = [
+  ['ph_spray_paint_bottles', 26.5, 13.2, 0, 0.3, 'y'], ['ph_spray_paint_bottles', 46.8, 32, 0, 0.3, 'y'],
+  ['ph_cardboard_box_01', 44.5, 24, 0, 0.45, 'y', true], ['ph_cardboard_box_01', 20, 13.5, 0, 0.45, 'y', true], ['ph_old_tyre', 55, 26, 0, 0.7, 'maxXZ', true],
+  ['ph_metal_trash_can', 9.5, 36, 0, 0.75, 'y'], ['ph_metal_jerrycan', 45, 29.2, 0, 0.47, 'y', true], ['ph_barrel_01', 57, 19, 0, 0.9, 'y'],
+  ['ph_portable_generator', 39.2, 34.8, 0, 0.62, 'maxXZ'], ['ph_barrel_01', 53.6, 12.5, 0, 0.9, 'y'],
+];
+// Zaunfelder (Modell): [von px, bis px, py]
+export const FENCES = [[0, 25.5, 0.3], [34.5, 60, 0.3]];
+const OPEN_ROOF = [[22, 38, 20, 28], [24, 48, 12, 20], [38, 48, 20, 28]];
+export function isIndoor(x, y, z) {
+  const px = x + 30, py = 24 - z;
+  if (px < 12 || px > 48 || py < 12 || py > 36) return false;
+  if (y < FLOOR2 - 0.3) for (const [a, b, c, d] of OPEN_ROOF) if (px > a && px < b && py > c && py < d) return false;
+  return true;
+}

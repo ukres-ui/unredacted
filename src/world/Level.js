@@ -2,24 +2,28 @@ import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { createMaterials, boxGeometry } from './Materials.js';
 import { G, groups } from '../core/Physics.js';
-import { BOX_LIST, PROP_LIST, TREE_LIST, BUSH_LIST, GROUND_PATCHES, GLASS_LIST, GRAFFITI, LIGHTS, OBJECTIVES, FLOOR2, W, Z } from '../shared/map.js';
+import { getMap } from '../shared/maps/index.js';
 
-// Karte "Die Ruine": verlassenes Fabrik-Wohnheim bei Nacht. Die Form kommt komplett aus src/shared/map.js
-// (dieselben Quader nutzt der Server fuer Sichtlinien und Treffer). Hier: Grafik, Physik, Licht, Modelle.
+// Baut eine Karte aus src/shared/maps/<id>.js (dieselben Quader nutzt der Server fuer Sichtlinien und Treffer).
+// Hier: Grafik, Physik, Licht, Modelle. Karten: "Die Ruine" (Fabrik-Wohnheim), "Der Hinterhof" (Altbau-Block).
 
 const SURF = { ext: 'concrete', int: 'concrete', floor: 'concrete', slab: 'concrete', concrete: 'concrete', tiles: 'concrete', wood: 'wood',
-  grass: 'dirt', gravel: 'dirt', rubble: 'dirt', plywood: 'wood', iron: 'metal', metal: 'metal', mattress: 'cardboard' };
+  grass: 'dirt', gravel: 'dirt', rubble: 'dirt', plywood: 'wood', iron: 'metal', metal: 'metal', mattress: 'cardboard',
+  brick: 'concrete', plaster: 'concrete', wallpaper: 'concrete', planks: 'wood', linoleum: 'concrete', tilesw: 'concrete', cobble: 'concrete',
+  asphalt: 'concrete', pavement: 'concrete', garage: 'concrete' };
+// Modell je Einrichtungs-Kennung (Kartendaten)
+const PROP_MODEL = { desk: 'ph_metal_office_desk', cabinet: 'ph_drawer_cabinet', crate: 'ph_wooden_crate_01', shelf: 'ph_steel_frame_shelves_01',
+  bed: 'ph_old_bed_frame', car: 'ph_covered_car', container: 'container', log: 'ph_dead_tree_trunk', trash: 'ph_trashbag', bin: 'ph_metal_trash_can',
+  picnic: 'ph_wooden_picnic_table', stove: 'ph_barrel_stove', tool: 'ph_tool_cart', bench: 'ph_metal_office_desk', toolchest: 'ph_metal_tool_chest',
+  welder: 'ph_portable_welding_cart', tyres: 'ph_old_tyre', hydrant: 'ph_fire_hydrant', utility: 'ph_utility_box_01' };
 const UP = new THREE.Vector3(0, 1, 0);
 const ONE = new THREE.Vector3(1, 1, 1);
 
-// Gebaeude-Grundriss (fuer Hall/Licht "drinnen")
-const BLD = { minX: W(12), maxX: W(48), minZ: Z(36), maxZ: Z(12) };
-// Bereiche ohne Decke (eingestuerzt) zaehlen nur halb als drinnen
-const OPEN = [[W(22), W(38), Z(28), Z(20)], [W(24), W(48), Z(20), Z(12)], [W(38), W(48), Z(28), Z(20)]];
-
 export class Level {
-  constructor(game) {
+  constructor(game, mapId = 'ruine') {
     this.game = game;
+    this.M = getMap(mapId);
+    this.mapId = this.M.ID;
     this.scene = game.engine.scene;
     this.physics = game.physics;
     this.assets = game.assets;
@@ -29,15 +33,12 @@ export class Level {
     this.hums = [];
     this.panels = [];
     this.dynamicProps = [];
-    this.glass = GLASS_LIST;
-    this.spawn = { pos: new THREE.Vector3(W(30), 0, Z(3)), yaw: 0 };
+    this.glass = this.M.GLASS_LIST;
+    const s0 = this.M.SPAWNS.A[0];
+    this.spawn = { pos: new THREE.Vector3(s0.p[0], s0.p[1], s0.p[2]), yaw: s0.yaw };
   }
 
-  isIndoor(p) {
-    if (p.x < BLD.minX || p.x > BLD.maxX || p.z < BLD.minZ || p.z > BLD.maxZ) return false;
-    if (p.y < FLOOR2 - 0.3) for (const [x0, x1, z0, z1] of OPEN) if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1) return false;
-    return true;
-  }
+  isIndoor(p) { return this.M.isIndoor(p.x, p.y, p.z); }
 
   // steht p auf Glasscherben?
   onGlass(p) {
@@ -46,7 +47,11 @@ export class Level {
   }
 
   async build(onStep) {
-    this.mats = await createMaterials(this.assets);
+    // nur die Materialien dieser Karte laden
+    const keys = new Set(['metal', 'plywood', 'concrete', 'grass', 'gravel', 'iron', this.M.ENV.ground]);
+    for (const b of this.M.BOX_LIST) if (b.mat) keys.add(b.mat);
+    for (const g of this.M.GROUND_PATCHES) keys.add(g.mat);
+    this.mats = await createMaterials(this.assets, keys);
     await this._environment();
     onStep && onStep();
     this._boxes();
@@ -69,8 +74,8 @@ export class Level {
     s.backgroundIntensity = 0.32;
     s.environment = hdr;
     s.environmentIntensity = 0.42;
-    s.fog = new THREE.FogExp2(0x0b0d12, 0.022);
-    const moon = new THREE.DirectionalLight(0x9fb2d6, 0.75);
+    s.fog = new THREE.FogExp2(0x0b0d12, this.M.ENV.fog ?? 0.022);
+    const moon = new THREE.DirectionalLight(0x9fb2d6, this.M.ENV.moon ?? 0.75);
     moon.position.set(-25, 50, 18);
     moon.castShadow = this.game.settings.get('shadows') > 0;
     const ms = this.game.settings.get('shadows') > 1 ? 2048 : 1024;
@@ -90,7 +95,7 @@ export class Level {
 
   // ---------------------------------------------------------------- Quader aus den Kartendaten
   _boxes() {
-    for (const b of BOX_LIST) {
+    for (const b of this.M.BOX_LIST) {
       const w = b.max[0] - b.min[0], h = b.max[1] - b.min[1], d = b.max[2] - b.min[2];
       const c = new THREE.Vector3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
       if (b.vis && b.mat && this.mats[b.mat] && w < 60) {
@@ -115,17 +120,18 @@ export class Level {
     g.rotateX(-Math.PI / 2);
     const uv = g.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 140 / 4, uv.getY(i) * 120 / 4);
-    const grass = new THREE.Mesh(g, this.mats.grass);
+    const grass = new THREE.Mesh(g, this.mats[this.M.ENV.ground] || this.mats.grass);
     grass.position.y = -0.01;
     grass.receiveShadow = true;
     this.scene.add(grass);
-    for (const p of GROUND_PATCHES) {
+    for (const p of this.M.GROUND_PATCHES) {
       const w = p.max[0] - p.min[0], d = p.max[1] - p.min[1];
       const pg = new THREE.PlaneGeometry(Math.abs(w), Math.abs(d));
       pg.rotateX(-Math.PI / 2);
       const u = pg.attributes.uv;
       for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * Math.abs(w) / 3, u.getY(i) * Math.abs(d) / 3);
-      const m = new THREE.Mesh(pg, this.mats.gravel);
+      const m = new THREE.Mesh(pg, this.mats[p.mat] || this.mats.gravel);
+      m.renderOrder = -1;
       m.position.set((p.min[0] + p.max[0]) / 2, 0.004, (p.min[1] + p.max[1]) / 2);
       m.receiveShadow = true;
       this.scene.add(m);
@@ -176,7 +182,7 @@ export class Level {
       imgs.push(t || this._paintGraffiti(i));
     }
     const rot = { '+x': Math.PI / 2, '-x': -Math.PI / 2, '+z': 0, '-z': Math.PI };
-    for (const g of GRAFFITI) {
+    for (const g of this.M.GRAFFITI) {
       const tex = imgs[g.img % imgs.length];
       const asp = tex.image && tex.image.width ? tex.image.height / tex.image.width : 0.5;
       // schwarzer Hintergrund der Bilder wird ueber die Helligkeit weggerechnet (Spruehfarbe bleibt)
@@ -220,7 +226,7 @@ export class Level {
   // Ziele: leuchtende Kreidemarkierung am Boden
   _objectiveMarks() {
     this.objMarks = [];
-    for (const o of OBJECTIVES) {
+    for (const o of this.M.OBJECTIVES) {
       const c = document.createElement('canvas'); c.width = c.height = 256;
       const x = c.getContext('2d');
       x.strokeStyle = 'rgba(255,210,90,0.9)'; x.lineWidth = 10; x.setLineDash([22, 14]);
@@ -239,59 +245,55 @@ export class Level {
 
   // ---------------------------------------------------------------- Modelle
   async _props() {
-    const A = this.assets;
+    const A = this.assets, MAP = this.M;
     const load = (n) => A.gltf(`assets/models/${n}.glb`).catch(() => null);
-    const names = ['ph_metal_office_desk', 'ph_drawer_cabinet', 'ph_wooden_crate_01', 'ph_steel_frame_shelves_01', 'ph_old_bed_frame', 'ph_covered_car',
-      'container', 'ph_dead_tree_trunk', 'ph_trashbag', 'ph_shrub_01', 'ph_shrub_02', 'ph_shrub_04', 'ph_tree_small_02', 'ph_modular_chainlink_fence',
-      'ph_spray_paint_bottles', 'ph_caged_hanging_light', 'ph_street_lamp_01', 'ph_barrel_01', 'ph_metal_trash_can', 'ph_cardboard_box_01', 'ph_old_tyre',
-      'ph_portable_generator', 'ph_metal_jerrycan', 'ph_flood_lights'];
+    // nur die Modelle laden, die diese Karte braucht
+    const need = new Set(['ph_shrub_01', 'ph_shrub_02', 'ph_shrub_04', 'ph_caged_hanging_light', 'ph_street_lamp_01']);
+    for (const pr of MAP.PROP_LIST) if (pr.id && PROP_MODEL[pr.id]) need.add(PROP_MODEL[pr.id]);
+    for (const d of MAP.DECOR || []) need.add(d[0]);
+    if (MAP.TREE_LIST.length) need.add('ph_tree_small_02');
+    if ((MAP.FENCES || []).length) need.add('ph_modular_chainlink_fence');
+    if (MAP.LIGHTS.some((l) => l.type === 'bulb' && l.p[1] > 4)) need.add('ph_hanging_industrial_lamp');
+    const names = [...need];
     const M = {};
     (await Promise.all(names.map(load))).forEach((g, i) => { M[names[i]] = g; });
     this.kit = M;
-    const byId = { desk: 'ph_metal_office_desk', cabinet: 'ph_drawer_cabinet', crate: 'ph_wooden_crate_01', shelf: 'ph_steel_frame_shelves_01',
-      bed: 'ph_old_bed_frame', car: 'ph_covered_car', container: 'container', log: 'ph_dead_tree_trunk', trash: 'ph_trashbag' };
-    for (const pr of PROP_LIST) {
+    for (const pr of MAP.PROP_LIST) {
       if (!pr.id) continue;
       const b = pr.box;
-      const w = b.max[0] - b.min[0], h = b.max[1] - b.min[1], d = b.max[2] - b.min[2];
+      const w = b.max[0] - b.min[0], d = b.max[2] - b.min[2];
       if (pr.id === 'boiler') { this._boiler(b); continue; }
-      const g = M[byId[pr.id]];
+      const g = M[PROP_MODEL[pr.id]];
       if (!g) { this._fallbackBox(b); continue; }
       // Modell in den Quader einpassen (lange Seite des Modells entlang der langen Seite des Quaders)
       this.fitInto(g, b, { rotate: w < d });
     }
     // Buesche und Baeume
     const shrubs = [M.ph_shrub_01, M.ph_shrub_02, M.ph_shrub_04].filter(Boolean);
-    BUSH_LIST.forEach(([x, z, r], i) => {
+    MAP.BUSH_LIST.forEach(([x, z, r], i) => {
       const g = shrubs[i % shrubs.length];
       if (!g) return;
       this.place(g, { pos: [x, 0, z], rotY: i * 1.7, fit: { axis: 'maxXZ', size: r * 1.9 }, collider: 'none', shadow: false });
     });
-    if (M.ph_tree_small_02) TREE_LIST.forEach(([x, z], i) => this.place(M.ph_tree_small_02, { pos: [x, 0, z], rotY: i * 2.1, fit: { axis: 'y', size: 6.5 + (i % 2) * 1.5 }, collider: 'none' }));
+    if (M.ph_tree_small_02) MAP.TREE_LIST.forEach(([x, z], i) => this.place(M.ph_tree_small_02, { pos: [x, 0, z], rotY: i * 2.1, fit: { axis: 'y', size: 6.5 + (i % 2) * 1.5 }, collider: 'none' }));
     // Waldrand ausserhalb der Karte (nur Kulisse)
-    if (shrubs.length) {
+    if (shrubs.length && MAP.ENV.backdrop) {
+      const hw = MAP.MAP_SIZE.w / 2 + 4, hd = MAP.MAP_SIZE.d / 2 + 2;
       for (let i = 0; i < 46; i++) {
         const side = i % 4, t = (i / 46) * 2 - 1;
-        const pos = side === 0 ? [t * 34, 0, -26.5 - (i % 3)] : side === 1 ? [32 + (i % 3), 0, t * 26] : side === 2 ? [-32 - (i % 3), 0, t * 26] : null;
+        const pos = side === 0 ? [t * hw, 0, -hd - (i % 3)] : side === 1 ? [hw - 2 + (i % 3), 0, t * hd] : side === 2 ? [-hw + 2 - (i % 3), 0, t * hd] : null;
         if (!pos) continue;
         this.place(shrubs[i % shrubs.length], { pos, rotY: i, fit: { axis: 'maxXZ', size: 3 + (i % 4) }, collider: 'none', shadow: false });
       }
     }
-    // Zaun im Sueden (Instanzen)
     if (M.ph_modular_chainlink_fence) this._fence(M.ph_modular_chainlink_fence);
-    // Kleinkram ohne Kollision bzw. mit Physik
-    const small = [
-      ['ph_spray_paint_bottles', [W(26.5), 0, Z(13.2)], 0.3], ['ph_spray_paint_bottles', [W(46.8), 0, Z(32)], 0.3],
-      ['ph_cardboard_box_01', [W(44.5), 0, Z(24)], 0.45], ['ph_cardboard_box_01', [W(20), 0, Z(13.5)], 0.45], ['ph_old_tyre', [W(55), 0, Z(26)], 0.7],
-      ['ph_metal_trash_can', [W(9.5), 0, Z(36)], 0.75], ['ph_metal_jerrycan', [W(45), 0, Z(29.2)], 0.47], ['ph_barrel_01', [W(57), 0, Z(19)], 0.9],
-      ['ph_portable_generator', [W(39.2), 0, Z(34.8)], 0.62], ['ph_barrel_01', [W(53.6), 0, Z(12.5)], 0.9],
-    ];
-    small.forEach(([n, pos, s], i) => {
+    // Kleinkram (aus den Kartendaten): ohne Kollision, mit Kollision oder beweglich
+    (MAP.DECOR || []).forEach(([n, px, py, y, size, axis, dyn], i) => {
       if (!M[n]) return;
-      const dyn = n === 'ph_cardboard_box_01' || n === 'ph_old_tyre' || n === 'ph_metal_jerrycan';
-      this.place(M[n], { pos, rotY: i * 1.3, fit: { axis: n.includes('tyre') || n.includes('generator') ? 'maxXZ' : 'y', size: s },
-        collider: dyn ? 'none' : 'box', surface: 'metal',
-        dynamic: dyn ? { shape: n.includes('tyre') ? 'tyre' : 'box', mass: n.includes('tyre') ? 9 : n.includes('jerry') ? 14 : 2.5, surface: n.includes('cardboard') ? 'cardboard' : 'metal' } : null });
+      const pos = [MAP.W(px), y, MAP.Z(py)];
+      const soft = n.includes('cardboard') || n.includes('crate_01') && n.includes('plastic');
+      this.place(M[n], { pos, rotY: i * 1.3, fit: { axis, size }, collider: dyn ? 'none' : (size < 0.5 ? 'none' : 'box'), surface: n.includes('sofa') || n.includes('wood') || n.includes('table') ? 'wood' : 'metal',
+        dynamic: dyn ? { shape: n.includes('tyre') ? 'tyre' : 'box', mass: n.includes('tyre') ? 9 : n.includes('jerry') ? 14 : n.includes('chair') ? 4 : n.includes('table') ? 9 : 2.5, surface: soft ? 'cardboard' : n.includes('chair') || n.includes('table') ? 'wood' : 'metal' } : null });
     });
   }
 
@@ -363,11 +365,14 @@ export class Level {
     });
     if (!panel || !post) return;
     const spots = [];
-    for (const [a, b] of [[0, 25.5], [34.5, 60]]) for (let x = a; x + 2 <= b + 0.01; x += 2) spots.push(W(x + 2));
+    const MAP = this.M;
+    const zs = [];
+    for (const [a, b, py] of MAP.FENCES || []) for (let x = a; x + 2 <= b + 0.01; x += 2) { spots.push(MAP.W(x + 2)); zs.push(MAP.Z(py)); }
+    if (!spots.length) return;
     const mk = (src) => { const m = new THREE.InstancedMesh(src.geometry, src.material, spots.length); m.castShadow = true; m.receiveShadow = true; this.scene.add(m); return m; };
     const pm = mk(panel), qm = mk(post);
     const Mx = new THREE.Matrix4();
-    spots.forEach((x, i) => { Mx.makeTranslation(x, 0, Z(0.3)); pm.setMatrixAt(i, Mx); qm.setMatrixAt(i, Mx); });
+    spots.forEach((x, i) => { Mx.makeTranslation(x, 0, zs[i]); pm.setMatrixAt(i, Mx); qm.setMatrixAt(i, Mx); });
     pm.instanceMatrix.needsUpdate = qm.instanceMatrix.needsUpdate = true;
     pm.computeBoundingSphere(); qm.computeBoundingSphere();
   }
@@ -388,7 +393,7 @@ export class Level {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.haloTex, color, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending }));
       s.position.copy(p); s.scale.setScalar(size); this.scene.add(s); return s;
     };
-    for (const L of LIGHTS) {
+    for (const L of this.M.LIGHTS) {
       const p = new THREE.Vector3(...L.p);
       if (L.type === 'lamp') {
         if (this.kit.ph_street_lamp_01) this._streetLamp(this.kit.ph_street_lamp_01, p, shadows);
@@ -423,8 +428,9 @@ export class Level {
         // Gluehbirne im Drahtkorb
         light = new THREE.PointLight(L.color, L.power, 9, 2);
         light.position.copy(p);
-        if (this.kit.ph_caged_hanging_light) {
-          bulb = this.place(this.kit.ph_caged_hanging_light, { pos: [p.x, 0, p.z], fit: { axis: 'y', size: 0.4 }, collider: 'none' });
+        const lampG = p.y > 4 && this.kit.ph_hanging_industrial_lamp ? this.kit.ph_hanging_industrial_lamp : this.kit.ph_caged_hanging_light;
+        if (lampG) {
+          bulb = this.place(lampG, { pos: [p.x, 0, p.z], fit: { axis: 'y', size: p.y > 4 ? 0.55 : 0.4 }, collider: 'none' });
           bulb.position.y = p.y - 0.1;
           bulb.traverse((o) => { if (o.isMesh) { o.castShadow = false; const n = (o.material.name || '').toLowerCase(); if (n.includes('glass') || n.includes('bulb') || n.includes('light')) { o.material = o.material.clone(); o.material.emissive = new THREE.Color(L.color); o.material.emissiveIntensity = 2.5; } } });
         }

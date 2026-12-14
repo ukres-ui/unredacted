@@ -20,8 +20,8 @@ export async function fetchRooms() {
 
 // Offline: derselbe Raum laeuft hier im Browser
 class LocalLink {
-  constructor(mode, onMessage) {
-    this.room = new Room({ id: 'offline', mode, now: () => performance.now() / 1000 });
+  constructor(mode, map, onMessage) {
+    this.room = new Room({ id: 'offline', mode, map, now: () => performance.now() / 1000 });
     this.conn = { send: (s) => queueMicrotask(() => onMessage(s)) };
     this.timer = setInterval(() => this.room.tick(), 50);
     this.open = true;
@@ -53,8 +53,8 @@ export class Net {
       const onMsg = (raw) => this._receive(raw);
       this.offline = server === 'offline' || server.startsWith('offline:');
       if (this.offline) {
-        const mode = server.split(':')[1] || 'rounds';
-        this.link = new LocalLink(mode, onMsg);
+        const [, mode = 'rounds', map = 'ruine'] = server.split(':');
+        this.link = new LocalLink(mode, map, onMsg);
         this.connected = true;
         this._resolve = resolve;
         this.link.send({ t: 'hello', name });
@@ -100,7 +100,7 @@ export class Net {
       return;
     }
     if (m.t === 'welcome') {
-      this.myId = m.id; this.mode = m.mode; this.roomId = m.room;
+      this.myId = m.id; this.mode = m.mode; this.map = m.map || 'ruine'; this.roomId = m.room;
       if (this._resolve) { this._resolve(m); this._resolve = null; }
       return;
     }

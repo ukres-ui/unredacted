@@ -168,3 +168,4 @@ button:disabled { color: #55534f; cursor: default; }
 #board td i { font-style: normal; font-size: 9px; color: rgba(230,225,210,0.45); letter-spacing: 0.15em; }
 #board tr.me td { color: #ffd25a; }
 #board tr.dead td { opacity: 0.45; }
+#servers .srv .sm i { font-style: normal; color: rgba(230,225,210,0.55); font-size: 10px; letter-spacing: 0.16em; }

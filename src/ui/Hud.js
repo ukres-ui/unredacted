@@ -1,7 +1,6 @@
 // Anzeige im Spiel - bewusst sparsam wie in Bodycam-Spielen: kein Fadenkreuz, Munition nur kurz,
 // oben eine schmale Runden-Zeile, rechts oben die Abschussliste, Tab zeigt die Punkte.
 import { TEAM_NAME } from '../shared/Room.js';
-import { OBJECTIVES } from '../shared/map.js';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const WNAME = { g17: 'GLOCK', ak74m: 'AK-74M', knife: 'MESSER', m67: 'GRANATE', fall: 'STURZ' };
@@ -109,7 +108,7 @@ export class Hud {
     let html = '';
     if (m.mode === 'ffa') html = `<table>${head}${m.list.slice().sort(sort).map(row).join('')}</table>`;
     else for (const t of ['A', 'B']) html += `<h3 class="t${t}">${TEAM_NAME[t]}${m.mode === 'rounds' ? ' · ' + m.sc[t] : ''}${g.myTeam === t ? ' (DEIN TEAM)' : ''}</h3><table>${head}${m.list.filter((e) => e[2] === t).sort(sort).map(row).join('')}</table>`;
-    this.el.boardT.textContent = `${g.serverName || ''} · ${g.mode ? g.mode.name.toUpperCase() : ''} · DIE RUINE`;
+    this.el.boardT.textContent = `${g.serverName || ''} · ${g.mode ? g.mode.name.toUpperCase() : ''} · ${g.level.M.NAME.toUpperCase()}`;
     this.el.boardB.innerHTML = html;
   }
 
@@ -148,7 +147,7 @@ export class Hud {
     let inObj = null;
     if (this.m && this.m.mode === 'rounds' && this.m.ph === 'live' && this.m.att === g.myTeam && !p.dead) {
       const f = p.feet;
-      inObj = OBJECTIVES.find((o) => f.x > o.min[0] && f.x < o.max[0] && f.z > o.min[2] && f.z < o.max[2] && f.y > o.min[1] - 0.5 && f.y < o.max[1]);
+      inObj = g.level.M.OBJECTIVES.find((o) => f.x > o.min[0] && f.x < o.max[0] && f.z > o.min[2] && f.z < o.max[2] && f.y > o.min[1] - 0.5 && f.y < o.max[1]);
     }
     if (inObj && now >= this.secT) { this.el.secL.textContent = `T HALTEN: ZIEL ${inObj.id} SICHERN`; this.el.secF.style.width = '0%'; }
     this.el.secure.classList.toggle('show', now < this.secT || !!inObj);

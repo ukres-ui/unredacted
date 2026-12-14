@@ -68,6 +68,9 @@ CONF = {
                   drop_mats=('patch',), drop_parents=('part_2_low_101', 'Circle_102', 'Plane_103')),
     'player': dict(src='SF_FSB_Operator', out='player_body.glb', clips=PLAYER_CLIPS,
                    drop_mats=('Krinkov', 'Null.001', 'fsb_patch'), drop_parents=('Magazine_97', 'Gun_99', 'Stock_98')),
+    # Team B im Mehrspieler: Tarnfleck-Operator mit den Gegner-Bewegungen
+    'opfor': dict(src='SF_FSB_Operator', out='opfor_operator.glb', clips=ENEMY_CLIPS,
+                  drop_mats=('Krinkov', 'Null.001', 'fsb_patch'), drop_parents=('Magazine_97', 'Gun_99', 'Stock_98')),
 }
 
 
@@ -345,7 +348,7 @@ def build(kind):
 def check(tgt, body, kind):
     """Kontrollbild: einige Clips nebeneinander (nur zur Pruefung)."""
     sc = bpy.context.scene
-    names = ['idle', 'walk', 'sprint', 'crouch_walk', 'aim', 'death'] if kind == 'enemy' else ['idle', 'walk', 'sprint', 'crouch_walk', 'slide_loop', 'vault']
+    names = ['idle', 'walk', 'sprint', 'crouch_walk', 'aim', 'death'] if kind != 'player' else ['idle', 'walk', 'sprint', 'crouch_walk', 'slide_loop', 'vault']
     import os
     os.makedirs(SHOTS, exist_ok=True)
     cam = bpy.data.objects.new('Cam', bpy.data.cameras.new('Cam'))

@@ -4,6 +4,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { BodycamPass, AutoExposurePass } from '../render/BodycamPass.js';
 
 // Renderer, Szene, Kamera und Nachbearbeitung (UE: Renderer + Post Process Volume).
@@ -44,6 +45,16 @@ export class Engine {
     const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: 0 });
     const c = new EffectComposer(r, rt);
     c.addPass(new RenderPass(this.scene, this.camera));
+    // Umgebungsverdeckung (GTAO): weiche Kontaktschatten in Ecken, Fugen, unter Moebeln -> deutlich echter
+    if (this.settings.get('ao')) {
+      const g = new GTAOPass(this.scene, this.camera, 16, 16);
+      g.output = GTAOPass.OUTPUT.Default;
+      g.blendIntensity = 0.95;
+      g.updateGtaoMaterial({ radius: 0.55, distanceExponent: 1.6, thickness: 1.2, scale: 1.15, distanceFallOff: 1.0, samples: 12 });
+      g.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, rings: 2, samples: 12 });
+      this.gtao = g;
+      c.addPass(g);
+    }
     this.autoExposure = new AutoExposurePass();
     c.addPass(this.autoExposure);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.55, 0.92);

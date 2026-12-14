@@ -189,7 +189,8 @@ export class Viewmodel {
       kz + this.lower * 0.04 + this.extraPos.z,
     );
     const fa = this.game.player ? this.game.player.aimOff : null;
-    const fax = fa ? fa.x * (1 - this.ads) : 0, fay = fa ? fa.y * (1 - this.ads) : 0;
+    const cf = (this.game.player && this.game.player.camFollow) || { x: 0, y: 0 };
+    const fax = fa ? (fa.x - cf.x) * (1 - this.ads) : 0, fay = fa ? (fa.y - cf.y) * (1 - this.ads) : 0;
     const rot = new THREE.Euler(
       sy + kp - this.lower * 0.55 - e * 0.9 + this.extraRot.x + fay,
       sx * 1.2 + ky + this.lower * 0.35 + this.extraRot.y + fax,

@@ -17,7 +17,7 @@ import { Menu } from '../ui/Menu.js';
 import { Net } from '../net/Net.js';
 import { Avatars } from '../net/Avatars.js';
 import { MODES, WEAPON_IDS, TEAM_NAME } from '../shared/Room.js';
-import { OBJECTIVES, SECURE_TIME } from '../shared/map.js';
+import { getMap } from '../shared/maps/index.js';
 
 // Spielablauf fuer den Mehrspieler: Laden, Serverwahl, Spawnen, Sterben, Zuschauen, Runden.
 // Der Server (Cloudflare oder Offline im Browser) entscheidet ueber Leben, Tod und Punkte.
@@ -62,8 +62,13 @@ export class Game {
       this.audioDone = 0;
       this.audioTotal = 152;
       const audioP = this.audio.load(new URL('assets/audio/', document.baseURI).href, () => { this.audioDone++; report(); });
-      this.level = new Level(this);
-      this.menu.progress(0.02, 'Ruine wird aufgebaut …');
+      // Karte: aus dem Link (?map=hof) oder vom letzten Serverwechsel
+      const q = new URLSearchParams(location.search).get('map');
+      this.pending = JSON.parse(sessionStorage.getItem('unredacted.join') || 'null');
+      sessionStorage.removeItem('unredacted.join');
+      const mapId = getMap(this.pending?.map || q || sessionStorage.getItem('unredacted.map') || 'ruine').ID;
+      this.level = new Level(this, mapId);
+      this.menu.progress(0.02, `${this.level.M.NAME} wird aufgebaut …`);
       await this.level.build();
       this.player = new Player(this);
       this.player.init();
@@ -99,6 +104,13 @@ export class Game {
       this.state = 'menu';
       this.menu.ready();
       this.engine.renderer.setAnimationLoop(() => this.frame());
+      // nach einem Kartenwechsel direkt wieder auf den gewaehlten Server
+      if (this.pending && this.pending.server) {
+        const pj = this.pending;
+        this.pending = null;
+        await this.join(pj.server, pj.name);
+        if (!this.input.locked) this.pause();
+      }
     } catch (e) {
       console.error(e);
       this.menu.error(e.message || String(e));
@@ -125,6 +137,16 @@ export class Game {
     this.menu.status('Verbinde …');
     try {
       const w = await this.net.connect(server, name);
+      // Server spielt eine andere Karte: Seite mit dieser Karte neu laden und gleich wieder beitreten
+      const want = getMap(w.map || 'ruine').ID;
+      if (want !== this.level.mapId) {
+        this.net.close();
+        this.menu.status(`Lade Karte „${getMap(want).NAME}“ …`);
+        sessionStorage.setItem('unredacted.map', want);
+        sessionStorage.setItem('unredacted.join', JSON.stringify({ server, name, map: want }));
+        location.reload();
+        return;
+      }
       this.mode = MODES[w.mode];
       this.modeId = w.mode;
       this.serverName = server.startsWith('offline') ? 'OFFLINE' : server.toUpperCase().replace('-', ' ');
@@ -355,6 +377,7 @@ export class Game {
     bc.uShockTime.value += real;
     bc.uStun.value = Math.max(0, bc.uStun.value - real * 0.25);
     bc.uFlash.value = Math.max(0, bc.uFlash.value - real * 2.5);
+    bc.uKick.value = Math.max(0, bc.uKick.value - real * 9);
 
     if (this.state === 'play' || this.state === 'dead') {
       const ph = this.net.meta ? this.net.meta.ph : 'live';
@@ -389,7 +412,9 @@ export class Game {
       this.menuT += real;
       const t = this.menuT * 0.04;
       const cam = this.engine.camera;
-      cam.position.set(Math.sin(t) * 30, 7 + Math.sin(t * 0.7) * 1.5, Math.cos(t) * 26);
+      const ms = this.level.M.MAP_SIZE;
+      const hof = this.level.mapId === 'hof';
+      cam.position.set(Math.sin(t) * ms.w * (hof ? 0.38 : 0.5), (hof ? 11 : 7) + Math.sin(t * 0.7) * 1.5, Math.cos(t) * ms.d * (hof ? 0.4 : 0.54));
       cam.lookAt(0, 2, 0);
       this.physics.step(real);
       this.fx.update(real);

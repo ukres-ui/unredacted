@@ -1,5 +1,6 @@
 import { CONTROLS } from './Hud.js';
 import { fetchRooms } from '../net/Net.js';
+import { getMap } from '../shared/maps/index.js';
 
 // Titel, Pause, Tod und Unterseiten (Steuerung, Einstellungen, Quellen).
 const $ = (id) => document.getElementById(id);
@@ -41,7 +42,7 @@ export class Menu {
     this.game = game;
     this.panelBack = null;
     $('btn-refresh').onclick = () => this.refresh();
-    $('btn-offline').onclick = () => this.join('offline:rounds');
+    $('btn-offline').onclick = () => this.join(`offline:rounds:${this.game.level ? this.game.level.mapId : 'ruine'}`);
     $('btn-controls').onclick = () => this.panel('STEUERUNG', this.controlsHtml(), 'menu');
     $('btn-settings').onclick = () => this.settings('menu');
     $('btn-credits').onclick = () => this.panel('QUELLEN UND LIZENZEN', CREDITS, 'menu');
@@ -69,11 +70,11 @@ export class Menu {
     const box = $('servers');
     box.innerHTML = r.list.map((s) => {
       const full = s.players >= s.max;
-      return `<button class="srv" data-id="${esc(s.id)}" data-mode="${esc(s.mode)}" ${full ? 'disabled' : ''}>
-        <span class="sn">${esc(s.name.toUpperCase())}</span><span class="sm">${esc((s.modeName || s.mode).toUpperCase())}</span>
+      return `<button class="srv" data-id="${esc(s.id)}" data-mode="${esc(s.mode)}" data-map="${esc(s.map || 'ruine')}" ${full ? 'disabled' : ''}>
+        <span class="sn">${esc(s.name.toUpperCase())}</span><span class="sm">${esc((s.modeName || s.mode).toUpperCase())}<br><i>${esc(getMap(s.map).NAME.toUpperCase())}</i></span>
         <span class="sp">${r.online ? `${s.players} SPIELER · ${s.bots || 0} BOTS` : 'OFFLINE MIT BOTS'}</span></button>`;
     }).join('');
-    box.querySelectorAll('.srv').forEach((b) => { b.onclick = () => this.join(r.online ? b.dataset.id : 'offline:' + b.dataset.mode); });
+    box.querySelectorAll('.srv').forEach((b) => { b.onclick = () => this.join(r.online ? b.dataset.id : `offline:${b.dataset.mode}:${b.dataset.map}`); });
     $('lobby-status').textContent = r.online ? 'Server auswaehlen. Leere Plaetze fuellen Bots auf.'
       : 'Kein Online-Server erreichbar - du spielst im Browser gegen Bots (gleiche Regeln, gleiche Karte).';
   }
@@ -119,6 +120,7 @@ export class Menu {
       ['renderScale', 'Render-Aufloesung', 'range', [0.5, 1, 0.05], (v) => `${Math.round(v * 100)} %`],
       ['autoRes', 'Aufloesung automatisch senken, wenn es ruckelt', 'check'],
       ['shadows', 'Schatten', 'select', [[0, 'aus'], [1, 'mittel'], [2, 'hoch']], 'wirkt nach Neustart'],
+      ['ao', 'Umgebungsverdeckung (realistische Schatten in Ecken, wirkt nach Neustart)', 'check'],
       ['cameraLook', 'Bodycam-Look (dezent)', 'check'],
       ['fov', 'Sichtfeld (vertikal)', 'range', [55, 80, 1], (v) => `${v}°`],
       ['sensitivity', 'Mausempfindlichkeit', 'range', [0.3, 2.5, 0.05], (v) => v.toFixed(2)],

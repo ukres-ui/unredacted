@@ -16,22 +16,38 @@ const DEFS = {
   plywood:  { id: 'plywood', tile: 2.44 },                     // Bretter, Tische (Kugeln gehen durch)
   iron:     { id: 'corrugated_iron', tile: 2.2 },              // Schuppen, Rolltor, Container
   metal:    { id: 'rusty_metal_02', tile: 1.5, metal: true },  // Feuertreppe, Spinde, Gelaender
+  // Karte "Der Hinterhof"
+  brick:    { id: 'red_brick_03', tile: 2.2 },                 // Klinkerfassade Altbau
+  plaster:  { id: 'worn_cracked_plaster', tile: 2.6 },         // Treppenhaus, Flur
+  wallpaper:{ id: 'decrepit_wallpaper', tile: 2.4 },           // alte Tapete in den Wohnungen
+  planks:   { id: 'wood_floor_worn', tile: 2.2 },              // Dielen
+  linoleum: { id: 'old_linoleum_flooring_01', tile: 2.0 },     // Flur, Kiosk
+  tilesw:   { id: 'worn_tile_floor', tile: 1.4 },              // Bad, Waschkueche
+  cobble:   { id: 'cobblestone_02', tile: 2.6 },               // Hof: Kopfsteinpflaster
+  asphalt:  { id: 'worn_asphalt', tile: 5.0 },                 // Strasse
+  pavement: { id: 'pavement_03', tile: 2.4 },                  // Gehweg
+  garage:   { id: 'garage_floor', tile: 3.0 },                 // Werkstattboden
 };
 
-export async function createMaterials(assets) {
+// keys: nur diese Materialien laden (spart Grafikspeicher); fehlende Texturen fallen auf eine Grundfarbe zurueck
+export async function createMaterials(assets, keys = null) {
   const out = {};
-  await Promise.all(Object.entries(DEFS).map(async ([key, d]) => {
+  const list = Object.entries(DEFS).filter(([k]) => !keys || keys.has(k));
+  await Promise.all(list.map(async ([key, d]) => {
     const base = `assets/textures/${d.id}/`;
+    const safe = (p) => p.catch(() => null);
     const [diff, nor, arm] = await Promise.all([
-      assets.texture(base + 'diff.jpg', { srgb: true }),
-      assets.texture(base + 'nor.jpg'),
-      assets.texture(base + 'arm.jpg'),
+      safe(assets.texture(base + 'diff.jpg', { srgb: true })),
+      safe(assets.texture(base + 'nor.jpg')),
+      safe(assets.texture(base + 'arm.jpg')),
     ]);
     const m = new THREE.MeshStandardMaterial({
       map: diff, normalMap: nor, aoMap: arm, roughnessMap: arm,
       metalnessMap: d.metal ? arm : null, metalness: d.metal ? 1 : 0, roughness: 1,
-      aoMapIntensity: 1.0,
+      aoMapIntensity: 1.0, color: diff ? 0xffffff : 0x77726a,
     });
+    // Normalen etwas kraeftiger: Fugen, Risse und Putzkanten fangen das Streiflicht der Taschenlampe
+    if (nor) m.normalScale.set(1.35, 1.35);
     m.name = key;
     m.userData.tile = d.tile;
     out[key] = m;

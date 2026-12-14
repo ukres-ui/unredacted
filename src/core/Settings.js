@@ -12,7 +12,8 @@ export const DEFAULTS = {
   invertY: false,
   volume: 0.85,
   dot: false,            // kleiner Mittelpunkt (aus: realistischer)
-  freeAim: true,         // freies Zielen
+  freeAim: true,
+  ao: true,              // Umgebungsverdeckung (GTAO)
   hints: true,
 };
 

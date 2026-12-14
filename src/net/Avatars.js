@@ -53,11 +53,12 @@ class HitSpring {
 }
 
 export class Avatar {
-  constructor(mgr, id) {
+  constructor(mgr, id, kit = 'A') {
     this.mgr = mgr;
     this.game = mgr.game;
     this.id = id;
-    const R = mgr.res;
+    this.kit = kit;
+    const R = mgr.kits[kit] || mgr.kits.A;
     const model = SkeletonUtils.clone(R.gltf.scene);
     model.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
     this.model = model;
@@ -95,7 +96,7 @@ export class Avatar {
     if (this.team === team && this.tint !== null) return;
     this.team = team;
     // Team B (Bande): dunklere, braeunliche Kleidung; Team A (SEK): Originalfarben
-    const c = team === 'B' ? new THREE.Color(0.62, 0.52, 0.42) : new THREE.Color(1, 1, 1);
+    const c = team === 'B' && !this.mgr.kits.B.own ? new THREE.Color(0.62, 0.52, 0.42) : new THREE.Color(1, 1, 1);
     this.model.traverse((o) => { if (o.isMesh && o.material.color) { if (!o.userData.baseColor) o.userData.baseColor = o.material.color.clone(); o.material.color.copy(o.userData.baseColor).multiply(c); } });
     this.tint = team;
   }
@@ -103,6 +104,7 @@ export class Avatar {
   _attachGuns() {
     const R = this.mgr.res;
     const hand = this.bones.RightHand;
+    this.kitRes = this.mgr.kits[this.kit] || this.mgr.kits.A;
     if (!hand) return;
     this.legs.setLoop('idle', { fade: 0 }); this.torso.setLoop('aim', { fade: 0 });
     this.legs.update(0); this.torso.update(0);
@@ -124,6 +126,7 @@ export class Avatar {
       hand.attach(grp);
       return { grp, muzzle: muzzle.clone(), home: { p: grp.position.clone(), q: grp.quaternion.clone() } };
     };
+    this.foreLocal = R.rifle && R.rifle.fore ? R.rifle.fore.clone() : null;
     this.guns = [make(R.pistol.meshes, R.pistol.frame, R.pistol.muzzle, [0.075, -0.035])];
     this.guns.push(R.rifle ? make(R.rifle.meshes, R.rifle.frame, R.rifle.muzzle, [0.05, -0.04]) : this.guns[0]);
     this.guns[1].grp.visible = false;
@@ -225,6 +228,9 @@ export class Avatar {
     d.normalize();
     const axis = new THREE.Vector3().crossVectors(UP, d).normalize();
     const k = THREE.MathUtils.clamp(amount / 35, 0.6, 1.25);
+    // kurze Treffer-Reaktion aus der Bewegungsbibliothek (Oberkoerper)
+    const clip = part === 'head' ? 'hit_head' : 'hit_chest';
+    if (this.alive && !this.torso.busy && this.torso.has(clip) && Math.random() < 0.7) this.torso.playOnce(clip, { fadeIn: 0.04, fadeOut: 0.25, rate: 1.4, end: 0.55 });
     if (part === 'head') this.springs.head.kick(axis, 4.5 * k); else this.springs.chest.kick(axis, 2.8 * k);
   }
 
@@ -297,6 +303,26 @@ export class Avatar {
     bone.updateMatrixWorld(true);
   }
 
+  // Zwei-Knochen-IK: linke Hand an den Handschutz der AK (Ellbogen bleibt natuerlich unten/aussen)
+  _leftHandIK(target) {
+    const B = this.bones;
+    const sh = B.LeftArm, el = B.LeftForeArm, ha = B.LeftHand;
+    if (!sh || !el || !ha) return;
+    const a = sh.getWorldPosition(new THREE.Vector3()), b = el.getWorldPosition(new THREE.Vector3()), c = ha.getWorldPosition(new THREE.Vector3());
+    const l1 = a.distanceTo(b), l2 = b.distanceTo(c);
+    const d = THREE.MathUtils.clamp(a.distanceTo(target), Math.abs(l1 - l2) + 0.01, l1 + l2 - 0.005);
+    const want = Math.acos(THREE.MathUtils.clamp((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2), -1, 1));
+    const ba = a.clone().sub(b), bc = c.clone().sub(b);
+    const cur = ba.angleTo(bc);
+    let axis = new THREE.Vector3().crossVectors(ba, bc);
+    if (axis.lengthSq() < 1e-8) axis.set(0, 1, 0);
+    this._rotWorld(el, axis.normalize(), want - cur);
+    const c2 = ha.getWorldPosition(new THREE.Vector3());
+    const ac = c2.sub(a), at = target.clone().sub(a);
+    const ax2 = new THREE.Vector3().crossVectors(ac, at);
+    if (ax2.lengthSq() > 1e-10) this._rotWorld(sh, ax2.normalize(), ac.angleTo(at));
+  }
+
   _procedural(dt, eyaw) {
     const B = this.bones;
     this.model.updateMatrixWorld(true);
@@ -312,6 +338,16 @@ export class Avatar {
     const S = this.springs;
     if (S.chest.a) { this._rotWorld(B.Spine, S.chest.axis, S.chest.a * 0.35); this._rotWorld(B.Spine1, S.chest.axis, S.chest.a * 0.35); }
     if (S.head.a) { this._rotWorld(B.Neck, S.head.axis, S.head.a * 0.45); this._rotWorld(B.Head, S.head.axis, S.head.a * 0.55); }
+    // AK mit beiden Haenden halten (nicht waehrend Nachladen/Wurf)
+    const rifle = this.guns && this.guns[1];
+    const busy = this.torso.busy && this.torso.onceName !== 'shoot';
+    this.ikW = (this.ikW || 0) + ((this.w === 1 && rifle && rifle.grp.visible && this.foreLocal && !busy ? 1 : 0) - (this.ikW || 0)) * Math.min(1, dt * 8);
+    if (this.ikW > 0.02) {
+      rifle.grp.updateMatrixWorld(true);
+      const tgt = this.foreLocal.clone().applyMatrix4(rifle.grp.matrixWorld);
+      if (this.ikW < 0.98) tgt.lerp(B.LeftHand.getWorldPosition(new THREE.Vector3()), 1 - this.ikW);
+      this._leftHandIK(tgt);
+    }
   }
 
   update(dt) {
@@ -420,10 +456,12 @@ export class Avatars {
 
   async load() {
     const g = this.game;
-    const [gltf, g17] = await Promise.all([g.assets.gltf('assets/models/enemy_operator.glb'), g.assets.gltf('assets/models/g17_lod.glb')]);
-    const fit = fixClips(gltf.scene, gltf.animations);
-    const layers = splitClips(gltf.animations);
-    this.res = { gltf, fit, layers, pistol: this._pistolParts(g17), rifle: this._rifleParts() };
+    const [gltf, g17, opfor] = await Promise.all([g.assets.gltf('assets/models/enemy_operator.glb'), g.assets.gltf('assets/models/g17_lod.glb'),
+      g.assets.gltf('assets/models/opfor_operator.glb').catch(() => null)]);
+    const kit = (gl) => ({ gltf: gl, fit: fixClips(gl.scene, gl.animations), layers: splitClips(gl.animations), own: true });
+    // Team A (SEK): schwarzer SWAT-Operator, Team B: Tarnfleck-Operator (falls vorhanden, sonst eingefaerbt)
+    this.kits = { A: kit(gltf), B: opfor ? kit(opfor) : { ...kit(gltf), own: false } };
+    this.res = { pistol: this._pistolParts(g17), rifle: this._rifleParts() };
     // Taschenlampen der anderen (die drei naechsten leuchten echt)
     for (let i = 0; i < 3; i++) {
       const s = new THREE.SpotLight(0xf2f6ff, 0, 30, 0.42, 0.5, 2);
@@ -431,16 +469,20 @@ export class Avatars {
       this.lights.push(s);
     }
     // Vorrat an Figuren anlegen (Shader schon beim Laden bauen)
-    for (let i = 0; i < 4; i++) this._pool(this._make(-1 - i));
+    for (let i = 0; i < 4; i++) this._pool(this._make(-1 - i, i % 2 ? 'B' : 'A'));
   }
 
-  _make(id) { const a = new Avatar(this, id); this.list.push(a); return a; }
+  _make(id, kit) { const a = new Avatar(this, id, kit); this.list.push(a); return a; }
   _pool(a) { a.hide(); a.id = 0; this.free = this.free || []; this.free.push(a); }
+  // welches Modell: Team B bekommt den Tarnfleck-Operator, ohne Teams (FFA) abwechselnd
+  kitFor(id) { const t = this.info.get(id)?.team; return t === 'B' || (!t && id % 2) ? 'B' : 'A'; }
 
   get(id) {
     let a = this.map.get(id);
     if (!a) {
-      a = (this.free && this.free.pop()) || this._make(id);
+      const kit = this.kitFor(id);
+      const fi = this.free ? this.free.findIndex((f) => f.kit === kit) : -1;
+      a = fi >= 0 ? this.free.splice(fi, 1)[0] : this._make(id, kit);
       a.id = id;
       a.dead = false; a.alive = false;
       this.map.set(id, a);
@@ -459,7 +501,13 @@ export class Avatars {
       ids.add(id);
       this.info.set(id, { name, team, bot: !!bot });
       const a = this.map.get(id);
-      if (a) a.setInfo(name, team, !!bot);
+      if (a && a.kit !== this.kitFor(id) && this.kits.B.own) {
+        // Teamwechsel: anderes Modell noetig
+        const was = a.alive; const p = a.pos.clone(), y = a.yaw;
+        this.remove(id);
+        const n = this.get(id);
+        if (was) n.spawn(p, y);
+      } else if (a) a.setInfo(name, team, !!bot);
     }
     for (const id of [...this.map.keys()]) if (!ids.has(id) && id !== myId) this.remove(id);
   }
@@ -524,7 +572,9 @@ export class Avatars {
     const grip = L.clone().multiplyScalar(l0 + (l1 - l0) * 0.36).addScaledVector(U, u0 + (u1 - u0) * 0.35).addScaledVector(R, c.dot(R));
     const M = new THREE.Matrix4().makeScale(s, s, s).multiply(new THREE.Matrix4().makeTranslation(-grip.x, -grip.y, -grip.z));
     const muzzle = (mz.lengthSq() > 0 ? mz : L.clone().multiplyScalar(l1)).clone().applyMatrix4(M);
-    return { meshes: [{ geometry: geo, material: body.material, matrix: M }], frame: { L, U, R }, muzzle };
+    // Handschutz: hier greift die linke Hand zu (Zweihand-Griff)
+    const fore = L.clone().multiplyScalar(l0 + (l1 - l0) * 0.63).addScaledVector(U, u0 + (u1 - u0) * 0.32).addScaledVector(R, c.dot(R)).applyMatrix4(M);
+    return { meshes: [{ geometry: geo, material: body.material, matrix: M }], frame: { L, U, R }, muzzle, fore };
   }
 
   // fuer Waffen: wie die alte Gegner-Verwaltung

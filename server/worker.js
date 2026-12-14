@@ -14,7 +14,8 @@ export class RoomDO {
     const url = new URL(req.url);
     const id = url.searchParams.get('room') || 'server-1';
     const mode = url.searchParams.get('mode') || 'rounds';
-    if (!this.room) this.room = new Room({ id, mode });
+    const map = url.searchParams.get('map') || 'ruine';
+    if (!this.room) this.room = new Room({ id, mode, map });
     if (url.pathname.endsWith('/status')) return Response.json(this.room.status());
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('WebSocket erwartet', { status: 426 });
     if (this.room.humanCount() >= this.room.mode.max) return new Response('Server voll', { status: 503 });
@@ -45,7 +46,7 @@ export default {
       const list = await Promise.all(SERVERS.map(async (s) => {
         try {
           const stub = env.ROOMS.get(env.ROOMS.idFromName(s.id));
-          const r = await stub.fetch(`https://room/status?room=${s.id}&mode=${s.mode}`);
+          const r = await stub.fetch(`https://room/status?room=${s.id}&mode=${s.mode}&map=${s.map}`);
           return { ...s, modeName: MODES[s.mode].name, ...(await r.json()) };
         } catch (e) { return { ...s, modeName: MODES[s.mode].name, players: 0, bots: 0, max: MODES[s.mode].max, error: true }; }
       }));
@@ -56,7 +57,7 @@ export default {
       const s = SERVERS.find((x) => x.id === m[1]);
       if (!s) return new Response('Unbekannter Server', { status: 404 });
       const stub = env.ROOMS.get(env.ROOMS.idFromName(s.id));
-      return stub.fetch(new Request(`https://room/ws?room=${s.id}&mode=${s.mode}`, req));
+      return stub.fetch(new Request(`https://room/ws?room=${s.id}&mode=${s.mode}&map=${s.map}`, req));
     }
     return env.ASSETS.fetch(req);
   },
