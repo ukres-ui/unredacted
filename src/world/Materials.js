@@ -79,9 +79,10 @@ const DEFS = {
   metal:    { id: 'rusty_metal_02', tile: 1.5, metal: true },  // Feuertreppe, Spinde, Gelaender
   // Karte "Der Hinterhof"
   brick:    { id: 'red_brick_03', tile: 2.2 },                 // Klinkerfassade Altbau
-  plaster:  { id: 'damaged_plaster', tile: 2.4 },              // Treppenhaus, Flur (Putz mit durchscheinendem Ziegel)
+  plaster:  { id: 'plastered_wall_03', tile: 2.2 },            // Treppenhaus, Flur, Innenseite Aussenwand
+  ceiling:  { id: 'plastered_wall_03', tile: 3.0 },            // Zimmerdecken (Putz)
   wallpaper:{ id: 'decrepit_wallpaper', tile: 2.4 },           // alte Tapete in den Wohnungen
-  planks:   { id: 'wood_floor_worn', tile: 2.2 },              // Dielen
+  planks:   { id: 'old_wood_floor', tile: 2.2 },              // Dielen
   linoleum: { id: 'old_linoleum_flooring_01', tile: 2.0 },     // Flur, Kiosk
   tilesw:   { id: 'worn_tile_floor', tile: 1.4 },              // Bad, Waschkueche
   cobble:   { id: 'cobblestone_02', tile: 2.6 },               // Hof: Kopfsteinpflaster

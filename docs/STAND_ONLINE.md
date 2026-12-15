@@ -69,3 +69,11 @@
 - Schwebstaub `src/fx/AirDust.js`: 2600 Teilchen um die Kamera, leuchten nur im Licht (Taschenlampe, Lampen, Mündungsblitz), Schüsse/Einschläge/Explosionen drücken sie weg.
 - Partikel: Mündungs-Druckwelle + stehender Rauchschleier (drinnen dichter), Einschläge mit rieselndem Putzstaub und Druckkranz.
 - Licht: die nächste Glühbirne wirft echte Schatten (ein wanderndes Schatten-Licht, nur bei Schatten „hoch“).
+
+## Nachtrag 5 (15.12.2026): Fotorealismus-Paket Hinterhof
+- `src/world/Details.js`: Bau-Details aus den Kartendaten (Builder merkt sich jetzt `WALL_LIST`): Innenputz/Tapete auf Aussenwaenden, Fussleisten, Tuerzargen, offene Tuerblaetter mit Klinke, Fensterrahmen mit Kreuz, Fensterbaenke, Heizkoerper unter Fenstern, Lichtschalter, Steckdosen, Aufputzkabel.
+- Kleinkram: `ROOMS` in `hof.js` (Raumart je Rechteck), Katalog je Raumart, ~770 Poly-Haven-Scans pro Runde zufaellig (fester Seed) an Waende/Boden gesetzt; Tuerwege und Bot-Wege bleiben frei. Fern- und Stockwerk-Ausblendung im Update.
+- Licht gebacken: `__exportBake()` (nur DEV) -> `tools/bake_lightmap.py` (Blender Cycles, CUDA; OptiX stuerzte ab) -> `public/assets/lightmaps/hof.{glb,jpg,json}`. Nur indirektes Licht; direktes Licht bleibt dynamisch. **Nach jeder Aenderung an Waenden/Details neu backen** (Einstellung `lightmap:false` beim Export, sonst wird alte Geometrie exportiert).
+- Texturen: Decken `plastered_wall_03`, Flur/Treppenhaus Putz `plastered_wall_03`, Dielen `old_wood_floor`.
+- Modelle verschlankt: `tools/simplify_clutter.py` (Kleinkram 2500, Moebel 8000, Pflanzen 20000 Dreiecke).
+- Offen: ~2800 Zeichenaufrufe pro Bild (Instanzierung waere der naechste Schritt), Ruine noch ohne dieses Paket.

@@ -21,7 +21,7 @@ export const KIND = {
 };
 
 export function makeBuilder(W, Z) {
-  const BOXES = [], PROPS = [];
+  const BOXES = [], PROPS = [], WALLS = [];
   function pbox(px0, py0, px1, py1, y0, y1, mat, kind = 'wall', extra = null) {
     const b = {
       min: [Math.min(W(px0), W(px1)), y0, Math.min(Z(py0), Z(py1))],
@@ -33,6 +33,7 @@ export function makeBuilder(W, Z) {
     return b;
   }
   function wall(axis, c, a, b, y0, top, t, mat, { holes = [], crown = null, seed = 1, kind = 'wall' } = {}) {
+    WALLS.push({ axis, c, a, b, y0, top, t, mat, holes, kind, crown: !!crown });
     const r = rng(seed);
     const cuts = new Set([a, b]);
     for (const [h0, h1] of holes) { cuts.add(Math.max(a, h0)); cuts.add(Math.min(b, h1)); }
@@ -71,5 +72,5 @@ export function makeBuilder(W, Z) {
       if (dir === 'y-') pbox(px0, py1 - (py1 - py0) * k1, px1, py1 - (py1 - py0) * k0, bot, top, mat, 'floor');
     }
   }
-  return { BOXES, PROPS, pbox, wall, prop, stairs };
+  return { BOXES, PROPS, WALLS, pbox, wall, prop, stairs };
 }

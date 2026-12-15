@@ -9,7 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEX = os.path.join(ROOT, 'public', 'assets', 'textures')
 SRC = os.path.join(ROOT, 'SourceArt', '_Downloads', 'PolyHaven')
 OUT = os.path.join(ROOT, 'public', 'assets', 'models')
-NPX = r'C:\Program Files\nodejs\npx.cmd'
+NPX = os.path.join(ROOT, 'node_modules', '.bin', 'gltf-transform.cmd')
 UA = 'unredacted-prototype-asset-fetch'
 
 TEXTURES = {
@@ -23,6 +23,7 @@ TEXTURES = {
     'worn_asphalt': '2k',             # Strasse
     'pavement_03': '1k',              # Gehweg
     'garage_floor': '1k',             # Werkstatt
+    'plastered_wall_03': '2k',        # Zimmerdecken, Treppenhaus/Flur, Innenputz
 }
 MAPS = {'Diffuse': 'diff', 'nor_gl': 'nor', 'arm': 'arm'}
 MODELS = {
@@ -31,6 +32,21 @@ MODELS = {
     'wooden_picnic_table': 1024, 'fire_hydrant': 512, 'street_lamp_02': 1024, 'utility_box_01': 512, 'potted_plant_02': 512,
     'barrel_stove': 1024, 'industrial_wall_lamp': 512, 'hanging_industrial_lamp': 512, 'ladder_sectioned_01': 512,
     'plastic_monobloc_chair_01': 512, 'small_wooden_table_01': 512, 'vintage_cabinet_01': 1024,
+    # Einrichtung + Kleinkram (Realismus-Paket 2): Wohnungen, Kueche, Kiosk, Flur, Werkstatt, Lager
+    'ArmChair_01': 1024, 'ClassicNightstand_01': 512, 'CoffeeTable_01': 512, 'Television_01': 512, 'sofa_03': 1024,
+    'painted_wooden_nightstand': 512, 'vintage_wooden_drawer_01': 512, 'painted_wooden_shelves': 1024, 'side_table_01': 512,
+    'hanging_picture_frame_01': 512, 'hanging_picture_frame_02': 512, 'hanging_picture_frame_03': 512, 'wall_clock': 256,
+    'throw_pillows_01': 512, 'vintage_suitcase': 512, 'book_encyclopedia_set_01': 512, 'decorative_book_set_01': 512,
+    'desk_lamp_arm_01': 256, 'boombox': 512, 'electric_stove': 1024, 'vintage_microwave': 512, 'vintage_electric_kettle': 256,
+    'pot_enamel_01': 256, 'jug_01': 256, 'wine_bottles_01': 512, 'plastic_bottle_gallon': 256, 'bleach_bottle': 256,
+    'multi_cleaner_bottle': 256, 'russian_food_cans_01': 256, 'can_rusted': 256, 'dustpan': 256, 'plastic_broom': 256,
+    'wooden_broom': 256, 'plunger': 256, 'cigarette_pack': 256, 'CashRegister_01': 512, 'office_notepads': 256,
+    'binder_notebook': 256, 'pull_chain_light_socket': 256, 'fire_alarm': 256, 'korean_fire_extinguisher_01': 256,
+    'rubber_boots': 512, 'metal_toolbox': 512, 'propane_tank': 512, 'hand_truck': 512, 'worn_metal_rack': 1024,
+    'steel_frame_shelves_02': 1024, 'plastic_crate_02': 512, 'plastic_crate_03': 512, 'wooden_crate_02': 512, 'compost_bags': 512,
+    'oil_tin': 256, 'small_oil_can_01': 256, 'sledgehammer_01': 256, 'crowbar_01': 256, 'old_gas_mask': 256, 'medical_box': 256,
+    'industrial_pastic_container': 512, 'multi_cleaner_5_litre': 256, 'plastic_container': 512, 'wicker_basket_01': 512,
+    'cardboard_box_01': 512, 'trashbag': 512, 'industrial_wall_sconce': 256, 'modern_ceiling_lamp_01': 256, 'wooden_stool_01': 512,
 }
 
 
@@ -59,7 +75,12 @@ for tid, res in TEXTURES.items():
             print('Karte fehlt', tid, key)
     print('Textur', tid, 'ok')
 
-for mid, tex in MODELS.items():
+ITEMS = list(MODELS.items())
+if os.environ.get('FETCH_REVERSE'): ITEMS.reverse()
+if os.environ.get('FETCH_SHARD'):
+    k, n = map(int, os.environ['FETCH_SHARD'].split('/'))
+    ITEMS = [it for i, it in enumerate(ITEMS) if i % n == k]
+for mid, tex in ITEMS:
     out = os.path.join(OUT, f'ph_{mid}.glb')
     if os.path.exists(out):
         print('vorhanden', mid)
@@ -75,7 +96,7 @@ for mid, tex in MODELS.items():
     curl(g['url'], main)
     for rel, info in g.get('include', {}).items():
         curl(info['url'], os.path.join(d, rel))
-    r = subprocess.run([NPX, 'gltf-transform', 'optimize', main, out, '--texture-compress', 'webp', '--texture-size', str(tex),
+    r = subprocess.run([NPX, 'optimize', main, out, '--texture-compress', 'webp', '--texture-size', str(tex),
                         '--compress', 'false', '--simplify', 'false'], capture_output=True, timeout=900)
     print(mid, 'ok' if os.path.exists(out) else 'FEHLER ' + r.stderr.decode('utf-8', 'replace')[-300:], os.path.getsize(out) if os.path.exists(out) else 0)
 print('FERTIG')

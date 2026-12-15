@@ -12,7 +12,7 @@ const CEIL = 3.1, TOP = 6.4, EXT = 0.4, INT = 0.14;
 export const MAP_SIZE = { w: 56, d: 50 };
 export const W = (px) => px - 28;
 export const Z = (py) => 25 - py;
-const { BOXES, PROPS, pbox, wall, prop, stairs } = makeBuilder(W, Z);
+const { BOXES, PROPS, WALLS, pbox, wall, prop, stairs } = makeBuilder(W, Z);
 
 const DOOR = 2.15;
 const WIN = [0.9, 2.2], WIN2 = [FLOOR2 + 0.9, FLOOR2 + 2.2];
@@ -40,15 +40,15 @@ pbox(20, 7, 25, 17, 0.03, 0.05, 'cobble', 'deco');                        // Dur
 pbox(31, 7, 54, 17, 0.03, 0.05, 'planks', 'deco');                        // Wohnung EG: Dielen
 pbox(37, 13, 41, 17, 0.05, 0.06, 'tilesw', 'deco');                       // Bad
 // Zwischendecke mit Treppenauge [26.8..31]x[11.2..14.2]
-pbox(2, 7, 25, 17, CEIL, FLOOR2, 'slab', 'floor');
-pbox(25, 7, 31, 11.2, CEIL, FLOOR2, 'slab', 'floor');
-pbox(25, 11.2, 26.8, 14.2, CEIL, FLOOR2, 'slab', 'floor');
-pbox(25, 14.2, 31, 17, CEIL, FLOOR2, 'slab', 'floor');
-pbox(31, 7, 54, 17, CEIL, FLOOR2, 'slab', 'floor');
+pbox(2, 7, 25, 17, CEIL, FLOOR2, 'ceiling', 'floor');
+pbox(25, 7, 31, 11.2, CEIL, FLOOR2, 'ceiling', 'floor');
+pbox(25, 11.2, 26.8, 14.2, CEIL, FLOOR2, 'ceiling', 'floor');
+pbox(25, 14.2, 31, 17, CEIL, FLOOR2, 'ceiling', 'floor');
+pbox(31, 7, 54, 17, CEIL, FLOOR2, 'ceiling', 'floor');
 pbox(2, 7, 25, 17, FLOOR2, FLOOR2 + 0.02, 'planks', 'deco');
 pbox(31, 7, 54, 17, FLOOR2, FLOOR2 + 0.02, 'planks', 'deco');
 // Dach (Kulisse: Fassade laeuft weiter hoch)
-pbox(2, 7, 54, 17, TOP, TOP + 0.25, 'slab', 'floor');
+pbox(2, 7, 54, 17, TOP, TOP + 0.25, 'ceiling', 'floor');
 
 // Aussenwaende Vorderhaus
 // Sued (Strasse): Kiosk-Schaufenster, Kiosk-Tuer, Durchfahrt, Haustuer, Wohnungsfenster
@@ -140,8 +140,8 @@ const WH = 5.0;
 pbox(12, 31, 54, 44, -0.2, 0.03, 'garage', 'floor');
 pbox(2, 31, 12, 44, -0.2, 0.03, 'tilesw', 'floor');
 pbox(12, 31, 40, 44, WH, WH + 0.25, 'slab', 'floor');
-pbox(2, 31, 12, 44, 3.2, 3.45, 'slab', 'floor');
-pbox(40, 31, 54, 44, 3.2, 3.45, 'slab', 'floor');
+pbox(2, 31, 12, 44, 3.2, 3.45, 'ceiling', 'floor');
+pbox(40, 31, 54, 44, 3.2, 3.45, 'ceiling', 'floor');
 // Aussenwaende
 wall('x', 31, 12, 40, 0, WH, EXT, 'brick', { holes: [[21.5, 26.5, -0.01, 3.4], door(33, 34.2), win(15, 2.2, [1.4, 3.2]), win(28, 2.2, [1.4, 3.2])], seed: 141 });
 wall('x', 44, 12, 40, 0, WH, EXT, 'brick', { holes: [win(16, 2.2, [2.2, 3.6]), win(24, 2.2, [2.2, 3.6])], seed: 142 });
@@ -216,6 +216,18 @@ const BUSHES = [[3.6, 23, 1.6], [3.4, 28.5, 1.8], [12.5, 19.4, 1.3], [23.5, 20.5
 for (const [x, y, r] of BUSHES) pbox(x - r * 0.75, y - r * 0.75, x + r * 0.75, y + r * 0.75, 0, 1.6, null, 'bush');
 
 export const BOX_LIST = BOXES;
+export const WALL_LIST = WALLS;
+// Raeume fuer Einrichtung/Kleinkram (Client): [px0, py0, px1, py1, Boden-Hoehe, Art]
+export const ROOMS = [
+  [2, 7, 11.5, 12.5, 0, 'kiosk'], [11.5, 7, 20, 17, 0, 'kiosk'], [2, 12.5, 11.5, 17, 0, 'lager'],
+  [20, 7, 25, 17, 0, 'durchfahrt'], [25, 7, 31, 11.2, 0, 'treppe'], [25, 14.2, 31, 17, 0, 'treppe'],
+  [31, 7, 41, 13, 0, 'wohnen'], [31, 13, 37, 17, 0, 'kueche'], [37, 13, 41, 17, 0, 'bad'], [41, 7, 54, 12, 0, 'schlafen'], [41, 12, 54, 17, 0, 'kinder'],
+  [2, 7, 12, 14, FLOOR2, 'wohnen'], [12, 7, 25, 14, FLOOR2, 'wohnen'], [2, 14, 25, 17, FLOOR2, 'flur'], [25, 14.2, 31, 17, FLOOR2, 'treppe'],
+  [31, 7, 39, 14, FLOOR2, 'schlafen'], [39, 7, 47, 14, FLOOR2, 'wohnen'], [47, 7, 54, 14, FLOOR2, 'kinder'], [31, 14, 54, 17, FLOOR2, 'flur'],
+  [12, 31, 40, 44, 0, 'werkstatt'], [2, 31, 12, 37.5, 0, 'wasch'], [2, 37.5, 12, 44, 0, 'lager'], [40, 31, 47, 44, 0, 'lager'], [47, 31, 54, 44, 0, 'lager'],
+  [32, 37, 40, 44, MZ, 'buero'],
+  [0, 17, 56, 31, 0, 'hof'], [0, 44, 56, 50, 0, 'gasse'],
+];
 export const PROP_LIST = PROPS;
 export const TREE_LIST = TREES.map(([x, y]) => [W(x), Z(y)]);
 export const BUSH_LIST = BUSHES.map(([x, y, r]) => [W(x), Z(y), r]);

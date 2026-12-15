@@ -19,6 +19,19 @@ const shots = {
         res.end('ok');
       });
     });
+    // Binaerdaten speichern (Licht-Backen: Geometrie + Lampen aus dem laufenden Spiel nach SourceArt/_tmp/bake)
+    server.middlewares.use('/__save', (req, res) => {
+      if (req.method !== 'POST') { res.statusCode = 405; return res.end(); }
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        const name = (new URL(req.url, 'http://x').searchParams.get('name') || 'out.bin').replace(/[^a-z0-9_.-]/gi, '');
+        const dir = path.resolve('SourceArt/_tmp/bake');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, name), Buffer.concat(chunks));
+        res.end('ok');
+      });
+    });
   },
 };
 

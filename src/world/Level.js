@@ -3,13 +3,14 @@ import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 import { SURFACE, createMaterials, boxGeometry } from './Materials.js';
 import { G, groups } from '../core/Physics.js';
 import { getMap } from '../shared/maps/index.js';
+import { Details, clutterModels } from './Details.js';
 
 // Baut eine Karte aus src/shared/maps/<id>.js (dieselben Quader nutzt der Server fuer Sichtlinien und Treffer).
 // Hier: Grafik, Physik, Licht, Modelle. Karten: "Die Ruine" (Fabrik-Wohnheim), "Der Hinterhof" (Altbau-Block).
 
 const SURF = { ext: 'concrete', int: 'concrete', floor: 'concrete', slab: 'concrete', concrete: 'concrete', tiles: 'concrete', wood: 'wood',
   grass: 'dirt', gravel: 'dirt', rubble: 'dirt', plywood: 'wood', iron: 'metal', metal: 'metal', mattress: 'cardboard',
-  brick: 'concrete', plaster: 'concrete', wallpaper: 'concrete', planks: 'wood', linoleum: 'concrete', tilesw: 'concrete', cobble: 'concrete',
+  brick: 'concrete', plaster: 'concrete', ceiling: 'concrete', wallpaper: 'concrete', planks: 'wood', linoleum: 'concrete', tilesw: 'concrete', cobble: 'concrete',
   asphalt: 'concrete', pavement: 'concrete', garage: 'concrete' };
 // Modell je Einrichtungs-Kennung (Kartendaten)
 const PROP_MODEL = { desk: 'ph_metal_office_desk', cabinet: 'ph_drawer_cabinet', crate: 'ph_wooden_crate_01', shelf: 'ph_steel_frame_shelves_01',
@@ -58,13 +59,54 @@ export class Level {
     this._boxes();
     this._groundVisual();
     this._glass();
+    // Bau-Details (Putz, Fussleisten, Zargen, Tueren, Fenster, Heizkoerper, Schalter, Kabel)
+    this.details = new Details(this);
+    this.details.build();
     await this._graffiti();
     await this._decals();
     this._objectiveMarks();
     await this._props();
     this._lights();
     this._finalizeStatic();
+    await this._lightmap();
     onStep && onStep();
+  }
+
+  // Vorberechnetes indirektes Licht (tools/bake_lightmap.py): Licht prallt von Waenden/Decken ab, Ecken werden dunkler.
+  // Ersetzt die Geometrie der statischen Meshes durch die gebackene (gleiche Form + 2. UV-Satz).
+  async _lightmap() {
+    if (this.game.settings.get('lightmap') === false) return;
+    const base = `assets/lightmaps/${this.mapId}`;
+    let info;
+    try { const r = await fetch(base + '.json'); if (!r.ok) return; info = await r.json(); } catch { return; }
+    let g, tex;
+    try {
+      const tl = new THREE.TextureLoader();
+      [g, tex] = await Promise.all([this.assets.gltf(base + '.glb'), tl.loadAsync(this.assets.url(base + '.jpg'))]);
+    } catch { return; }
+    tex.flipY = false; tex.channel = 1; tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
+    const byName = new Map();
+    g.scene.traverse((o) => { if (o.isMesh) byName.set(o.name.replace(/\.\d+$/, '').replace(/_\d+$/, ''), o); });
+    const lit = new Set();
+    let n = 0;
+    this.scene.traverse((o) => {
+      if (!o.isMesh || !/^(static|detail)_/.test(o.name)) return;
+      const src = byName.get(o.name);
+      if (!src || !src.geometry.attributes.uv1) return;
+      o.geometry.dispose();
+      o.geometry = src.geometry;
+      o.material.lightMap = tex;
+      o.material.lightMapIntensity = info.scale * Math.PI * (info.boost || 1.0);
+      o.material.needsUpdate = true;
+      lit.add(o.material);
+      n++;
+    });
+    // andere Meshes mit denselben Materialien haben keinen 2. UV-Satz: eigene Kopie ohne Lightmap
+    this.scene.traverse((o) => {
+      if (!o.isMesh || /^(static|detail)_/.test(o.name) || !lit.has(o.material)) return;
+      o.material = o.material.clone(); o.material.lightMap = null;
+    });
+    this.lightmapped = n;
   }
 
   // ---------------------------------------------------------------- Himmel, Mond, Nebel
@@ -349,6 +391,7 @@ export class Level {
     const need = new Set(['ph_shrub_01', 'ph_shrub_02', 'ph_shrub_04', 'ph_caged_hanging_light', 'ph_street_lamp_01']);
     for (const pr of MAP.PROP_LIST) if (pr.id && PROP_MODEL[pr.id]) need.add(PROP_MODEL[pr.id]);
     for (const d of MAP.DECOR || []) need.add(d[0]);
+    for (const n of clutterModels(MAP)) need.add(n);
     if (MAP.TREE_LIST.length) need.add('ph_tree_small_02');
     if ((MAP.FENCES || []).length) need.add('ph_modular_chainlink_fence');
     if (MAP.LIGHTS.some((l) => l.type === 'bulb' && l.p[1] > 4)) need.add('ph_hanging_industrial_lamp');
@@ -393,6 +436,8 @@ export class Level {
       this.place(M[n], { pos, rotY: i * 1.3, fit: { axis, size }, collider: dyn ? 'none' : (size < 0.5 ? 'none' : 'box'), surface: n.includes('sofa') || n.includes('wood') || n.includes('table') ? 'wood' : 'metal',
         dynamic: dyn ? { shape: n.includes('tyre') ? 'tyre' : 'box', mass: n.includes('tyre') ? 9 : n.includes('jerry') ? 14 : n.includes('chair') ? 4 : n.includes('table') ? 9 : 2.5, surface: soft ? 'cardboard' : n.includes('chair') || n.includes('table') ? 'wood' : 'metal' } : null });
     });
+    // Kleinkram in jedem Raum (Scans von Poly Haven)
+    if (this.details) this.details.clutter(M);
   }
 
   // Modell genau in einen Kartenquader setzen
@@ -707,6 +752,7 @@ export class Level {
   // ---------------------------------------------------------------- pro Bild
   update(dt, time) {
     this._updateShadowLamp(dt);
+    if (this.details) this.details.update(dt, this.game.engine.camera.position);
     for (const f of this.flicker) {
       f.t -= dt;
       if (f.t <= 0) {
