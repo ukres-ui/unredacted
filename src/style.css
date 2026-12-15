@@ -192,3 +192,5 @@ button:disabled { color: #55534f; cursor: default; }
 #mapui .mlabel.me { color: #ffd25a; border-color: rgba(255,210,90,0.6); }
 #mapui .mlabel.mate { color: #9fc2ff; }
 #mapui .mlabel.obj { color: #ffa63a; border-color: rgba(255,166,58,0.6); }
+
+body.mapopen #hud > *:not(#mapui) { visibility: hidden; }

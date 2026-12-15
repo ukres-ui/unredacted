@@ -1,7 +1,30 @@
 import { defineConfig } from 'vite';
+import fs from 'node:fs';
+import path from 'node:path';
+
+// Nur beim Entwickeln: Testbilder aus dem Spiel speichern (POST /__shot?name=x, Inhalt = JPEG-Daten-URL)
+const shots = {
+  name: 'unredacted-shots',
+  apply: 'serve',
+  configureServer(server) {
+    server.middlewares.use('/__shot', (req, res) => {
+      if (req.method !== 'POST') { res.statusCode = 405; return res.end(); }
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        const name = (new URL(req.url, 'http://x').searchParams.get('name') || 'shot').replace(/[^a-z0-9_-]/gi, '');
+        const dir = path.resolve('SourceArt/_tmp/shots');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, name + '.jpg'), Buffer.from(body.split(',')[1] || '', 'base64'));
+        res.end('ok');
+      });
+    });
+  },
+};
 
 export default defineConfig({
   base: './',
+  plugins: [shots],
   // PORT kommt von der Vorschau der Claude-App; sonst der feste Standard-Port
   server: { port: Number(process.env.PORT) || 4317, strictPort: true, host: 'localhost' },
   preview: { port: 4317, strictPort: true, host: 'localhost' },

@@ -26,6 +26,9 @@ export class Viewmodel {
     this.camBoneTest = camBone;
     this.gunBoneTest = gunBone;
     this.gunDist = gunDist;
+    // Grundhaltung aus der Huefte (Kamera-Meter / Radiant), beim Zielen ausgeblendet
+    this.hipPos = new THREE.Vector3();
+    this.hipRot = new THREE.Vector3();
     // Rigs ohne Kamera-Knochen: Augenpunkt von Hand (Rig-Einheiten), Blick- und Hoch-Richtung, Massstab
     this.camFrame = camFrame;
     this.group = new THREE.Group();
@@ -187,14 +190,15 @@ export class Viewmodel {
       sx * 0.12 + bob.x * 0.5 * (1 - this.ads * 0.85) + this.lower * 0.06 + this.extraPos.x,
       sy * 0.1 + bob.y * 0.6 * (1 - this.ads * 0.85) - this.lower * 0.1 - e * 0.32 + this.extraPos.y,
       kz + this.lower * 0.04 + this.extraPos.z,
-    );
+    ).addScaledVector(this.hipPos, 1 - this.ads);
     const fa = this.game.player ? this.game.player.aimOff : null;
     const cf = (this.game.player && this.game.player.camFollow) || { x: 0, y: 0 };
     const fax = fa ? (fa.x - cf.x) * (1 - this.ads) : 0, fay = fa ? (fa.y - cf.y) * (1 - this.ads) : 0;
     const rot = new THREE.Euler(
       sy + kp - this.lower * 0.55 - e * 0.9 + this.extraRot.x + fay,
       sx * 1.2 + ky + this.lower * 0.35 + this.extraRot.y + fax,
-      sx * 0.6 - (ctx.lean || 0) * 0.07 + this.extraRot.z, 'YXZ');
+      sx * 0.6 - (ctx.lean || 0) * 0.07 + this.extraRot.z + this.hipRot.z * (1 - this.ads), 'YXZ');
+    rot.x += this.hipRot.x * (1 - this.ads); rot.y += this.hipRot.y * (1 - this.ads);
     const proc = new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromEuler(rot), new THREE.Vector3(1, 1, 1));
 
     const m = new THREE.Matrix4().makeScale(SHRINK, SHRINK, SHRINK).multiply(proc).multiply(adsM).multiply(base);

@@ -97,6 +97,22 @@ const BodycamShader = {
         col = mix(col, b * 0.25, clamp(uStun, 0.0, 1.0) * 0.8);
       }
 
+      // Kamera-Nachschaerfung (wie echte Bodycams/Handys): feine Kanten, Putz, Stoff wirken schaerfer
+      if (uLook > 0.5) {
+        vec2 px = 1.0 / uRes;
+        vec3 nb = texture2D(tDiffuse, duv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, duv - vec2(px.x, 0.0)).rgb
+                + texture2D(tDiffuse, duv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, duv - vec2(0.0, px.y)).rgb;
+        vec3 sharp = col + (col - nb * 0.25) * 0.55;
+        col = max(mix(col, sharp, 1.0 - smoothstep(0.0, 1.0, uKick)), 0.0);
+      }
+      // fotografische Farbe: leicht gedaempfte Saettigung, Schatten etwas kuehl/gruenlich, Lichter warm (Sensor-Look)
+      {
+        float l0 = dot(col, vec3(0.2126, 0.7152, 0.0722)) * uGain * 2.0;   // nach Belichtung bewerten
+        col = mix(vec3(l0 / max(uGain * 2.0, 1e-3)), col, 0.86);
+        float sh = 1.0 - smoothstep(0.0, 0.25, l0), hi = smoothstep(0.35, 1.0, l0);
+        col *= mix(vec3(1.0), vec3(0.95, 1.01, 1.02), sh * uLook);
+        col *= mix(vec3(1.0), vec3(1.03, 1.0, 0.96), hi * uLook);
+      }
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
       // Sensorrauschen: in dunklen Bildteilen und bei hoher Verstaerkung staerker
       float n = hash(vUv * uRes + fract(uTime * 17.0) * 100.0) - 0.5;
@@ -256,8 +272,8 @@ export class AutoExposurePass extends Pass {
     this.exposure = 1.0;
     this.target = 1.0;
     this.minExp = 0.35;
-    this.maxExp = 7.0;
-    this.key = 0.16;      // Zielhelligkeit
+    this.maxExp = 2.8;    // Nacht bleibt Nacht (vorher 7: alles wirkte wie verwaschener Tag)
+    this.key = 0.11;      // Zielhelligkeit
   }
   render(renderer, writeBuffer, readBuffer) {
     this.timer++;

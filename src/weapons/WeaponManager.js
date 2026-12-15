@@ -33,14 +33,14 @@ export class WeaponManager {
 
   async load() {
     const A = this.game.assets;
-    const [pistolG, g17G, akG, knifeG, m67G] = await Promise.all([
-      A.gltf('assets/models/vm_pistol_rig.glb'), A.gltf('assets/models/g17.glb'), A.gltf('assets/models/vm_ak74m_rig.glb'),
+    const [pistolG, g17G, akG, akHQ, knifeG, m67G] = await Promise.all([
+      A.gltf('assets/models/vm_pistol_rig.glb'), A.gltf('assets/models/g17.glb'), A.gltf('assets/models/vm_ak74m_rig.glb'), A.gltf('assets/models/ak74m_fjh.glb').catch(() => null),
       A.gltf('assets/models/vm_knife_rig.glb'), A.gltf('assets/models/m67.glb'),
     ]);
     this.g17G = g17G;
     this.m67G = m67G;
     const pistol = this._buildPistol(pistolG, g17G);
-    const rifle = this._buildRifle(akG);
+    const rifle = this._buildRifle(akG, akHQ);
     // gleiche Arme -> gleiche Texturen (spart Grafikspeicher)
     this._shareArms(rifle.vm, pistol.vm);
     // Das Messer-Rig hat keinen Kamera-Knochen: Augenpunkt ueber den Schultern (Rig in cm, Arme zeigen nach +Z)
@@ -162,7 +162,7 @@ export class WeaponManager {
   }
 
   // ---------------------------------------------------------------- AK-74M
-  _buildRifle(rigG) {
+  _buildRifle(rigG, hqG = null) {
     const vm = new Viewmodel(this.game, rigG, {
       camBone: (n) => /^Head_Cam/.test(n) && !/end/i.test(n),
       gunBone: (n) => /^PBody/.test(n),
@@ -177,15 +177,20 @@ export class WeaponManager {
       if (n > most) { most = n; body = o; }
     });
     const gun = vm.findBone((n) => /^PBody/.test(n));
-    const pts = meshPoints(body, 3);
+    let pts = meshPoints(body, 3);
     const L = mainAxis(pts);
     const [l0, l1] = project(pts, L);
     const cam = vm.camPos0;
     if (Math.abs(l0 - cam.dot(L)) > Math.abs(l1 - cam.dot(L))) L.negate();
-    const [a0, a1] = project(pts, L);
+    let [a0, a1] = project(pts, L);
     const up = new THREE.Vector3(0, 1, 0);
     const U = up.clone().addScaledVector(L, -up.dot(L)).normalize();
     const R = new THREE.Vector3().crossVectors(L, U).normalize();
+    // hochwertiges AK-74M (FJH, Sketchfab, CC-BY) in das Rig einsetzen; Animationen bleiben, alte Waffe wird versteckt
+    if (hqG) {
+      const np = this._swapRifle(vm, body, hqG, pts, L, U, R, a0, a1);
+      if (np) { pts = np; [a0, a1] = project(pts, L); }
+    }
     const len = a1 - a0;
     const tip = pts.filter((p) => p.dot(L) > a1 - len * 0.012);
     const muzzle = centroid(tip).addScaledVector(L, len * 0.004);
@@ -220,8 +225,107 @@ export class WeaponManager {
     vm.addSocket('rear', gun, rear);
     vm.addSocket('front', gun, front);
     vm.adsDist = W.ak74m.adsDistance;
+    // tiefer und etwas weiter weg aus der Huefte, leicht gekantet (wie bei Bodycam-Aufnahmen): Gehaeuse verdeckt nicht mehr das halbe Bild
+    vm.hipPos.set(0.012, -0.038, -0.03);
+    vm.hipRot.set(0.02, 0, 0.06);
     vm.adsDrop = 0.0012;
     return new Firearm(this, 'ak74m', vm, W.ak74m, { idle: 'idle', walk: 'walk', run: 'run', fire: 'fire', reload: 'reload', reloadAlt: 'reload_var2', reloadEmpty: 'reload_empty', draw: 'draw' });
+  }
+
+  // Neues AK-Modell auf die alte Waffe ausrichten (Laenge, Oberkante Gehaeuse, Mitte) und Teile an die Knochen haengen:
+  // Gehaeuse an PBody, Verschluss an Rif, Abzug/Sicherung an ihre Knochen, Magazin an Pmag (+ Kopie an Pmag2 fuer das Nachlade-Magazin).
+  _swapRifle(vm, oldBody, hqG, oldPts, L, U, R, a0, a1) {
+    hqG.scene.updateMatrixWorld(true);
+    const parts = [];
+    hqG.scene.traverse((o) => { if (o.isMesh) parts.push(o); });
+    if (!parts.length) return null;
+    const kind = (o) => {
+      const n = o.name.toLowerCase();
+      if (n.startsWith('shell')) return 'skip';
+      if (n.startsWith('magazine') || n.startsWith('round')) return 'mag';
+      if (n.startsWith('shutter')) return 'bolt';
+      if (n.startsWith('trigger')) return 'trigger';
+      if (n.startsWith('modeswitch')) return 'safety';
+      return 'body';
+    };
+    const ptsOf = (list, step = 2) => list.flatMap((o) => meshPoints(o, step));
+    const bodyParts = parts.filter((o) => kind(o) !== 'mag' && kind(o) !== 'skip');
+    const magParts = parts.filter((o) => kind(o) === 'mag');
+    const np = ptsOf(bodyParts, 2), nm = ptsOf(magParts, 2);
+    const barrel = ptsOf(parts.filter((o) => /^barrel/i.test(o.name)), 2);
+    const nL = mainAxis(np);
+    const nc = centroid(np);
+    if (barrel.length && centroid(barrel).sub(nc).dot(nL) < 0) nL.negate();
+    let nU = nm.length ? nc.clone().sub(centroid(nm)) : new THREE.Vector3(0, 1, 0);
+    nU.addScaledVector(nL, -nU.dot(nL)).normalize();
+    const nR = new THREE.Vector3().crossVectors(nL, nU).normalize();
+    const [b0, b1] = project(np, nL);
+    const sc = (a1 - a0) / (b1 - b0);
+    // Ankerpunkte: hinteres Ende entlang L, Oberkante Gehaeusedeckel (30-40 % der Laenge), Mitte quer
+    const topU = (P, A, Uu, l0, l1, f0, f1) => P.reduce((m, p) => { const l = (p.dot(A) - l0) / (l1 - l0); return l > f0 && l < f1 ? Math.max(m, p.dot(Uu)) : m; }, -Infinity);
+    const midR = (P, Rr) => { const [r0, r1] = project(P, Rr); return (r0 + r1) / 2; };
+    const oldTop = topU(oldPts, L, U, a0, a1, 0.3, 0.4), newTop = topU(np, nL, nU, b0, b1, 0.3, 0.4);
+    const ax = L.clone().multiplyScalar(a0).addScaledVector(U, oldTop).addScaledVector(R, midR(oldPts.filter((p) => p.dot(U) > oldTop - 0.05 * (a1 - a0)), R));
+    const ag = nL.clone().multiplyScalar(b0).addScaledVector(nU, newTop).addScaledVector(nR, midR(np.filter((p) => p.dot(nU) > newTop - 0.05 * (b1 - b0)), nR));
+    const T = new THREE.Matrix4().makeTranslation(ax.x, ax.y, ax.z)
+      .multiply(new THREE.Matrix4().makeBasis(L, U, R))
+      .multiply(new THREE.Matrix4().makeBasis(nL, nU, nR).transpose())
+      .multiply(new THREE.Matrix4().makeScale(sc, sc, sc))
+      .multiply(new THREE.Matrix4().makeTranslation(-ag.x, -ag.y, -ag.z));
+    const bone = {
+      body: vm.findBone((n) => /^PBody/.test(n)),
+      bolt: vm.findBone((n) => /^Rif/.test(n) && !/end/i.test(n)),
+      trigger: vm.findBone((n) => /^Trigger/.test(n) && !/end/i.test(n)),
+      safety: vm.findBone((n) => /^Safety/.test(n) && !/end/i.test(n)),
+      mag: vm.findBone((n) => /^Pmag_/.test(n) || n === 'Pmag'),
+      mag2: vm.findBone((n) => /^Pmag2/.test(n) && !/end/i.test(n)),
+    };
+    const placed = [];
+    const put = (src, b, extra = null) => {
+      const m = new THREE.Mesh(src.geometry, src.material);
+      m.matrix.multiplyMatrices(T, src.matrixWorld);
+      if (extra) m.matrix.premultiply(extra);
+      m.matrix.decompose(m.position, m.quaternion, m.scale);
+      m.frustumCulled = false;
+      m.name = 'AKHQ_' + src.name;
+      vm.root.add(m);
+      m.updateMatrixWorld(true);
+      (b || bone.body || vm.root).attach(m);
+      placed.push(m);
+      return m;
+    };
+    for (const o of parts) {
+      const k = kind(o);
+      if (k === 'skip') continue;
+      put(o, bone[k] || bone.body);
+    }
+    // zweites Magazin (wird beim Nachladen eingesetzt): gleiche Lage relativ zu Pmag2 wie das erste relativ zu Pmag
+    if (bone.mag && bone.mag2) {
+      vm.root.updateMatrixWorld(true);
+      const rel = new THREE.Matrix4().multiplyMatrices(bone.mag2.matrixWorld, new THREE.Matrix4().copy(bone.mag.matrixWorld).invert());
+      for (const o of magParts) put(o, bone.mag2, rel);
+    }
+    // alte Waffe ausblenden (Arme bleiben)
+    vm.root.traverse((o) => { if (o.isSkinnedMesh && !/arms/i.test(o.material.name)) o.visible = false; });
+    // Material: Metall glaenzt etwas, damit die Taschenlampe Kanten zeichnet
+    for (const m of placed) { m.castShadow = false; m.receiveShadow = true; if (m.material.envMapIntensity !== undefined) m.material.envMapIntensity = 0.6; }
+    vm.hqParts = placed.filter((m) => m.parent !== bone.mag2);
+    // echtes Magazin als Fallteil (beim Nachladen faellt es auf den Boden), auf 20 cm Hoehe normiert
+    const mg = new THREE.Group();
+    const bb = new THREE.Box3();
+    for (const o of magParts) {
+      const m = new THREE.Mesh(o.geometry, o.material);
+      m.matrix.copy(o.matrixWorld); m.matrix.decompose(m.position, m.quaternion, m.scale);
+      m.castShadow = true;
+      mg.add(m);
+    }
+    mg.updateMatrixWorld(true);
+    bb.setFromObject(mg);
+    const sz = bb.getSize(new THREE.Vector3()), ctr = bb.getCenter(new THREE.Vector3());
+    const k = 0.21 / Math.max(sz.x, sz.y, sz.z);
+    for (const m of mg.children) { m.position.sub(ctr).multiplyScalar(k); m.scale.multiplyScalar(k); }
+    vm.dropMag = mg;
+    return np.map((p) => p.clone().applyMatrix4(T));
   }
 
   // ---------------------------------------------------------------- Wechseln

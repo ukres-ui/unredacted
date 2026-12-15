@@ -14,6 +14,7 @@ Alles in diesem Prototyp ist frei nutzbar (CC0) oder steht unter **CC-BY 4.0** (
 | knife Animated | bumstrum | https://sketchfab.com/3d-models/f3140db917cc43389c14b5b2536c1dc8 |
 | M67 | Firewarden | https://sketchfab.com/3d-models/52dc34ff97984927b0322326e3171467 |
 | S.W.A.T. Operator (Gegner) | jeandiz | https://sketchfab.com/3d-models/9e82fabf26194896b5ad4a364d864eab |
+| AK-74M Assault Rifle (Ego-Waffe und Gegner-AK, Dezember 2026) | FJH | https://sketchfab.com/3d-models/ak-74m-assault-rifle-9084c3bae8224d338103997bc3101480 |
 | FSB Operator (Spielerkoerper, Team B im Mehrspieler) | jeandiz | https://sketchfab.com/3d-models/43a561e941704eefb1ab0614be4f0049 |
 | Freight shipping container - Rusted | sousinho | https://sketchfab.com/3d-models/2b787d1a02174d0bbca9eac34eb3a486 |
 | concrete road barrier photoscanned | widthRider | https://sketchfab.com/3d-models/a09622c043724a1b92e7920b22edb6bf |
@@ -37,7 +38,7 @@ Alles in diesem Prototyp ist frei nutzbar (CC0) oder steht unter **CC-BY 4.0** (
 - Karte „Die Ruine“, Modelle: shrub_01, shrub_02, shrub_04, tree_small_02, dead_tree_trunk, old_bed_frame, metal_office_desk, covered_car, trashbag, drawer_cabinet, spray_paint_bottles, caged_hanging_light, rollershutter_door
 - Modelle: Barrel_01, barrel_03, wooden_crate_01, cardboard_box_01, metal_trash_can, old_tyre, utility_box_02, WetFloorSign_01, steel_frame_shelves_01, exterior_aircon_unit, flood_lights, portable_generator, hanging_industrial_lamp, mounted_fluorescent_lights, old_military_crate, wooden_military_crate, metal_jerrycan, cement_bag, plastic_crate_01, power_box_01, security_camera_01, modular_chainlink_fence
 
-- Karte „Der Hinterhof“ (Dezember 2026), Texturen: red_brick_03, worn_cracked_plaster, decrepit_wallpaper, wood_floor_worn, old_linoleum_flooring_01, worn_tile_floor, cobblestone_02, worn_asphalt, pavement_03, garage_floor
+- Karte „Der Hinterhof“ (Dezember 2026), Texturen: red_brick_03, damaged_plaster, decrepit_wallpaper, wood_floor_worn, old_linoleum_flooring_01, worn_tile_floor, cobblestone_02, worn_asphalt, pavement_03, garage_floor
 - Karte „Der Hinterhof“, Modelle: sofa_02, dining_table, dining_chair_02, painted_wooden_cabinet, wooden_bookshelf_worn, metal_tool_chest, tool_cart, bench_vice_01, portable_welding_cart, wooden_picnic_table, fire_hydrant, street_lamp_02, utility_box_01, potted_plant_02, barrel_stove, industrial_wall_lamp, ladder_sectioned_01, plastic_monobloc_chair_01, small_wooden_table_01, vintage_cabinet_01
 
 ## ambientCG (CC0, https://ambientcg.com)

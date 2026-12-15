@@ -14,7 +14,7 @@ UA = 'unredacted-prototype-asset-fetch'
 
 TEXTURES = {
     'red_brick_03': '2k',             # Fassade Altbau (Klinker)
-    'worn_cracked_plaster': '2k',     # Innenwaende Treppenhaus/Flur
+    'damaged_plaster': '2k',          # Innenwaende Treppenhaus/Flur (frueher worn_cracked_plaster: sah aus wie Pflaster)
     'decrepit_wallpaper': '2k',       # Wohnungen: alte Tapete
     'wood_floor_worn': '2k',          # Dielen in den Wohnungen
     'old_linoleum_flooring_01': '1k', # Flur, Kueche

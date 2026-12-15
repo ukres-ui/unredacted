@@ -29,6 +29,15 @@
 - **Texturen**: alle Poly-Haven-Texturen jetzt in 2K. Neue Foto-Decals von ambientCG (CC0): Wasser- und Schmutzläufe an Wänden, Gully-/Schachtdeckel, Asphaltschäden, Reifenspuren (`public/assets/decals/`, Werkzeug `tools/fetch_hq.py`).
 - Sketchfab-Downloads gehen nur mit Konto/Token – deshalb Poly Haven und ambientCG (frei, ohne Anmeldung).
 
+## Nachtrag 3 (15.12. morgens, getestet)
+- **Neues AK-74M** (FJH, Sketchfab, CC-BY, 4K → 2K WebP, `public/assets/models/ak74m_fjh.glb`): wird zur Laufzeit in das Hände-Rig eingesetzt (`WeaponManager._swapRifle`): Gehäuse an PBody, Verschluss an Rif, Abzug/Sicherung, Magazin an Pmag (+ Kopie an Pmag2 fürs Nachladen). Alle Animationen bleiben. Gegner tragen dasselbe Modell (`Avatars._rifleFromParts`). Das fallende Magazin beim Nachladen ist jetzt das echte Modell.
+- **AK-Haltung**: tiefer, etwas weiter weg und leicht gekantet (`vm.hipPos/hipRot`), das Gehäuse verdeckt nicht mehr das halbe Bild.
+- **Fehler behoben: Gegner ohne Waffe.** Nach dem ersten Tod wurde die Waffe beim Wiederbeleben ohne Größe zurückgesteckt (1 cm groß). Jetzt wird die Größe mit zurückgesetzt.
+- **Bild**: Belichtungsautomatik höchstens 2,8-fach statt 7-fach (Nacht bleibt Nacht), Bloom stark reduziert (der Schleier über allem war Bloom), Kamera-Nachschärfung und fotografische Farbabstimmung in `BodycamPass`.
+- Putz im Hinterhof: `damaged_plaster` statt `worn_cracked_plaster` (sah aus wie Kopfsteinpflaster).
+- M-Karte: HUD (Uhr, Punkte, Abschussliste) wird unter der Karte ausgeblendet; Graffiti werden nicht mehr über Fenster gelegt.
+- Test-Hilfe (nur beim Entwickeln): `window.__shot('name')` speichert ein Bild nach `SourceArt/_tmp/shots/`.
+
 ## Dateien
 - `src/shared/maps/ruine.js`, `src/shared/maps/hof.js` – Karten als Quader (Client und Server identisch), Spawns, Ziele, Wegpunkte
 - `src/shared/collide.js` – Sichtlinien/Kugel-Prüfung auf dem Server

@@ -37,6 +37,7 @@ export class MapView {
     if (want === this.open) return;
     this.open = want;
     this.ui.classList.toggle('show', want);
+    document.body.classList.toggle('mapopen', want);
     g.audio.play('cloth', { volume: 0.35, reverb: 0.02 });
     g.audio.play('dryfire', { volume: 0.12, rate: 2.2, reverb: 0 });
     if (want) {
@@ -240,9 +241,9 @@ export class MapView {
     if (g.body) { hide(g.body.visible && g.body.visible.root); hide(g.body.shadow && g.body.shadow.root); }
     if (g.flashlight) hide(g.flashlight.cone);
     if (s.fog) s.fog.density = 0;
-    s.environmentIntensity = envI * 5.5;
+    s.environmentIntensity = envI * 4.0;
     s.backgroundIntensity = 0.12;
-    r.toneMappingExposure = 1.45;
+    r.toneMappingExposure = 1.25;
     r.shadowMap.autoUpdate = false;
     this.plane.constant = cut;
     r.clippingPlanes = [this.plane];

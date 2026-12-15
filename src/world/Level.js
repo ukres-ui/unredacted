@@ -202,6 +202,17 @@ export class Level {
       const hit = this.physics.ray(m.position, new THREE.Vector3(-n[0], 0, -n[2]), 1.0, { filter: G.WORLD });
       if (hit) m.position.copy(hit.point).addScaledVector(new THREE.Vector3(n[0], 0, n[2]), 0.012);
       m.rotation.y = rot[g.side];
+      // nicht ueber Fenster/Tueren: an allen vier Ecken muss dieselbe Wand dahinter sein
+      if (hit) {
+        const side = new THREE.Vector3(-n[2], 0, n[0]), hh = (g.w * asp) / 2 * 0.8, hw = g.w / 2 * 0.85;
+        let ok = true;
+        for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+          const o = m.position.clone().addScaledVector(side, a * hw).add(new THREE.Vector3(0, b * hh, 0)).addScaledVector(new THREE.Vector3(n[0], 0, n[2]), 0.2);
+          const h2 = this.physics.ray(o, new THREE.Vector3(-n[0], 0, -n[2]), 0.5, { filter: G.WORLD });
+          if (!h2 || Math.abs(h2.distance - 0.21) > 0.08) { ok = false; break; }
+        }
+        if (!ok) continue;
+      } else continue;
       this.scene.add(m);
     }
   }

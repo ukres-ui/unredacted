@@ -96,7 +96,7 @@ export class Firearm {
     const ak = this.id === 'ak74m';
     const geo = ak ? new THREE.BoxGeometry(0.032, 0.2, 0.075) : new THREE.BoxGeometry(0.024, 0.125, 0.034);
     if (ak) { const pa = geo.attributes.position; for (let i = 0; i < pa.count; i++) { const y = pa.getY(i); pa.setZ(i, pa.getZ(i) + (y + 0.1) * (y + 0.1) * 1.2); } geo.computeVertexNormals(); }
-    const mesh = new THREE.Mesh(geo, Firearm.magMat);
+    const mesh = ak && this.vm.dropMag ? this.vm.dropMag.clone() : new THREE.Mesh(geo, Firearm.magMat);
     mesh.castShadow = true;
     mesh.position.copy(pos);
     mesh.quaternion.copy(cam.quaternion);

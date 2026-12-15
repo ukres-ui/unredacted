@@ -57,7 +57,8 @@ export class Engine {
     }
     this.autoExposure = new AutoExposurePass();
     c.addPass(this.autoExposure);
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.55, 0.92);
+    // nur Lichtquellen gluehen leicht (staerkerer Bloom legte einen Schleier ueber das ganze Bild)
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.1, 0.22, 1.6);
     c.addPass(this.bloom);
     this.bodycam = new BodycamPass();
     this.bodycam.u.uLook.value = this.settings.get('cameraLook') ? 1 : 0;

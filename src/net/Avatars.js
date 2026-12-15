@@ -124,7 +124,7 @@ export class Avatar {
       this.game.engine.scene.add(grp);
       grp.updateMatrixWorld(true);
       hand.attach(grp);
-      return { grp, muzzle: muzzle.clone(), home: { p: grp.position.clone(), q: grp.quaternion.clone() } };
+      return { grp, muzzle: muzzle.clone(), home: { p: grp.position.clone(), q: grp.quaternion.clone(), s: grp.scale.clone() } };
     };
     this.foreLocal = R.rifle && R.rifle.fore ? R.rifle.fore.clone() : null;
     this.guns = [make(R.pistol.meshes, R.pistol.frame, R.pistol.muzzle, [0.075, -0.035])];
@@ -143,7 +143,7 @@ export class Avatar {
 
   spawn(p, yaw) {
     if (this.ragdoll) { this.ragdoll.dispose(); this.ragdoll = null; }
-    for (const g of this.guns) if (g.grp.parent !== this.bones.RightHand) { if (g.body) { this.game.physics.removeBody(g.body); g.body = null; } this.bones.RightHand.add(g.grp); g.grp.position.copy(g.home.p); g.grp.quaternion.copy(g.home.q); }
+    for (const g of this.guns) if (g.grp.parent !== this.bones.RightHand) { if (g.body) { this.game.physics.removeBody(g.body); g.body = null; } this.bones.RightHand.add(g.grp); g.grp.position.copy(g.home.p); g.grp.quaternion.copy(g.home.q); g.grp.scale.copy(g.home.s); }
     this.model.traverse((o) => { if (o.isBone && o.userData.rest) { o.position.copy(o.userData.rest.p); o.quaternion.copy(o.userData.rest.q); } });
     this.pos.copy(p); this.prev.copy(p);
     this.yaw = yaw; this.legYaw = yaw;
@@ -541,6 +541,8 @@ export class Avatars {
     const root = rifle.vm.root;
     root.updateMatrixWorld(true);
     const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+    // neues AK (Einzelteile an den Knochen) -> fuer die Figuren in Waffen-Koordinaten einfrieren
+    if (rifle.vm.hqParts && rifle.vm.hqParts.length) return this._rifleFromParts(rifle, root, rootInv);
     let body = null, most = 0;
     root.traverse((o) => { if (o.isSkinnedMesh && !/arms/i.test(o.material.name)) { const n = o.geometry.attributes.position.count; if (n > most) { most = n; body = o; } } });
     if (!body) return null;
@@ -575,6 +577,32 @@ export class Avatars {
     // Handschutz: hier greift die linke Hand zu (Zweihand-Griff)
     const fore = L.clone().multiplyScalar(l0 + (l1 - l0) * 0.63).addScaledVector(U, u0 + (u1 - u0) * 0.32).addScaledVector(R, c.dot(R)).applyMatrix4(M);
     return { meshes: [{ geometry: geo, material: body.material, matrix: M }], frame: { L, U, R }, muzzle, fore };
+  }
+
+  _rifleFromParts(rifle, root, rootInv) {
+    const items = rifle.vm.hqParts.map((m) => ({ m, toRig: new THREE.Matrix4().multiplyMatrices(rootInv, m.matrixWorld) }));
+    const pts = [];
+    const v = new THREE.Vector3();
+    for (const { m, toRig } of items) {
+      const pos = m.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i += 3) pts.push(v.fromBufferAttribute(pos, i).clone().applyMatrix4(toRig));
+    }
+    const L = mainAxis(pts);
+    const mz = new THREE.Vector3();
+    if (rifle.vm.sockets.muzzle) { rifle.vm.sockets.muzzle.getWorldPosition(mz); mz.applyMatrix4(rootInv); }
+    const c = centroid(pts);
+    if (mz.clone().sub(c).dot(L) < 0) L.negate();
+    const up = new THREE.Vector3(0, 1, 0);
+    const U = up.clone().addScaledVector(L, -up.dot(L)).normalize();
+    const R = new THREE.Vector3().crossVectors(L, U).normalize();
+    const [l0, l1] = project(pts, L), [u0, u1] = project(pts, U);
+    const s = 0.943 / (l1 - l0);
+    const grip = L.clone().multiplyScalar(l0 + (l1 - l0) * 0.36).addScaledVector(U, u0 + (u1 - u0) * 0.35).addScaledVector(R, c.dot(R));
+    const M = new THREE.Matrix4().makeScale(s, s, s).multiply(new THREE.Matrix4().makeTranslation(-grip.x, -grip.y, -grip.z));
+    const muzzle = (mz.lengthSq() > 0 ? mz : L.clone().multiplyScalar(l1)).clone().applyMatrix4(M);
+    const fore = L.clone().multiplyScalar(l0 + (l1 - l0) * 0.63).addScaledVector(U, u0 + (u1 - u0) * 0.32).addScaledVector(R, c.dot(R)).applyMatrix4(M);
+    const meshes = items.map(({ m, toRig }) => ({ geometry: m.geometry, material: m.material, matrix: M.clone().multiply(toRig) }));
+    return { meshes, frame: { L, U, R }, muzzle, fore };
   }
 
   // fuer Waffen: wie die alte Gegner-Verwaltung
