@@ -8,6 +8,9 @@ const DEG = Math.PI / 180;
 const _o = new THREE.Vector3();
 const _d = new THREE.Vector3();
 
+// Muendung in Weltkoordinaten (fuer Staub, der vom Schuss weggedrueckt wird)
+function muzzleWorld(vm) { const v = new THREE.Vector3(); vm.socketWorld('muzzle', v); return v; }
+
 export class Firearm {
   constructor(mgr, id, vm, data, anims) {
     this.mgr = mgr;
@@ -133,11 +136,22 @@ export class Firearm {
     g.audio.play(d.sounds.shot, { volume: 1.0, pitch: 0.04, reverb: 0.55 + p.indoor * 0.35 });
     p.lastMuzzle = performance.now() / 1000;
     // Rueckstoss (Kamera + Waffe)
-    const adsK = 1 - this.adsT * 0.35;
-    const yawKick = (Math.random() * 2 - 1) * d.recoilYawDeg + (this.auto ? d.recoilYawDeg * 0.3 : 0);
-    p.addRecoil(d.recoilPitchDeg * adsK * (1 + this.heat * 0.25), yawKick * adsK);
-    this.vm.kick(d.kickBack, d.recoilPitchDeg * 0.02 * (1 - this.adsT * 0.5), yawKick * 0.004);
-    p.addShake(0.12);
+    // Rueckstoss wie Bodycam: kraeftiger Hochschlag, Seitenausschlag, der bei Dauerfeuer wandert (Muster),
+    // Waffe springt im Bild, Kamera ruckt und rollt. Beim Zielen nur wenig weniger (die Waffe arbeitet trotzdem).
+    const adsK = 1 - this.adsT * 0.2;
+    const now = performance.now() / 1000;
+    if (now - (this.lastShotT || 0) > 0.35) { this.burst = 0; this.drift = 0; }
+    this.lastShotT = now;
+    this.burst = (this.burst || 0) + 1;
+    // erste Schuesse gehen fast senkrecht hoch, danach wandert die Waffe seitlich (Zufallsweg)
+    this.drift = THREE.MathUtils.clamp((this.drift || 0) + (Math.random() - 0.5) * 0.9 * d.recoilYawDeg, -1.4 * d.recoilYawDeg, 1.4 * d.recoilYawDeg);
+    const firstK = this.burst <= 2 ? 1.25 : 1.0;
+    const yawKick = (Math.random() * 2 - 1) * d.recoilYawDeg * (this.burst <= 2 ? 0.35 : 0.7) + (this.auto ? this.drift * 0.6 : 0);
+    p.addRecoil(d.recoilPitchDeg * adsK * firstK * (1 + this.heat * 0.18) * (0.85 + Math.random() * 0.3), yawKick * adsK);
+    this.vm.kick(d.kickBack * (0.85 + Math.random() * 0.3), d.recoilPitchDeg * 0.035 * (1 - this.adsT * 0.4), yawKick * 0.007);
+    p.addPunch(0, 0, (Math.random() - 0.5) * d.recoilPitchDeg * 9);   // Kamera rollt kurz
+    p.addShake(this.id === 'ak74m' ? 0.34 : 0.26);
+    if (g.dust) g.dust.blast(muzzleWorld(this.vm), g.engine.camera.getWorldDirection(new THREE.Vector3()), this.id === 'ak74m' ? 1.2 : 0.9);
     const bk = g.engine.bodycam.u.uKick; bk.value = Math.min(1.2, bk.value + (this.id === 'ak74m' ? 0.75 : 0.55) * (1 - this.adsT * 0.4));
     this.heat = Math.min(4, this.heat + 0.6);
 

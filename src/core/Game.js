@@ -15,6 +15,7 @@ import { Flashlight } from '../weapons/Flashlight.js';
 import { Hud } from '../ui/Hud.js';
 import { Menu } from '../ui/Menu.js';
 import { MapView } from '../ui/MapView.js';
+import { AirDust } from '../fx/AirDust.js';
 import { Net } from '../net/Net.js';
 import { Avatars } from '../net/Avatars.js';
 import { MODES, WEAPON_IDS, TEAM_NAME } from '../shared/Room.js';
@@ -96,6 +97,9 @@ export class Game {
       this.fx.prewarm(warm);
       for (const a of this.avatars.list) a.root.visible = true;
       try { await this.engine.renderer.compileAsync(this.engine.scene, this.engine.camera); } catch (e) { /* egal */ }
+      // Schwebstaub in der Luft (leuchtet im Licht, weicht Schuessen aus)
+      this.dust = new AirDust(this);
+      this.dust.collectLights();
       this.mapView = new MapView(this);
       await this.mapView.warm();
       for (const a of this.avatars.list) a.root.visible = false;
@@ -404,6 +408,7 @@ export class Game {
       this.avatars.update(dt);
       this.grenades.update(dt);
       this.fx.update(dt);
+      if (this.dust) this.dust.update(real);
       this.level.update(dt, this.time);
       this.level.followShadow(this.player.renderFeet);
       this.flashlight.update(dt);
@@ -425,6 +430,7 @@ export class Game {
       cam.lookAt(0, 2, 0);
       this.physics.step(real);
       this.fx.update(real);
+      if (this.dust) this.dust.update(real);
       this.level.update(real, this.time);
       this.level.followShadow(cam.position);
       this.flashlight.update(real);

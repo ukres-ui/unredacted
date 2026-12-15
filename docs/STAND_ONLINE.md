@@ -62,3 +62,10 @@
   und die Bilder nach `public/assets/graffiti/` kopieren (Namen: graffiti_tag_1..4, graffiti_skull, graffiti_arrow .png). Bis dahin malt das Spiel Ersatz-Schriftzüge.
 - `wrangler dev` / Deploy noch nie gelaufen (npm hat Install-Skripte blockiert; ggf. `npm install-scripts approve workerd esbuild`).
 - Sprachchat: später.
+
+## Nachtrag 4 (15.12.2026): Realismus-Paket
+- Hinterhof: langer Flur im Obergeschoss über die ganze Hauslänge (px 2..54, ca. 50 m Sichtlinie), Zimmertüren, Deckung an den Seiten, drei Flurlampen, Bot-Wegpunkte ergänzt (200 Knoten, alle erreichbar).
+- Rückstoß: deutlich stärker (AK 2.15°/1.1°, Glock 3.0°/1.0°), Muster bei Dauerfeuer (erst hoch, dann seitliches Wandern), Kamera-Rollen und stärkeres Wackeln.
+- Schwebstaub `src/fx/AirDust.js`: 2600 Teilchen um die Kamera, leuchten nur im Licht (Taschenlampe, Lampen, Mündungsblitz), Schüsse/Einschläge/Explosionen drücken sie weg.
+- Partikel: Mündungs-Druckwelle + stehender Rauchschleier (drinnen dichter), Einschläge mit rieselndem Putzstaub und Druckkranz.
+- Licht: die nächste Glühbirne wirft echte Schatten (ein wanderndes Schatten-Licht, nur bei Schatten „hoch“).

@@ -83,13 +83,23 @@ wall('y', 11.5, 7, 17, 0, CEIL, INT, 'plaster', { holes: [door(13.8, 15)], seed:
 wall('x', 12.5, 2, 11.5, 0, CEIL, INT, 'plaster', { holes: [door(4.2, 5.4)], seed: 119 });
 
 // Obergeschoss innen
-wall('y', 12, 7, 17, FLOOR2, TOP, INT, 'wallpaper', { holes: [door(11, 12.2, DOOR, FLOOR2)], seed: 121 });
+wall('y', 12, 7, 17, FLOOR2, TOP, INT, 'wallpaper', { holes: [door(11, 12.2, DOOR, FLOOR2), door(15, 16.2, DOOR, FLOOR2)], seed: 121 });
 wall('y', 25, 7, 17, FLOOR2, TOP, EXT, 'plaster', { holes: [door(14.8, 16, DOOR, FLOOR2)], seed: 122 });
 wall('y', 31, 7, 17, FLOOR2, TOP, INT, 'plaster', { holes: [door(15, 16.2, DOOR, FLOOR2)], seed: 123 });
 wall('x', 14, 31, 54, FLOOR2, TOP, INT, 'wallpaper', { holes: [door(34, 35.2, DOOR, FLOOR2), door(42, 43.2, DOOR, FLOOR2), door(50, 51.2, DOOR, FLOOR2)], seed: 124 });
 wall('y', 39, 7, 14, FLOOR2, TOP, INT, 'wallpaper', { seed: 125 });
 wall('y', 47, 7, 14, FLOOR2, TOP, INT, 'wallpaper', { holes: [[9, 11, FLOOR2 - 0.01, FLOOR2 + 2.2]], seed: 126 }); // eingetretene Tuer/Durchbruch
 wall('x', 11, 2, 8, FLOOR2, FLOOR2 + 1.1, INT, 'wallpaper', { seed: 127 });                        // halbhohe Trennwand (Deckung)
+// Langer Flur OG (py 14..17) ueber die ganze Hauslaenge px 2..54: 52 m Sichtlinie fuer Feuergefechte.
+// Westteil bekommt eine Flurwand mit drei Zimmertueren; Ostteil (ab px 31) hatte den Flur schon.
+wall('x', 14, 2, 25, FLOOR2, TOP, INT, 'wallpaper', { holes: [door(4.5, 5.7, DOOR, FLOOR2), door(15, 16.2, DOOR, FLOOR2), door(21, 22.2, DOOR, FLOOR2)], seed: 128 });
+// Deckung im Flur (an den Seiten, Mitte bleibt frei)
+prop('cabinet', 8.6, 16.25, 9.8, 16.95, FLOOR2, 1.3);                      // alter Schrank an der Wand
+prop('crate', 18.2, 14.05, 19.4, 15.0, FLOOR2, 1.0);                      // Umzugskisten
+prop('crate', 37.0, 16.0, 38.2, 16.95, FLOOR2, 1.0);
+prop('crate', 38.3, 16.1, 39.5, 16.95, FLOOR2, 0.8);
+prop(null, 46.0, 14.05, 46.9, 14.9, FLOOR2, 1.05, 'ghostwood', 'plywood');  // umgekippte Kommode (Holz: Kugeln gehen durch)
+
 // Gelaender am Treppenauge oben
 pbox(26.8, 14.17, 31, 14.23, FLOOR2, FLOOR2 + 1.0, 'metal', 'rail');
 pbox(26.77, 11.2, 26.83, 12.7, FLOOR2, FLOOR2 + 1.0, 'metal', 'rail');
@@ -247,6 +257,9 @@ export const LIGHTS = [
   { type: 'bulb', p: [W(28), FLOOR2 + 2.7, Z(15.5)], color: 0xffc58a, power: 70, flicker: false },
   { type: 'bulb', p: [W(36), 2.8, Z(10)], color: 0xffcf9a, power: 60, flicker: false },          // Wohnzimmer, Stehlampe
   { type: 'bulb', p: [W(7), FLOOR2 + 2.6, Z(12)], color: 0xffbf80, power: 55, flicker: true },
+  { type: 'bulb', p: [W(8), FLOOR2 + 2.75, Z(15.5)], color: 0xffc890, power: 45, flicker: false },  // langer Flur OG
+  { type: 'bulb', p: [W(19.5), FLOOR2 + 2.75, Z(15.5)], color: 0xffc890, power: 40, flicker: true },
+  { type: 'bulb', p: [W(44), FLOOR2 + 2.75, Z(15.5)], color: 0xffd2a0, power: 45, flicker: false },
   { type: 'security', p: [W(25), 4.6, Z(30.6)], color: 0xdfe9ff, power: 300, dir: [0, -0.8, -1] },
   { type: 'bulb', p: [W(19), 4.5, Z(38)], color: 0xfff0d8, power: 150, flicker: false },         // Werkstatt Hallenlampen
   { type: 'bulb', p: [W(30), 4.5, Z(38)], color: 0xfff0d8, power: 110, flicker: true },
@@ -322,9 +335,12 @@ export const WAYPOINTS = [
   // Gasse
   [3, 45.6], [8, 45.3], [14, 45.5], [20, 44.8], [24, 45.3], [28, 46], [33, 45.8], [38, 45.6], [44, 47.5], [49, 46], [54, 45.5], [12, 48.8], [26, 48.6], [46, 49],
   // Obergeschoss Vorderhaus
-  [26.6, 15.6, G1], [28, 15.6, G1], [30.2, 15.6, G1], [31.8, 15.6, G1], [24.4, 15.4, G1], [25.6, 15.4, G1], [20, 13, G1], [18, 9, G1], [14, 14, G1],
-  [12.6, 11.6, G1], [11.4, 11.6, G1], [7, 14, G1], [5, 9, G1], [34.6, 15.5, G1], [42.6, 15.5, G1], [50.6, 15.5, G1], [34.6, 13.2, G1], [35, 10, G1],
+  [26.6, 15.6, G1], [28, 15.6, G1], [30.2, 15.6, G1], [31.8, 15.6, G1], [24.4, 15.4, G1], [25.6, 15.4, G1], [20, 12.5, G1], [18, 9, G1], [14, 12.5, G1],
+  [12.6, 11.6, G1], [11.4, 11.6, G1], [7, 12.5, G1], [5, 9, G1], [34.6, 15.5, G1], [42.6, 15.5, G1], [50.6, 15.5, G1], [34.6, 13.2, G1], [35, 10, G1],
   [42.6, 13.2, G1], [43, 10, G1], [50.6, 13.2, G1], [51, 9.5, G1], [47, 10, G1], [38, 15.6, G1], [46, 15.6, G1], [10, 11, G1], [26.0, 13.4, G1], [26.0, 15.4, G1],
+  // langer Flur OG (West) mit Zimmertueren
+  [3.5, 15.5, G1], [7, 15.5, G1], [10.8, 15.5, G1], [13.2, 15.5, G1], [17, 15.5, G1], [20, 15.5, G1], [23, 15.5, G1],
+  [5.1, 13.3, G1], [5.1, 14.8, G1], [15.6, 13.3, G1], [15.6, 14.8, G1], [21.6, 13.3, G1], [21.6, 14.8, G1], [11.4, 15.6, G1], [12.6, 15.6, G1],
   // Empore
   [35, 38.5, MZ], [38.9, 38.5, MZ], [34, 40.5, MZ], [37, 42, MZ],
 ];

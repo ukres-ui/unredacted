@@ -266,10 +266,10 @@ export class Effects {
     const s = game.engine.scene;
     this.tex = {};
     for (const [k, f] of Object.entries(TEX)) this.tex[k] = f();
-    this.smoke = new Particles(s, this.tex.smoke, { max: 900, drag: 0.8 });
+    this.smoke = new Particles(s, this.tex.smoke, { max: 1200, drag: 0.8 });
     this.fire = new Particles(s, this.tex.soft, { max: 600, blending: THREE.AdditiveBlending, drag: 2.0 });
     this.sparks = new Particles(s, this.tex.soft, { max: 900, blending: THREE.AdditiveBlending, gravity: 9.81, drag: 0.4 });
-    this.dust = new Particles(s, this.tex.smoke, { max: 900, gravity: 0.4, drag: 1.4 });
+    this.dust = new Particles(s, this.tex.smoke, { max: 1400, gravity: 0.4, drag: 1.4 });
     this.bloodP = new Particles(s, this.tex.soft, { max: 600, gravity: 9.81, drag: 0.8 });
     this.debris = new Particles(s, this.tex.soft, { max: 600, gravity: 9.81, drag: 0.15 });
     this.splinters = new Particles(s, this.tex.splinter, { max: 500, gravity: 9.81, drag: 0.6 });
@@ -348,10 +348,18 @@ export class Effects {
     this.muzzleLight.position.copy(pos).addScaledVector(dir, 0.1);
     this.muzzleLight.intensity = 140 * scale;
     this.muzzleT = 0.05;
-    // Rauch aus der Muendung
+    // Rauch aus der Muendung: schneller Druckwellen-Puff nach vorn/zur Seite + langsamer Schleier, der stehen bleibt
     for (let i = 0; i < 3; i++) {
       this.smoke.emit(pos, dir.clone().multiplyScalar(0.6 + Math.random() * 0.8).add(new THREE.Vector3(0, 0.25, 0)), { life: 1.2 + Math.random(), size0: 0.03, size1: 0.35, color: [0.75, 0.75, 0.75], alpha: 0.18 });
     }
+    const side = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+    for (let i = 0; i < 4; i++) {
+      const v = dir.clone().multiplyScalar(2.5 + Math.random() * 3).addScaledVector(side, (Math.random() - 0.5) * 3.5).add(new THREE.Vector3(0, (Math.random() - 0.3) * 1.2, 0));
+      this.smoke.emit(pos.clone().addScaledVector(dir, 0.15), v, { life: 0.35 + Math.random() * 0.3, size0: 0.05, size1: 0.45, color: [0.82, 0.8, 0.76], alpha: 0.22 });
+    }
+    const indoor = this.game.player ? (this.game.player.indoor || 0) : 0;
+    this.smoke.emit(pos.clone().addScaledVector(dir, 0.6), dir.clone().multiplyScalar(0.35).add(new THREE.Vector3(0, 0.06, 0)),
+      { life: 3 + Math.random() * 2.5, size0: 0.25, size1: 1.3 + indoor * 0.6, color: [0.7, 0.69, 0.66], alpha: 0.05 + indoor * 0.04 });
     for (let i = 0; i < 4; i++) {
       const v = dir.clone().multiplyScalar(8 + Math.random() * 10).add(new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3));
       this.sparks.emit(pos, v, { life: 0.06 + Math.random() * 0.06, size0: 0.015, size1: 0.005, color: [1, 0.75, 0.4], alpha: 1 });
@@ -374,6 +382,7 @@ export class Effects {
     this.muzzleLight.intensity = 150;
     this.muzzleT = 0.05;
     for (let i = 0; i < 3; i++) this.smoke.emit(pos, new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.3, (Math.random() - 0.5) * 0.4), { life: 1.2, size0: 0.04, size1: 0.4, color: [0.7, 0.7, 0.7], alpha: 0.18 });
+    if (this.game.dust) this.game.dust.push(pos, 1.6, 0.7);
   }
 
   casing(pos, vel, data) {
@@ -402,6 +411,7 @@ export class Effects {
 
   impact(point, normal, surface, dir, strength = 1) {
     const n = normal;
+    if (this.game.dust) this.game.dust.push(point, 1.1, 0.9 * strength);
     const refl = dir.clone().reflect(n);
     const rnd = (a, b) => a + Math.random() * (b - a);
     const jitter = (k) => new THREE.Vector3(rnd(-k, k), rnd(-k, k), rnd(-k, k));
@@ -441,9 +451,22 @@ export class Effects {
       const v = refl.clone().multiplyScalar(rnd(1.5, 5)).add(n.clone().multiplyScalar(rnd(0.5, 2.5))).add(jitter(1.2));
       this.chips.emit(point, v, { life: rnd(0.45, 1.0), size0: rnd(0.01, 0.02), size1: 0.012, color: [0.42, 0.41, 0.39], alpha: 1 });
     }
-    for (let i = 0; i < 7 * strength; i++) {
-      const v = n.clone().multiplyScalar(rnd(0.6, 2.2)).add(jitter(0.45));
-      this.dust.emit(point.clone().addScaledVector(n, 0.02), v, { life: rnd(1.0, 2.2), size0: 0.04, size1: rnd(0.3, 0.55), color: [0.58, 0.57, 0.55], alpha: 0.34 });
+    for (let i = 0; i < 9 * strength; i++) {
+      const v = n.clone().multiplyScalar(rnd(0.6, 2.4)).add(jitter(0.5));
+      this.dust.emit(point.clone().addScaledVector(n, 0.02), v, { life: rnd(1.2, 2.8), size0: 0.04, size1: rnd(0.35, 0.7), color: [0.6, 0.59, 0.56], alpha: 0.34 });
+    }
+    // feiner Putzstaub, der noch eine Weile vor der Wand haengt und nach unten rieselt
+    for (let i = 0; i < 4 * strength; i++) {
+      this.dust.emit(point.clone().addScaledVector(n, rnd(0.05, 0.25)), new THREE.Vector3(rnd(-0.1, 0.1), rnd(-0.35, -0.1), rnd(-0.1, 0.1)).addScaledVector(n, rnd(0.05, 0.2)),
+        { life: rnd(2.5, 4.0), size0: 0.1, size1: rnd(0.5, 0.9), color: [0.64, 0.62, 0.58], alpha: 0.12 });
+    }
+    // Druckwelle direkt am Einschlag: ein heller, schneller Kranz
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const t1 = new THREE.Vector3(-n.z, 0, n.x); if (t1.lengthSq() < 0.01) t1.set(1, 0, 0); t1.normalize();
+      const t2 = new THREE.Vector3().crossVectors(n, t1);
+      const v = t1.clone().multiplyScalar(Math.cos(a) * 2.2).addScaledVector(t2, Math.sin(a) * 2.2).addScaledVector(n, 0.8);
+      this.dust.emit(point.clone().addScaledVector(n, 0.03), v, { life: rnd(0.25, 0.45), size0: 0.03, size1: 0.22, color: [0.75, 0.73, 0.7], alpha: 0.3 });
     }
     if (Math.random() < 0.35) for (let i = 0; i < 3; i++) this.sparks.emit(point, refl.clone().multiplyScalar(rnd(5, 9)).add(jitter(2)), { life: rnd(0.05, 0.12), size0: 0.018, size1: 0.005, color: [1, 0.85, 0.6], alpha: 1 });
   }
@@ -544,6 +567,7 @@ export class Effects {
   }
 
   explosion(pos) {
+    if (this.game.dust) this.game.dust.push(pos, 7, 4);
     const rnd = (a, b) => a + Math.random() * (b - a);
     const V = (x, y, z) => new THREE.Vector3(x, y, z);
     // Lichtblitz (kurz, nicht blendend)

@@ -537,7 +537,49 @@ export class Level {
       this.scene.add(light);
       if (L.flicker) this.flicker.push({ pl: light, basePl: L.power, t: 0, state: 1, bulb });
       this.hums.push(p);
+      if (light.isPointLight) (this.shadowCands = this.shadowCands || []).push(light);
     }
+    // Eine Gluehbirne in der Naehe wirft echte Schatten: ein Schatten-Licht springt immer zur naechsten Lampe
+    // und uebernimmt deren Helligkeit (die Zahl der Lichter bleibt gleich -> kein Shader-Neubau, kein Ruckeln).
+    if (this.game.settings.get('shadows') > 1 && (this.shadowCands || []).length) {
+      const sl = new THREE.PointLight(0xffffff, 0, 9, 2);
+      sl.castShadow = true;
+      sl.shadow.mapSize.set(512, 512);
+      sl.shadow.bias = -0.0025;
+      sl.shadow.normalBias = 0.03;
+      sl.shadow.camera.near = 0.15;
+      sl.shadow.camera.far = 10;
+      this.scene.add(sl);
+      this.shadowLamp = { light: sl, cur: null, want: 0, t: 0, frame: 0 };
+    }
+  }
+
+  // Schatten-Licht an die naechste Lampe haengen (pro Bild)
+  _updateShadowLamp(dt) {
+    const S = this.shadowLamp;
+    if (!S) return;
+    const cam = this.game.engine.camera.position;
+    S.t -= dt;
+    if (S.t <= 0) {
+      S.t = 0.3;
+      let best = null, bd = 13 * 13;
+      for (const l of this.shadowCands) { const d = l.position.distanceToSquared(cam); if (d < bd) { bd = d; best = l; } }
+      if (best !== S.cur) {
+        if (S.cur) S.cur.intensity = S.want;
+        S.cur = best;
+        S.want = best ? best.intensity : 0;
+        if (best) { S.light.position.copy(best.position); S.light.color.copy(best.color); S.light.distance = best.distance; }
+        S.light.shadow.needsUpdate = true;
+      }
+    }
+    if (!S.cur) { S.light.intensity = 0; return; }
+    if (S.cur.intensity > 0) S.want = S.cur.intensity;     // Flackern schreibt neue Werte in die Originallampe
+    S.cur.intensity = 0;
+    S.light.intensity = S.want;
+    // Schattenbild nur jedes zweite Bild neu (Figuren bewegen sich, Waende nicht)
+    S.frame++;
+    S.light.shadow.autoUpdate = false;
+    if (S.frame % 2 === 0) S.light.shadow.needsUpdate = true;
   }
 
   _streetLamp(lampG, p, shadows) {
@@ -664,6 +706,7 @@ export class Level {
 
   // ---------------------------------------------------------------- pro Bild
   update(dt, time) {
+    this._updateShadowLamp(dt);
     for (const f of this.flicker) {
       f.t -= dt;
       if (f.t <= 0) {

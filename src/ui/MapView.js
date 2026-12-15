@@ -240,6 +240,7 @@ export class MapView {
     if (g.weapons.current) hide(g.weapons.current.vm.group);
     if (g.body) { hide(g.body.visible && g.body.visible.root); hide(g.body.shadow && g.body.shadow.root); }
     if (g.flashlight) hide(g.flashlight.cone);
+    if (g.dust) hide(g.dust.points);
     if (s.fog) s.fog.density = 0;
     s.environmentIntensity = envI * 4.0;
     s.backgroundIntensity = 0.12;
