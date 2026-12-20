@@ -11,6 +11,10 @@ export const SERVERS = [
   { id: 'server-2', name: 'Server 2', mode: 'rounds', map: 'hof' },
   { id: 'server-3', name: 'Server 3', mode: 'tdm', map: 'hof' },
   { id: 'server-4', name: 'Server 4', mode: 'ffa', map: 'ruine' },
+  // nur echte Spieler, keine Bots (z. B. 1 gegen 1 mit Freunden)
+  { id: 'server-5', name: 'Server 5', mode: 'tdm', map: 'hof', bots: false },
+  { id: 'server-6', name: 'Server 6', mode: 'ffa', map: 'ruine', bots: false },
+  { id: 'server-7', name: 'Server 7', mode: 'rounds', map: 'hof', bots: false },
 ];
 export const MODES = {
   rounds: { name: 'Team-Runden', short: 'TEAM-RUNDEN', teams: true, fill: 8, max: 10, roundTime: 150, prep: 6, post: 6, win: 7, swap: 6 },
@@ -100,13 +104,15 @@ function astar(g, from, to) {
 
 // ------------------------------------------------------------------ Raum
 export class Room {
-  constructor({ id = 'local', mode = 'rounds', map = 'ruine', now = () => Date.now() / 1000 } = {}) {
+  constructor({ id = 'local', mode = 'rounds', map = 'ruine', bots = true, now = () => Date.now() / 1000 } = {}) {
     this.id = id;
+    this.bots = bots !== false;        // false = private Runde unter Freunden, keine Bots
     this.mapId = getMap(map).ID;
     // Karte: Daten + Strahltests (bulletClear, sightClear, walkClear)
     this.M = { ...getMap(map), ...makeWorld(getMap(map)) };
     this.modeId = MODES[mode] ? mode : 'rounds';
     this.mode = MODES[this.modeId];
+    this.fill = this.bots ? this.mode.fill : 0;
     this.now = now;
     this.t0 = now();
     this.ents = new Map();
@@ -121,7 +127,17 @@ export class Room {
   get time() { return this.now() - this.t0; }
   humans() { return [...this.ents.values()].filter((e) => !e.bot); }
   humanCount() { return this.humans().length; }
-  status() { return { mode: this.modeId, map: this.mapId, players: this.humanCount(), bots: [...this.ents.values()].filter((e) => e.bot).length, max: this.mode.max, phase: this.phase }; }
+  status() { return { mode: this.modeId, map: this.mapId, players: this.humanCount(), bots: [...this.ents.values()].filter((e) => e.bot).length, max: this.mode.max, phase: this.phase, withBots: this.bots }; }
+
+  // Team-Runden ohne Bots brauchen in beiden Teams mindestens einen Spieler
+  _canStart() { return !this.mode.teams || (this._teamCount('A') > 0 && this._teamCount('B') > 0); }
+  _toWait() {
+    this.phase = 'wait';
+    this.phaseT = 0;
+    this._msg('WARTE AUF GEGNER', 'Freies Spiel, bis in beiden Teams jemand ist');
+    for (const e of this.ents.values()) if (!e.alive) this._spawn(e);
+    this._sendMeta(true);
+  }
 
   resetMatch() {
     this.score = { A: 0, B: 0 };
@@ -131,6 +147,7 @@ export class Room {
     this.phaseT = 0;
     this.matchT = 0;
     this.secure = { A: 0, B: 0 };
+    this._bnades = [];
     for (const e of this.ents.values()) { e.kills = 0; e.deaths = 0; e.score = 0; }
   }
 
@@ -143,7 +160,7 @@ export class Room {
     this._fillBots();
     conn.send(JSON.stringify({ t: 'welcome', id: e.id, room: this.id, mode: this.modeId, map: this.mapId, proto: PROTOCOL, T: r3(this.time) }));
     if (this.modeId !== 'rounds' || this.phase === 'wait' || this.phase === 'prep') {
-      if (this.phase === 'wait' && this.modeId === 'rounds') this._startRound(true);
+      if (this.phase === 'wait' && this.modeId === 'rounds' && this._canStart()) this._startRound(true);
       else this._spawn(e);
     } else {
       e.alive = false;
@@ -172,7 +189,8 @@ export class Room {
       diedAt: -10,
     };
     if (bot) Object.assign(e, { path: [], goal: null, target: null, seenT: 0, reactT: 0, nextShot: 0, burst: 0, lastKnown: null, lostT: 0,
-      stuckT: 0, holdT: 0, alertT: 0, skill: 0.75 + Math.random() * 0.35, wantW: Math.random() < 0.65 ? 1 : 0, lookYaw: 0, crouchHold: false });
+      stuckT: 0, holdT: 0, alertT: 0, skill: 0.75 + Math.random() * 0.35, wantW: Math.random() < 0.65 ? 1 : 0, lookYaw: 0, crouchHold: false,
+      ammo: 0, reloadT: 0, coverT: 0, lastSeenT: -99, strafeDir: 1, strafeT: 0, strafeOff: 0, chkT: 0, chkPos: null, stuckN: 0, nadeThrown: false, coverTried: false, hurtCover: false, aimHead: false, blockN: 0 });
     this.ents.set(e.id, e);
     return e;
   }
@@ -181,19 +199,34 @@ export class Room {
   _pickTeam() {
     if (!this.mode.teams) return null;
     const ha = this.humans().filter((e) => e.team === 'A').length, hb = this.humans().filter((e) => e.team === 'B').length;
-    return ha <= hb ? 'A' : 'B';
+    if (ha !== hb) return ha < hb ? 'A' : 'B';
+    return this._teamCount('A') <= this._teamCount('B') ? 'A' : 'B';   // gleich viele Menschen: Team mit weniger Bots/Leuten
+  }
+
+  // Teams mit Bots ausgleichen (nur tote Bots wechseln, damit niemand mitten im Gefecht verschwindet)
+  _balanceBots() {
+    if (!this.mode.teams) return;
+    for (let i = 0; i < 12; i++) {
+      const a = this._teamCount('A'), b = this._teamCount('B');
+      if (Math.abs(a - b) < 2) return;
+      const big = a > b ? 'A' : 'B';
+      const cand = [...this.ents.values()].find((e) => e.bot && e.team === big && !e.alive);
+      if (!cand) return;
+      cand.team = big === 'A' ? 'B' : 'A';
+    }
   }
 
   // Bots auffuellen bzw. Platz machen
   _fillBots() {
     const humans = this.humanCount();
     if (humans === 0) return;
-    const want = Math.max(0, this.mode.fill - humans);
+    const want = Math.max(0, this.fill - humans);
     let bots = [...this.ents.values()].filter((e) => e.bot);
     while (bots.length > want) {
       // aus dem Team mit mehr Leuten einen Bot entfernen (am liebsten einen toten)
       const big = this._teamCount('A') >= this._teamCount('B') ? 'A' : 'B';
-      const cand = bots.filter((b) => !this.mode.teams || b.team === big).sort((a, b) => a.alive - b.alive)[0] || bots[0];
+      const cand = bots.filter((b) => !this.mode.teams || b.team === big).sort((a, b) => a.alive - b.alive)[0]
+        || bots.filter((b) => !this.mode.teams || b.team !== big).sort((a, b) => a.alive - b.alive)[0] || bots[0];
       this.ents.delete(cand.id);
       this.events.push(['gone', cand.id]);
       bots = bots.filter((b) => b !== cand);
@@ -206,10 +239,12 @@ export class Room {
       bots.push(b);
       if (this.modeId !== 'rounds' || this.phase === 'prep') this._spawn(b);
     }
+    this._balanceBots();
   }
 
   // ---------------------------------------------------------------- Nachrichten vom Client
   message(conn, raw) {
+    if (typeof raw === 'string' && raw.length > 4000) return;   // keine riesigen Nachrichten
     let m;
     try { m = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (err) { return; }
     if (!m || typeof m !== 'object') return;
@@ -225,7 +260,7 @@ export class Room {
         if (p.some((v) => !Number.isFinite(v))) return;
         p[0] = Math.max(-31, Math.min(31, p[0])); p[2] = Math.max(-25, Math.min(25, p[2])); p[1] = Math.max(-1, Math.min(8, p[1]));
         e.pos = p;
-        e.yaw = +m.y || 0; e.pitch = Math.max(-1.6, Math.min(1.6, +m.pi || 0));
+        e.yaw = Number.isFinite(+m.y) ? +m.y : 0; e.pitch = Math.max(-1.6, Math.min(1.6, +m.pi || 0));
         e.st = [0, 1, 2].includes(m.s) ? m.s : 0;
         e.lean = Math.max(-1, Math.min(1, +m.l || 0));
         e.w = [0, 1, 2, 3].includes(m.w) ? m.w : 0;
@@ -236,7 +271,12 @@ export class Room {
       }
       case 'shot': {
         if (!e.alive || !Array.isArray(m.o) || !Array.isArray(m.e)) return;
-        this.events.push(['shot', e.id, m.w | 0, ...m.o.slice(0, 3).map(r2), ...m.e.slice(0, 3).map(r2)]);
+        if (this.phase === 'prep' && this.modeId === 'rounds') return;
+        const so = m.o.slice(0, 3).map(Number), se = m.e.slice(0, 3).map(Number);
+        if (so.length < 3 || se.length < 3 || [...so, ...se].some((v) => !Number.isFinite(v))) return;
+        if (T - (e.lastShotEv || -9) < 0.03) return;   // Ereignis-Flut bremsen
+        e.lastShotEv = T;
+        this.events.push(['shot', e.id, (m.w | 0) & 3, ...so.map(r2), ...se.map(r2)]);
         e.lastShotT = T;
         this._heard(e, 40);
         break;
@@ -244,16 +284,25 @@ export class Room {
       case 'hit': this._claimHit(e, m); break;
       case 'nade': {
         if (!e.alive || e.nades >= 3 || !Array.isArray(m.p) || !Array.isArray(m.v)) return;
+        const np = m.p.slice(0, 3).map(Number), nv = m.v.slice(0, 3).map(Number);
+        if (np.length < 3 || nv.length < 3 || [...np, ...nv].some((v) => !Number.isFinite(v))) return;
+        if (this.phase === 'prep' && this.modeId === 'rounds') return;
+        const fu = Math.max(1, Math.min(6, +m.fu || 4));
         e.nades++;
-        e.nadeLive = (e.nadeLive || 0) + 1;
-        this.events.push(['nade', e.id, ...m.p.slice(0, 3).map(r2), ...m.v.slice(0, 3).map(r2), r2(+m.fu || 4)]);
+        // Server merkt sich Wurfzeit und -ort: 'boom' wird nur zur passenden Zeit und in Reichweite angenommen
+        (e.nadeList = e.nadeList || []).push({ t: T, p: np, fu });
+        this.events.push(['nade', e.id, ...np.map(r2), ...nv.map(r2), r2(fu)]);
         break;
       }
       case 'boom': {
-        if (!(e.nadeLive > 0) || !Array.isArray(m.p)) return;
-        e.nadeLive--;
+        if (!e.nadeList || !e.nadeList.length || !Array.isArray(m.p)) return;
         const p = m.p.slice(0, 3).map(Number);
-        if (p.some((v) => !Number.isFinite(v)) || dist(p, e.pos) > 60) return;
+        if (p.length < 3 || p.some((v) => !Number.isFinite(v))) return;
+        e.nadeList = e.nadeList.filter((n) => T - n.t < n.fu + 6);   // alte, nie explodierte Eintraege verwerfen
+        // Zuendzeit (Latenz +-), Reichweite: eine Granate fliegt/rollt hoechstens ~45 m vom Wurfpunkt
+        const i = e.nadeList.findIndex((n) => T - n.t >= n.fu * 0.7 && dist(p, n.p) <= 45);
+        if (i < 0) return;
+        e.nadeList.splice(i, 1);
         this._explode(e, p);
         break;
       }
@@ -265,7 +314,7 @@ export class Room {
         if (this.humans().filter((h) => h.team === m.team).length > this.humans().filter((h) => h.team !== m.team).length) return;
         e.team = m.team;
         if (e.alive) { e.alive = false; this.events.push(['kill', 0, e.id, -1, 0]); }
-        if (this.modeId !== 'rounds') e.respawnT = 1;
+        if (this.modeId !== 'rounds' || this.phase === 'wait') e.respawnT = 1;
         this._fillBots();
         this._sendMeta(true);
         break;
@@ -299,7 +348,9 @@ export class Room {
       if (Math.hypot(p[0] - x, p[2] - z) < (st === 2 ? 1.6 : 1.15) && p[1] > y - 0.35 && p[1] < y + h) { ok = true; break; }
     }
     if (!ok) return;
-    const back = [p[0] - (p[0] - o[0]) * 0.03, p[1] - (p[1] - o[1]) * 0.03, p[2] - (p[2] - o[2]) * 0.03];
+    // absolute Toleranz (15 cm) statt Prozent der Strecke, sonst Treffer durch Waende auf grosse Distanz
+    const dl = dist(o, p) || 1;
+    const back = [p[0] - ((p[0] - o[0]) / dl) * 0.15, p[1] - ((p[1] - o[1]) / dl) * 0.15, p[2] - ((p[2] - o[2]) / dl) * 0.15];
     if (wid !== 'knife' && !this.M.bulletClear(o, back)) return;
     a.lastHit[wid] = T;
     const part = ['head', 'chest', 'body', 'arm', 'leg'].includes(m.part) ? m.part : 'body';
@@ -314,6 +365,8 @@ export class Room {
 
   _damage(a, v, part, dmg, wid, from) {
     if (!v.alive || dmg <= 0) return;
+    // Vorbereitung und Spielende: kein Schaden (sonst Tote in der Stillstandsphase, Punkte nach dem Sieg)
+    if (this.phase === 'end' || (this.modeId === 'rounds' && (this.phase === 'prep' || this.phase === 'post'))) return;
     v.hp = Math.max(0, v.hp - dmg);
     this.events.push(['hit', a.id, v.id, part, Math.round(dmg), Math.round(v.hp), r2(from[0]), r2(from[1]), r2(from[2])]);
     if (v.bot && a !== v) { v.alertT = 4; if (!v.target) { v.lookYaw = yawTo(v.pos, from); v.lastKnown = a.pos.slice(); } }
@@ -328,7 +381,7 @@ export class Room {
     if (a && a !== v) { a.kills++; a.score += part === 'head' ? 150 : 100; }
     else if (a === v && v.score > 0) v.score -= 50;
     this.events.push(['kill', a ? a.id : 0, v.id, WEAPON_IDS.indexOf(wid), part === 'head' ? 1 : 0]);
-    if (this.modeId === 'rounds') this._checkRoundEnd();
+    if (this.modeId === 'rounds') { if (this.phase === 'wait') v.respawnT = 3; this._checkRoundEnd(); }
     else {
       v.respawnT = this.mode.respawn;
       const lim = this.mode.killLimit;
@@ -373,8 +426,11 @@ export class Room {
       let score = Math.random() * 3;
       let minD = 99;
       for (const o of this.ents.values()) {
-        if (!o.alive || o === e || (this.mode.teams && o.team === e.team)) continue;
+        if (!o.alive || o === e) continue;
+        if (dist(o.pos, s.p) < 1.5) score -= 200;   // nie in jemandem spawnen
+        if (this.mode.teams && o.team === e.team) continue;
         const d = dist(o.pos, s.p);
+        if (d < 8) score -= 60;
         minD = Math.min(minD, d);
         if (d < 30 && this.M.sightClear([o.pos[0], o.pos[1] + EYE[o.st], o.pos[2]], [s.p[0], s.p[1] + 1.4, s.p[2]])) score -= 25;
       }
@@ -393,10 +449,10 @@ export class Room {
     e.pos = [s.p[0], s.p[1], s.p[2]];
     e.yaw = s.yaw;
     e.pitch = 0; e.st = 0; e.lean = 0; e.fl = 0;
-    e.hp = 100; e.alive = true; e.nades = 0; e.nadeLive = 0; e.sp++;
+    e.hp = 100; e.alive = true; e.nades = 0; e.nadeList = []; e.sp++;
     e.hist = [];
     e.lastHit = {};
-    if (e.bot) { e.path = []; e.goal = null; e.target = null; e.lastKnown = null; e.seenT = 0; e.holdT = 0; e.crouchHold = false; e.w = e.wantW; }
+    if (e.bot) { e.path = []; e.goal = null; e.target = null; e.lastKnown = null; e.seenT = 0; e.holdT = 0; e.crouchHold = false; e.w = e.wantW; e.ammo = e.w === 1 ? WD.ak74m.magSize : WD.g17.magSize; e.reloadT = 0; e.coverT = 0; e.nadeThrown = false; e.coverTried = false; e.hurtCover = false; e.chkPos = null; e.stuckN = 0; e.burst = 0; e.nextShot = this.time + 0.4; e.fl = 0; }
     this.events.push(['spawn', e.id, e.sp, r2(e.pos[0]), r2(e.pos[1]), r2(e.pos[2]), r2(e.yaw)]);
   }
 
@@ -410,6 +466,9 @@ export class Room {
     this.secure = { A: 0, B: 0 };
     this.objective = null;
     this.roundWinner = null;
+    this._bnades = [];
+    for (const e of this.ents.values()) e.alive = false;
+    this._balanceBots();
     for (const e of this.ents.values()) this._spawn(e);
     const att = this.attackers();
     this._botPlan = { obj: pick(this.M.OBJECTIVES).id };
@@ -439,11 +498,12 @@ export class Room {
   }
 
   _endMatch(winner) {
+    if (this.phase === 'end') return;
     this.phase = 'end';
     this.phaseT = 12;
-    const w = typeof winner === 'string' ? TEAM_NAME[winner] : (this.ents.get(winner)?.name || '?');
-    this._msg(`${w} GEWINNT DAS SPIEL`, 'Neues Spiel in 12 Sekunden');
-    this.events.push(['match', typeof winner === 'string' ? winner : winner]);
+    const w = typeof winner === 'string' ? TEAM_NAME[winner] : (this.ents.get(winner)?.name || null);
+    this._msg(w ? `${w} GEWINNT DAS SPIEL` : 'UNENTSCHIEDEN', 'Neues Spiel in 12 Sekunden');
+    this.events.push(['match', winner ?? 0]);
   }
 
   _msg(title, sub = '') { this.events.push(['msg', title, sub]); }
@@ -456,6 +516,13 @@ export class Room {
     if (this.humanCount() === 0) { this.events.length = 0; return; }
     this._phases(dt);
     for (const e of this.ents.values()) if (e.bot) this._bot(e, dt);
+    if (this._bnades && this._bnades.length) {
+      this._bnades = this._bnades.filter((n) => {
+        if (T < n.t) return true;
+        if (this.phase === 'live' && this.ents.has(n.owner.id)) this._explode(n.owner, n.p);
+        return false;
+      });
+    }
     this._objectives(dt);
     this._snapshot(T);
     this.metaT -= dt;
@@ -466,7 +533,10 @@ export class Room {
     const M = this.mode;
     this.phaseT -= dt;
     if (this.modeId === 'rounds') {
-      if (this.phase === 'wait') this._startRound(true);
+      if (this.phase === 'wait') {
+        if (this._canStart()) this._startRound(true);
+        else for (const e of this.ents.values()) if (!e.alive) { e.respawnT -= dt; if (e.respawnT <= 0) this._spawn(e); }
+      } else if (!this._canStart() && this.phase !== 'end') this._toWait();
       else if (this.phase === 'prep' && this.phaseT <= 0) { this.phase = 'live'; this.phaseT = M.roundTime; this._msg('LOS!', ''); this._sendMeta(true); }
       else if (this.phase === 'live') { if (this.phaseT <= 0) this._endRound(this.attackers() === 'A' ? 'B' : 'A', 'Zeit abgelaufen'); else this._checkRoundEnd(); }
       else if (this.phase === 'post' && this.phaseT <= 0) this._startRound();
@@ -477,7 +547,7 @@ export class Room {
     if (this.phase === 'live') {
       for (const e of this.ents.values()) if (!e.alive) { e.respawnT -= dt; if (e.respawnT <= 0) this._spawn(e); }
       if (this.phaseT <= 0) {
-        if (M.teams) this._endMatch(this.score.A >= this.score.B ? 'A' : 'B');
+        if (M.teams) this._endMatch(this.score.A === this.score.B ? null : this.score.A > this.score.B ? 'A' : 'B');
         else { const top = [...this.ents.values()].sort((a, b) => b.kills - a.kills)[0]; this._endMatch(top ? top.id : 0); }
       }
     } else if (this.phase === 'end' && this.phaseT <= 0) {
@@ -542,47 +612,165 @@ export class Room {
     return best;
   }
 
+  // Notfall gegen Haenger: auf den naechsten Wegpunkt setzen (auch ohne freie Sicht)
+  _snapToNode(b) {
+    let best = -1, bd = Infinity;
+    this.g.nodes.forEach((n, i) => { if (Math.abs(n.p[1] - b.pos[1]) > 1.2) return; const d = dist2(n.p, b.pos); if (d < bd) { bd = d; best = i; } });
+    if (best >= 0) b.pos = [...this.g.nodes[best].p];
+    b.path = []; b.goal = null; b.blockN = 0; b.stuckN = 0; b.chkPos = null;
+  }
+
   _goTo(b, nodeIdx) {
     const from = this._nearestNode(b.pos);
     if (from < 0 || nodeIdx < 0) { b.path = []; return false; }
-    const path = astar(this.g, from, nodeIdx);
-    b.path = path || [];
+    const path = from === nodeIdx ? [from] : astar(this.g, from, nodeIdx);
+    if (!path || !path.length) { b.path = []; return false; }
+    // Startknoten weglassen (sonst laeuft der Bot erst zurueck), wenn der naechste Knoten direkt frei erreichbar ist
+    if (path.length > 1) {
+      const n1 = this.g.nodes[path[1]].p;
+      if (Math.abs(n1[1] - b.pos[1]) < 0.5 && this.M.walkClear([b.pos[0], b.pos[1] + 0.45, b.pos[2]], [n1[0], n1[1] + 0.45, n1[2]])
+        && this.M.walkClear([b.pos[0], b.pos[1] + 1.3, b.pos[2]], [n1[0], n1[1] + 1.3, n1[2]])) path.shift();
+    }
+    b.path = path;
     b.goal = nodeIdx;
-    b.stuckT = 0;
-    return !!path;
+    b.stuckT = 0; b.chkPos = null; b.stuckN = 0; b.blockN = 0;
+    return true;
   }
 
   _nodesIn(box, pad = 0) { const out = []; this.g.nodes.forEach((n, i) => { if (inBox(n.p, box, pad)) out.push(i); }); return out; }
   _nodesNear(p, r, y) { const out = []; this.g.nodes.forEach((n, i) => { if (Math.abs(n.p[1] - y) < 0.5 && dist2(n.p, p) < r) out.push(i); }); return out; }
 
+  _objCenter(o) { return [(o.min[0] + o.max[0]) / 2, o.min[1] + 0.5, (o.min[2] + o.max[2]) / 2]; }
+
   _chooseGoal(b) {
     if (this.modeId === 'rounds') {
-      const obj = this.M.OBJECTIVES.find((o) => o.id === (this._botPlan?.obj || 'A'));
+      const obj = this.M.OBJECTIVES.find((o) => o.id === (this._botPlan?.obj || 'A')) || this.M.OBJECTIVES[0];
       if (b.team === this.attackers()) {
         const inside = this._nodesIn(obj, 0.2);
-        return inside.length ? pick(inside) : this._nearestNode(obj.min);
+        return inside.length ? pick(inside) : this._nearestNode(this._objCenter(obj));
       }
       // Verteidiger: auf beide Ziele verteilen, Positionen in der Naehe halten
-      const my = this.M.OBJECTIVES[b.id % 2];
-      const c = [(my.min[0] + my.max[0]) / 2, my.min[1] + 0.5, (my.min[2] + my.max[2]) / 2];
-      const near = this._nodesNear(c, 11, my.min[1] + 0.5);
+      const my = this.M.OBJECTIVES[b.id % this.M.OBJECTIVES.length];
+      const c = this._objCenter(my);
+      const near = this._nodesNear(c, 11, c[1]);
       return near.length ? pick(near) : this._nearestNode(c);
     }
     if (b.lastKnown && Math.random() < 0.6) { const n = this._nearestNode(b.lastKnown); if (n >= 0) return n; }
     return Math.floor(Math.random() * this.g.nodes.length);
   }
 
+  // Deckung: naechster Knoten ausser Sicht des Gegners (Weg nicht zu weit)
+  _takeCover(b, from) {
+    const eyeF = [from[0], from[1] + 1.6, from[2]], chestF = [from[0], from[1] + 1.0, from[2]];
+    const c = [];
+    this.g.nodes.forEach((n, i) => {
+      if (Math.abs(n.p[1] - b.pos[1]) > 0.6) return;
+      const d = dist2(n.p, b.pos);
+      if (d < 1.5 || d > 14) return;
+      c.push([d, i]);
+    });
+    c.sort((x, y) => x[0] - y[0]);
+    let tried = 0;
+    for (const [, i] of c) {
+      const p = this.g.nodes[i].p;
+      if (this.M.sightClear(eyeF, [p[0], p[1] + 1.0, p[2]]) || this.M.sightClear(chestF, [p[0], p[1] + 1.5, p[2]])) continue;
+      if (++tried > 4) break;
+      if (this._goTo(b, i) && b.path.length && b.path.length <= 7) return true;
+      b.path = [];
+    }
+    return false;
+  }
+
+  _botNade(b, T) {
+    const tp = b.lastKnown;
+    if (!tp || b.nadeThrown || b.nades >= 1) return false;
+    const d2 = dist2(b.pos, tp);
+    if (d2 < 9 || d2 > 26) return false;
+    for (const o of this.ents.values()) if (o.alive && o !== b && this.mode.teams && o.team === b.team && dist(o.pos, tp) < 7) return false;
+    const eye = [b.pos[0], b.pos[1] + EYE[b.st] - 0.1, b.pos[2]];
+    const goal = [tp[0], tp[1] + 0.15, tp[2]];
+    for (const tf of [0.9, 1.25, 1.7]) {
+      const v = [(goal[0] - eye[0]) / tf, (goal[1] - eye[1] + 4.905 * tf * tf) / tf, (goal[2] - eye[2]) / tf];
+      if (Math.hypot(...v) > 24) continue;
+      let prev = eye, ok = true;
+      const steps = Math.ceil(tf / 0.05);
+      for (let i = 1; i <= steps && ok; i++) {
+        const t = (i * tf) / steps;
+        const q = [eye[0] + v[0] * t, eye[1] + v[1] * t - 4.905 * t * t, eye[2] + v[2] * t];
+        if (i === steps) q[1] = Math.max(q[1], goal[1]);
+        if (!this.M.bulletClear(prev, q)) ok = false;
+        prev = q;
+      }
+      if (!ok) continue;
+      b.nades++; b.nadeThrown = true;
+      const fu = r2(tf + 1.2);
+      this.events.push(['nade', b.id, ...eye.map(r2), ...v.map(r2), fu]);
+      (this._bnades = this._bnades || []).push({ t: T + tf + 1.2, owner: b, p: goal });
+      b.lastKnown = null;
+      return true;
+    }
+    return false;
+  }
+
+  // Bewegung entlang des Pfads; Rueckgabe: ob sich der Bot bewegt hat
+  _follow(b, dt, T, run) {
+    const n = this.g.nodes[b.path[0]];
+    if (!n) { b.path = []; return; }
+    const dx = n.p[0] - b.pos[0], dz = n.p[2] - b.pos[2];
+    const dh = Math.hypot(dx, dz);
+    const sp = (run ? 4.1 : 2.4) * dt;
+    b.st = 0;
+    if (run) b.fl |= 2;
+    if (dh <= sp + 0.05) {
+      b.pos = [n.p[0], n.p[1], n.p[2]];
+      b.path.shift();
+      b.blockN = 0;
+    } else {
+      const k = sp / dh;
+      const np = [b.pos[0] + dx * k, b.pos[1] + (n.p[1] - b.pos[1]) * Math.min(1, k * 1.05), b.pos[2] + dz * k];
+      // Sicherheitsnetz: nie durch Waende laufen
+      if (this.M.walkClear([b.pos[0], b.pos[1] + 0.45, b.pos[2]], [np[0], np[1] + 0.45, np[2]]) && this.M.walkClear([b.pos[0], b.pos[1] + 1.3, b.pos[2]], [np[0], np[1] + 1.3, np[2]])) {
+        b.pos = np; b.blockN = 0;
+      } else if (++b.blockN > 10) { this._snapToNode(b); return; }
+      b.yaw += Math.max(-7 * dt, Math.min(7 * dt, wrap(Math.atan2(-dx, -dz) - b.yaw)));
+    }
+    b.pitch *= 0.85;
+    // Haenger erkennen: 1,2 s kaum Fortschritt -> neu planen, beim zweiten Mal neues Ziel
+    b.chkT += dt;
+    if (b.chkT >= 1.2) {
+      b.chkT = 0;
+      if (b.chkPos && dist2(b.chkPos, b.pos) < 0.3 && b.path.length) {
+        if (++b.stuckN >= 2) { this._snapToNode(b); b.holdT = 0.3; } else if (b.goal != null) this._goTo(b, b.goal);
+      } else b.stuckN = 0;
+      b.chkPos = b.pos.slice();
+    }
+    const indoor = this.M.isIndoor(b.pos[0], b.pos[1] + 1, b.pos[2]);
+    if (indoor && b.id % 3 === 0) b.fl |= 4; else b.fl &= ~4;
+  }
+
   _bot(b, dt) {
     if (!b.alive) return;
-    if (this.phase === 'prep' || this.phase === 'end') { b.fl = 0; return; }
+    this._botThink(b, dt);
     const T = this.time;
+    b.hist.push([T, b.pos[0], b.pos[1], b.pos[2], b.st]);
+    while (b.hist.length && b.hist[0][0] < T - 1) b.hist.shift();
+  }
+
+  _botThink(b, dt) {
+    if (this.phase === 'prep' || this.phase === 'end') { b.fl = 0; return; }
+    if (this.modeId === 'rounds' && this.phase !== 'live') { b.fl = 0; return; }
+    const T = this.time;
+    const wd = b.w === 1 ? WD.ak74m : WD.g17;
     b.alertT = Math.max(0, b.alertT - dt);
+    // --- Nachladen
+    if (b.reloadT > 0) { b.reloadT -= dt; if (b.reloadT <= 0) { b.ammo = wd.magSize; b.coverTried = false; } }
+    else if (!b.target && b.ammo < wd.magSize * 0.5) b.reloadT = b.w === 1 ? 2.3 : 1.8;
     // --- Wahrnehmung (alle 0.15 s)
     b.senseT = (b.senseT || 0) - dt;
     if (b.senseT <= 0) {
       b.senseT = 0.15;
       const eye = [b.pos[0], b.pos[1] + EYE[b.st], b.pos[2]];
-      let best = null, bd = Infinity;
+      let best = null, bd = Infinity, headOnly = false;
       for (const o of this.ents.values()) {
         if (!o.alive || o === b || (this.mode.teams && o.team === b.team)) continue;
         const d = dist(o.pos, b.pos);
@@ -596,16 +784,24 @@ export class Room {
         if (ang > (b.alertT > 0 || b.target ? 1.9 : 1.15) && d > 2.5) continue;
         const tgt = [o.pos[0], o.pos[1] + CHEST[o.st], o.pos[2]];
         const head = [o.pos[0], o.pos[1] + EYE[o.st] + 0.05, o.pos[2]];
-        if (!this.M.sightClear(eye, tgt) && !this.M.sightClear(eye, head)) continue;
-        if (d < bd) { bd = d; best = o; }
+        // sehen UND freie Schussbahn (nicht durch Waende zielen)
+        const okC = this.M.sightClear(eye, tgt) && this.M.bulletClear(eye, tgt);
+        const okH = !okC && this.M.sightClear(eye, head) && this.M.bulletClear(eye, head);
+        if (!okC && !okH) continue;
+        if (d < bd) { bd = d; best = o; headOnly = okH; }
       }
       if (best) {
-        if (b.target !== best.id) { b.target = best.id; b.seenT = 0; b.reactT = (0.45 + Math.random() * 0.45) / b.skill; }
+        if (b.target !== best.id) {
+          // kurz nach dem letzten Sichtkontakt reagiert der Bot schneller
+          b.target = best.id; b.seenT = 0;
+          b.reactT = (0.35 + Math.random() * 0.45) / b.skill * (T - b.lastSeenT < 2.5 ? 0.45 : 1);
+        }
+        b.aimHead = headOnly;
         b.lastKnown = best.pos.slice();
         b.lostT = 0;
       } else if (b.target) {
         b.lostT += 0.15;
-        if (b.lostT > 0.6) b.target = null;
+        if (b.lostT > 0.6) { b.target = null; b.alertT = Math.max(b.alertT, 3); }
       }
     }
     const tgt = b.target ? this.ents.get(b.target) : null;
@@ -613,21 +809,60 @@ export class Room {
     b.fl &= ~(16 | 2);   // use, sprint zuruecksetzen
     const turn = (want, rate) => { b.yaw += Math.max(-rate * dt, Math.min(rate * dt, wrap(want - b.yaw))); };
 
+    // --- Deckung (Nachladen, schwer verletzt)
+    if (b.coverT > 0) {
+      b.coverT -= dt;
+      if (b.path.length) { this._follow(b, dt, T, true); return; }
+      const close = b.target && tgt && dist2(b.pos, tgt.pos) < 7;
+      if (!close) {
+        b.st = 1;
+        if (b.lastKnown) turn(yawTo(b.pos, b.lastKnown), 3);
+        b.pitch *= 0.9;
+        return;
+      }
+      b.coverT = 0;   // Gegner steht direkt davor: kaempfen
+    }
+
     if (b.target && tgt) {
-      // --- Kampf: stehen bleiben (oft ducken), drehen, schiessen
+      // --- Kampf: stehen bleiben (oft ducken), seitlich pendeln, drehen, schiessen
       b.seenT += dt;
+      b.lastSeenT = T;
       b.path = [];
+      const D = dist2(b.pos, tgt.pos);
+      if (b.reloadT > 0 && !b.coverTried) {
+        b.coverTried = true;
+        if (D > 5 && Math.random() < 0.7 && this._takeCover(b, tgt.pos)) { b.coverT = 3 + Math.random() * 2; return; }
+      }
+      if (b.hp < 40 && !b.hurtCover) {
+        b.hurtCover = true;
+        if (Math.random() < 0.6 && this._takeCover(b, tgt.pos)) { b.coverT = 3 + Math.random() * 3; return; }
+      }
       if (b.crouchHold === false && Math.random() < 0.02) b.crouchHold = Math.random() < 0.45;
       b.st = b.crouchHold ? 1 : 0;
       const want = yawTo(b.pos, tgt.pos);
       turn(want, 5.5);
-      const eyeY = b.pos[1] + EYE[b.st], ty = tgt.pos[1] + CHEST[tgt.st];
+      // Ausweichen: kleine Schritte zur Seite, nie weit vom Standort weg und nie in Waende
+      if (!b.crouchHold && D > 6 && b.reactT <= 0.2) {
+        b.strafeT -= dt;
+        if (b.strafeT <= 0) { b.strafeT = 0.6 + Math.random() * 1.2; b.strafeDir = Math.random() < 0.5 ? -1 : 1; }
+        const step = b.strafeDir * 1.3 * dt;
+        if (Math.abs(b.strafeOff + step) < 1.1) {
+          const nx = b.pos[0] + Math.cos(want) * step * -1, nz = b.pos[2] + Math.sin(want) * step;
+          const np = [nx, b.pos[1], nz];
+          if (this.M.walkClear([b.pos[0], b.pos[1] + 0.45, b.pos[2]], [np[0], np[1] + 0.45, np[2]]) && this.M.walkClear([b.pos[0], b.pos[1] + 1.3, b.pos[2]], [np[0], np[1] + 1.3, np[2]])) { b.pos = np; b.strafeOff += step; }
+          else b.strafeDir *= -1;
+        }
+      }
+      const eyeY = b.pos[1] + EYE[b.st], ty = tgt.pos[1] + (b.aimHead ? EYE[tgt.st] : CHEST[tgt.st]);
       b.pitch = Math.atan2(ty - eyeY, dist2(b.pos, tgt.pos));
       b.reactT -= dt;
-      if (b.reactT <= 0 && Math.abs(wrap(want - b.yaw)) < 0.18 && T >= b.nextShot) this._botShoot(b, tgt, T);
+      if (b.reloadT <= 0 && b.ammo > 0 && b.reactT <= 0 && Math.abs(wrap(want - b.yaw)) < 0.18 && T >= b.nextShot) this._botShoot(b, tgt, T);
       return;
     }
     b.crouchHold = false;
+    b.strafeOff = 0;
+    // --- Granate auf zuletzt gesehene Stelle (selten, einmal pro Leben)
+    if (!b.nadeThrown && b.lastKnown && T - b.lastSeenT > 0.8 && T - b.lastSeenT < 5 && Math.random() < 0.03) this._botNade(b, T);
     // --- kein Ziel: zuletzt bekannte Stelle, Ziel des Modus oder Streife
     if (b.lastKnown && b.alertT > 0 && !b.path.length) {
       const n = this._nearestNode(b.lastKnown);
@@ -654,31 +889,11 @@ export class Room {
       }
       if (!this._goTo(b, this._chooseGoal(b))) { b.holdT = 1; return; }
       b.holdT = this.modeId === 'rounds' && !att ? 8 + Math.random() * 14 : 1 + Math.random() * 3;
+      if (!b.path.length) return;
     }
     // --- dem Pfad folgen
-    const n = this.g.nodes[b.path[0]];
-    if (!n) { b.path = []; return; }
-    const dx = n.p[0] - b.pos[0], dz = n.p[2] - b.pos[2];
-    const dh = Math.hypot(dx, dz);
     const run = b.alertT > 0 || (this.modeId === 'rounds' && this.phaseT > this.mode.roundTime - 25);
-    const sp = (run ? 4.1 : 2.4) * dt;
-    b.st = 0;
-    if (run) b.fl |= 2;
-    if (dh <= sp + 0.05) {
-      b.pos = [n.p[0], n.p[1], n.p[2]];
-      b.path.shift();
-    } else {
-      const k = sp / dh;
-      b.pos[0] += dx * k; b.pos[2] += dz * k;
-      b.pos[1] += (n.p[1] - b.pos[1]) * Math.min(1, k * 1.05);
-      turn(Math.atan2(-dx, -dz), 7);
-    }
-    b.pitch *= 0.85;
-    b.hist.push([T, b.pos[0], b.pos[1], b.pos[2], b.st]);
-    while (b.hist.length && b.hist[0][0] < T - 1) b.hist.shift();
-    // Taschenlampe im Gebaeude manchmal an
-    const indoor = this.M.isIndoor(b.pos[0], b.pos[1] + 1, b.pos[2]);
-    if (indoor && b.id % 3 === 0) b.fl |= 4; else b.fl &= ~4;
+    this._follow(b, dt, T, run);
   }
 
   _botShoot(b, t, T) {
@@ -691,8 +906,9 @@ export class Room {
       b.nextShot = T + 60 / d.rpm + (b.burst === 0 ? 0.35 + Math.random() * 0.5 : 0.01);
     } else b.nextShot = T + 0.28 + Math.random() * 0.4;
     b.lastShotT = T;
+    if (--b.ammo <= 0) { b.ammo = 0; b.reloadT = wid === 'ak74m' ? 2.3 : 1.8; b.coverTried = false; b.burst = 0; }
     const eye = [b.pos[0], b.pos[1] + EYE[b.st] - 0.08, b.pos[2]];
-    const aim = [t.pos[0], t.pos[1] + CHEST[t.st], t.pos[2]];
+    const aim = [t.pos[0], t.pos[1] + (b.aimHead ? EYE[t.st] : CHEST[t.st]), t.pos[2]];
     const D = dist(eye, aim);
     const moving = t.hist.length > 2 ? Math.min(1, dist2(t.hist[t.hist.length - 1].slice(1), t.hist[Math.max(0, t.hist.length - 6)].slice(1)) / 1.2) : 0;
     let p = 0.62 - D * 0.011 - moving * 0.18 - (t.st === 1 ? 0.07 : t.st === 2 ? 0.16 : 0) - Math.abs(t.lean) * 0.1 + Math.min(0.2, b.seenT * 0.06);
@@ -708,11 +924,13 @@ export class Room {
       this.events.push(['shot', b.id, b.w, ...eye.map(r2), ...end.map(r2)]);
       this._damage(b, t, part, d.damage * mult * 0.85, wid, eye);
     } else {
-      // knapp vorbei: Punkt neben dem Ziel, weiter hinaus verlaengert
+      // knapp vorbei: Punkt neben dem Ziel, weiter hinaus verlaengert, aber an Waenden gestoppt
       const off = [(Math.random() - 0.5) * 1.6, (Math.random() - 0.3) * 1.0, (Math.random() - 0.5) * 1.6];
       const m = [aim[0] + off[0] - eye[0], aim[1] + off[1] - eye[1], aim[2] + off[2] - eye[2]];
       const l = Math.hypot(...m) || 1;
       end = [eye[0] + (m[0] / l) * (D + 25), eye[1] + (m[1] / l) * (D + 25), eye[2] + (m[2] / l) * (D + 25)];
+      const fh = this.M.firstHit(eye, end);
+      if (fh >= 0) end = [eye[0] + (end[0] - eye[0]) * fh, eye[1] + (end[1] - eye[1]) * fh, eye[2] + (end[2] - eye[2]) * fh];
       this.events.push(['shot', b.id, b.w, ...eye.map(r2), ...end.map(r2)]);
     }
     this._heard(b, 40);

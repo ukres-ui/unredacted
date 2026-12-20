@@ -48,8 +48,10 @@ export class Game {
     this.mode = null;
     this.spec = null;
     this.settings.onChange((k, v) => { if (k === 'volume') this.audio.setVolume(v); });
-    this.input.onLockChange = (locked) => { if (!locked && this.state === 'play') this.pause(); };
+    this.input.onLockChange = (locked) => { if (!locked && (this.state === 'play' || this.state === 'dead') && !this.paused) this.pause(); };
     this._netHandlers();
+    // Menue-Klaenge: der Browser erlaubt Ton erst nach der ersten Eingabe
+    addEventListener('pointerdown', () => this.audio.resume(), { once: true });
   }
 
   async load() {
@@ -87,7 +89,7 @@ export class Game {
       this.ai = null;
       this.menu.progress(0.8, 'Figuren werden geladen …');
       await this.avatars.load();
-      await audioP;
+      await audioP.catch((e) => console.warn('Audio', e));
       this.audio.synthExtras();
       this.menu.progress(0.95, 'Shader werden vorbereitet …');
       this.engine.camera.position.set(0, 6, 22);
@@ -156,7 +158,7 @@ export class Game {
       }
       this.mode = MODES[w.mode];
       this.modeId = w.mode;
-      this.serverName = server.startsWith('offline') ? 'OFFLINE' : server.toUpperCase().replace('-', ' ');
+      this.serverName = server.startsWith('offline') ? 'OFFLINE' : server.startsWith('p-') ? 'RAUM ' + server.slice(2).split('?')[0].toUpperCase() : server.toUpperCase().replace('-', ' ');
     } catch (e) {
       this.menu.status('Fehler: ' + e.message);
       return;
@@ -247,8 +249,8 @@ export class Game {
       }
     } else if (k === 'kill') {
       const [, killer, vic, wi, head] = ev;
-      const wid = WEAPON_IDS[wi] || '';
-      if (wi >= 0) this.hud.killfeed(name(killer), name(vic), wid, head, killer === n.myId || vic === n.myId, killer === vic);
+      const wid = WEAPON_IDS[wi] || (killer === vic ? 'fall' : '');
+      if (wi >= 0 || killer === vic) this.hud.killfeed(name(killer), name(vic), wid, head, killer === n.myId || vic === n.myId, killer === vic);
       const kp = killer && killer !== n.myId ? this.avatars.map.get(killer)?.pos : killer === n.myId ? this.player.feet : null;
       if (vic === n.myId) {
         if (!this.player.dead) this.player.die();

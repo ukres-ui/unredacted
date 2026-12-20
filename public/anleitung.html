@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UNREDACTED – So spielst du mit Freunden</title>
+<style>
+  :root { --ink: #e9e6df; --dim: #8d8a83; --red: #d22a1e; --mono: Consolas, 'Cascadia Mono', 'Courier New', monospace; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(ellipse at 50% 0%, #1c1b19 0%, #050505 70%); color: var(--ink); font-family: var(--mono); line-height: 1.6; }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 22px 80px; }
+  .case { font-size: 12px; letter-spacing: 0.18em; color: var(--dim); }
+  h1 { font-size: clamp(34px, 7vw, 64px); letter-spacing: 0.08em; margin: 10px 0 6px; display: flex; gap: 14px; align-items: center; }
+  h1 .bar { flex: 1; height: 0.6em; background: #000; border: 1px solid #222; }
+  h2 { font-size: 15px; letter-spacing: 0.18em; color: #ffc24a; margin-top: 42px; border-bottom: 1px solid #2a2926; padding-bottom: 6px; }
+  .play { display: block; text-align: center; margin: 28px 0 8px; padding: 18px; border: 1px solid var(--red); color: var(--ink); text-decoration: none;
+    font-size: 18px; letter-spacing: 0.2em; background: rgba(210,42,30,0.12); }
+  .play:hover { background: rgba(210,42,30,0.25); }
+  .play::before { content: '● '; color: var(--red); }
+  ol { padding-left: 22px; } li { margin: 8px 0; }
+  .box { border-left: 3px solid var(--red); background: rgba(255,255,255,0.03); padding: 10px 14px; margin: 14px 0; }
+  .ok { border-left-color: #6fbf73; } .warn { border-left-color: #e0a040; }
+  kbd { border: 1px solid #555; border-bottom-width: 2px; padding: 0 6px; font-family: var(--mono); font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; } td { padding: 5px 4px; border-bottom: 1px solid #23221f; vertical-align: top; }
+  td:first-child { color: var(--dim); width: 38%; }
+  a { color: #ffc24a; }
+  .small { color: var(--dim); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="case">BEWEISMITTEL # 17-0412-B · ANLEITUNG</div>
+  <h1><span class="bar"></span>UNREDACTED<span class="bar"></span></h1>
+  <p>Bodycam-Shooter im Browser. So spielst du mit deinen Freunden zusammen auf einem eigenen Server – ohne Bots, wenn ihr wollt.</p>
+
+  <a class="play" href="./">ZUM SPIEL</a>
+  <p class="small" style="text-align:center">Diese Seite kannst du einfach weiterschicken.</p>
+
+  <h2>1 · WAS DU BRAUCHST</h2>
+  <ul>
+    <li>Einen <b>PC oder Laptop</b> (Windows, Mac oder Linux) mit <b>Maus und Tastatur</b>.</li>
+    <li>Den Browser <b>Chrome</b> oder <b>Edge</b> (Firefox geht meist auch).</li>
+    <li>Eine einigermaßen gute Grafikkarte. Beim ersten Start lädt das Spiel eine Weile (viele Modelle und Töne).</li>
+  </ul>
+  <div class="box warn"><b>Handy und Tablet:</b> Die Seite geht dort zwar auf, aber es gibt noch keine Touch-Steuerung. Zum Spielen braucht ihr im Moment Maus und Tastatur.</div>
+
+  <h2>2 · PRIVATEN RAUM AUFMACHEN (DU)</h2>
+  <ol>
+    <li>Auf <a href="./">ZUM SPIEL</a> klicken und warten, bis das Laden fertig ist.</li>
+    <li>Oben deinen <b>Namen</b> eintragen.</li>
+    <li><b>MIT FREUNDEN SPIELEN (PRIVATER RAUM)</b> klicken.</li>
+    <li>Spielmodus und Karte wählen. Den Haken <b>„Bots auffüllen“</b> leer lassen, dann seid ihr nur unter euch.</li>
+    <li><b>RAUM ERSTELLEN</b> → <b>LINK KOPIEREN</b> → den Link per WhatsApp, Discord oder so an deine Freunde schicken.</li>
+    <li><b>JETZT BEITRETEN</b> klicken, ins Bild klicken (dann ist die Maus im Spiel) – fertig.</li>
+  </ol>
+
+  <h2>3 · BEITRETEN (DEINE FREUNDE)</h2>
+  <ol>
+    <li>Den Link aus dem Chat anklicken. Das Spiel lädt direkt die richtige Karte.</li>
+    <li>Namen eintragen und auf den roten Knopf <b>RAUM … BEITRETEN</b> klicken.</li>
+    <li>Ins Bild klicken. Los geht’s.</li>
+  </ol>
+  <div class="box ok">Der Raum bleibt offen, solange jemand drin ist. Wer später kommt, nimmt einfach denselben Link.</div>
+
+  <h2>4 · DIE SPIELMODI</h2>
+  <table>
+    <tr><td>Team-Deathmatch</td><td>Zwei Teams, man wird nach 4 s wiederbelebt. Wer zuerst 50 Abschüsse hat, gewinnt. <b>Gut ab 2 Leuten.</b></td></tr>
+    <tr><td>Team-Runden</td><td>Ein Leben pro Runde. Angreifer sichern Ziel A oder B (<kbd>T</kbd> halten), Verteidiger halten dagegen. Sieg bei 7 Runden. Ohne Bots startet die Runde, sobald in beiden Teams jemand ist – bis dahin läuft man frei herum.</td></tr>
+    <tr><td>Jeder gegen jeden</td><td>Alle gegen alle, 25 Abschüsse gewinnen.</td></tr>
+  </table>
+  <p class="small">Team wechseln: <kbd>ESC</kbd> → TEAM WECHSELN. Bis 10 Spieler (Team-Runden) bzw. 12 Spieler (die anderen Modi) pro Raum.</p>
+
+  <h2>5 · STEUERUNG (DAS WICHTIGSTE)</h2>
+  <table>
+    <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Laufen · <kbd>Umschalt</kbd> Sprinten · <kbd>C</kbd> Ducken · <kbd>X</kbd> Hinlegen</td></tr>
+    <tr><td>Linke / rechte Maus</td><td>Schießen / Zielen</td></tr>
+    <tr><td><kbd>R</kbd></td><td>Nachladen (halten = Magazin prüfen)</td></tr>
+    <tr><td><kbd>Q</kbd> / <kbd>E</kbd></td><td>Um die Ecke spähen</td></tr>
+    <tr><td><kbd>1</kbd>–<kbd>4</kbd></td><td>Glock · AK-74M · Messer · Granate</td></tr>
+    <tr><td><kbd>F</kbd></td><td>Taschenlampe</td></tr>
+    <tr><td><kbd>M</kbd></td><td>Taktische Karte (zeigt keine Gegner)</td></tr>
+    <tr><td><kbd>Tab</kbd></td><td>Punkte · <kbd>H</kbd> alle Tasten</td></tr>
+  </table>
+
+  <h2>6 · WENN WAS NICHT KLAPPT</h2>
+  <ul>
+    <li><b>„Online-Server gerade nicht erreichbar“:</b> Kurz warten und <b>SERVER AKTUALISIEREN</b> drücken. Solange könnt ihr offline gegen Bots üben.</li>
+    <li><b>Ruckelt:</b> Im Menü unter EINSTELLUNGEN Texturqualität auf 1K, Schatten auf mittel, Render-Auflösung runter.</li>
+    <li><b>Maus bewegt die Sicht nicht:</b> Einmal ins Bild klicken.</li>
+    <li><b>Seite bleibt beim Laden hängen:</b> Mit <kbd>F5</kbd> neu laden, möglichst Chrome oder Edge nehmen.</li>
+  </ul>
+
+  <a class="play" href="./">ZUM SPIEL</a>
+</main>
+</body>
+</html>

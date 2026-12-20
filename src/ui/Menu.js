@@ -1,6 +1,8 @@
 import { CONTROLS } from './Hud.js';
-import { fetchRooms } from '../net/Net.js';
+import { fetchRooms, privateRoomId, newRoomCode, inviteLink, roomStatus } from '../net/Net.js';
 import { getMap } from '../shared/maps/index.js';
+import { SERVERS } from '../shared/Room.js';
+import { DEFAULTS } from '../core/Settings.js';
 
 // Titel, Pause, Tod und Unterseiten (Steuerung, Einstellungen, Quellen).
 const $ = (id) => document.getElementById(id);
@@ -46,6 +48,8 @@ export class Menu {
     $('btn-controls').onclick = () => this.panel('STEUERUNG', this.controlsHtml(), 'menu');
     $('btn-settings').onclick = () => this.settings('menu');
     $('btn-credits').onclick = () => this.panel('QUELLEN UND LIZENZEN', CREDITS, 'menu');
+    $('btn-friends').onclick = () => this.friends();
+    $('btn-guide').onclick = () => window.open('anleitung.html', '_blank');
     $('btn-resume').onclick = () => game.resume();
     $('btn-team').onclick = () => {
       if (!game.mode || !game.mode.teams) return;
@@ -60,11 +64,22 @@ export class Menu {
     nm.value = localStorage.getItem('unredacted.name') || 'Spieler' + Math.floor(100 + Math.random() * 900);
     nm.onchange = () => localStorage.setItem('unredacted.name', nm.value.trim().slice(0, 16));
     this.list = [];
+    this.note = '';          // dauerhafte Meldung (z. B. Verbindung verloren), bleibt nach dem Aktualisieren stehen
+    this.base = '';
+    this.refreshing = 0;
+    this.joining = false;
+    // solange noch geladen wird, gibt es nichts zu starten
+    $('btn-refresh').disabled = true;
+    $('btn-offline').disabled = true;
   }
 
   async refresh() {
-    $('lobby-status').textContent = 'Suche Server …';
+    const my = ++this.refreshing;
+    $('btn-refresh').disabled = true;
+    this._show('Suche Server …');
     const r = await fetchRooms();
+    if (my !== this.refreshing) return;     // eine neuere Suche läuft schon
+    $('btn-refresh').disabled = false;
     this.online = r.online;
     this.list = r.list;
     const box = $('servers');
@@ -72,37 +87,130 @@ export class Menu {
       const full = s.players >= s.max;
       return `<button class="srv" data-id="${esc(s.id)}" data-mode="${esc(s.mode)}" data-map="${esc(s.map || 'ruine')}" ${full ? 'disabled' : ''}>
         <span class="sn">${esc(s.name.toUpperCase())}</span><span class="sm">${esc((s.modeName || s.mode).toUpperCase())}<br><i>${esc(getMap(s.map).NAME.toUpperCase())}</i></span>
-        <span class="sp">${r.online ? `${s.players} SPIELER · ${s.bots || 0} BOTS` : 'OFFLINE MIT BOTS'}</span></button>`;
+        <span class="sp">${full ? 'VOLL' : SERVERS.find((x) => x.id === s.id)?.bots === false ? (r.online ? `${s.players} SPIELER · OHNE BOTS` : 'NUR ONLINE · OHNE BOTS') : r.online ? `${s.players} SPIELER · ${s.bots || 0} BOTS` : 'OFFLINE MIT BOTS'}</span></button>`;
     }).join('');
-    box.querySelectorAll('.srv').forEach((b) => { b.onclick = () => this.join(r.online ? b.dataset.id : `offline:${b.dataset.mode}:${b.dataset.map}`); });
-    $('lobby-status').textContent = r.online ? 'Server auswaehlen. Leere Plaetze fuellen Bots auf.'
-      : 'Kein Online-Server erreichbar - du spielst im Browser gegen Bots (gleiche Regeln, gleiche Karte).';
+    box.querySelectorAll('.srv').forEach((b) => {
+      const nb = SERVERS.find((x) => x.id === b.dataset.id)?.bots === false;
+      if (nb) b.classList.add('nobots');
+      b.onclick = () => {
+        if (nb && !r.online) { this._show('Server ohne Bots gehen nur online. Der Online-Server ist gerade nicht erreichbar.', true); return; }
+        this.join(r.online ? b.dataset.id : `offline:${b.dataset.mode}:${b.dataset.map}`);
+      };
+    });
+    this.base = r.online ? 'Server wählen. Server 1–4 füllen leere Plätze mit Bots auf, Server 5–7 sind nur für echte Spieler (ohne Bots).'
+      : 'Online-Server gerade nicht erreichbar. Du kannst trotzdem gegen Bots spielen (gleiche Regeln, gleiche Karte), oder oben „SERVER AKTUALISIEREN“ probieren.';
+    this._show(this.base, !r.online);
+    $('btn-friends').disabled = false;
+    this._invite();
   }
 
-  join(server) {
+  // zeigt Meldung (mit dauerhafter Notiz davor, falls vorhanden)
+  _show(t, warn) {
+    const el = $('lobby-status');
+    el.textContent = this.note && t !== this.note ? `${this.note} ${t}` : t;
+    el.classList.toggle('err', !!warn || !!this.note);
+  }
+
+  // Einladung aus dem Link (?room=abcde&mode=rounds&map=hof): grosser Beitreten-Knopf ueber der Serverliste
+  _invite() {
+    const q = new URLSearchParams(location.search);
+    const code = (q.get('room') || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const box = $('invite');
+    if (!code) { box.classList.add('hidden'); return; }
+    const mode = q.get('mode') || 'rounds', map = q.get('map') || 'ruine', bots = q.get('bots') === '1';
+    const modeName = { rounds: 'Team-Runden', tdm: 'Team-Deathmatch', ffa: 'Jeder gegen jeden' }[mode] || mode;
+    box.innerHTML = `<div class="iv-t">EINLADUNG IN RAUM <b>${esc(code.toUpperCase())}</b></div>
+      <div class="iv-s">${esc(modeName)} · ${esc(getMap(map).NAME)} · ${bots ? 'mit Bots' : 'ohne Bots'} · <span id="iv-n">…</span></div>
+      <button id="btn-invite">RAUM ${esc(code.toUpperCase())} BEITRETEN</button>`;
+    box.classList.remove('hidden');
+    $('btn-invite').onclick = () => {
+      if (!this.online) { this._show('Der Online-Server ist gerade nicht erreichbar. Später nochmal versuchen.', true); return; }
+      this.join(privateRoomId(code, mode, map, bots));
+    };
+    roomStatus(code, mode, map, bots).then((st) => { const n = $('iv-n'); if (n) n.textContent = st ? `${st.players} von ${st.max} Spielern drin` : 'Server nicht erreichbar'; });
+  }
+
+  // Privaten Raum anlegen: Modus, Karte, Bots waehlen -> Link zum Teilen
+  friends() {
+    const html = `<p>Du machst einen eigenen Raum auf. Nur wer den Link hat, kommt rein. Ohne Bots spielt ihr nur unter euch (bis 10 bzw. 12 Leute).</p>
+      <div class="row"><label>Spielmodus</label><select id="fr-mode"><option value="tdm">Team-Deathmatch (Wiederbeleben)</option><option value="rounds">Team-Runden (ein Leben, Ziele A/B)</option><option value="ffa">Jeder gegen jeden</option></select></div>
+      <div class="row"><label>Karte</label><select id="fr-map"><option value="hof">Der Hinterhof</option><option value="ruine">Die Ruine</option></select></div>
+      <div class="row"><label>Leere Plätze mit Bots auffüllen</label><input type="checkbox" id="fr-bots"></div>
+      <div class="buttons"><button id="fr-make">RAUM ERSTELLEN</button></div>
+      <div id="fr-out"></div>`;
+    this.panel('MIT FREUNDEN SPIELEN', html, 'menu');
+    $('fr-make').onclick = () => {
+      if (!this.online) { $('fr-out').innerHTML = '<p class="note">Kein Online-Server erreichbar. Private Räume gehen nur, wenn der Cloudflare-Server läuft (siehe Anleitung).</p>'; return; }
+      const code = newRoomCode(), mode = $('fr-mode').value, map = $('fr-map').value, bots = $('fr-bots').checked;
+      const link = inviteLink(code, mode, map, bots);
+      $('fr-out').innerHTML = `<p>Raum <b>${code.toUpperCase()}</b> ist bereit. Schick diesen Link an deine Freunde (WhatsApp, Discord …):</p>
+        <div class="row"><input id="fr-link" readonly value="${esc(link)}"></div>
+        <div class="buttons"><button id="fr-copy">LINK KOPIEREN</button><button id="fr-join">JETZT BEITRETEN</button></div>`;
+      $('fr-copy').onclick = async () => {
+        try { await navigator.clipboard.writeText(link); } catch (e) { $('fr-link').select(); document.execCommand('copy'); }
+        $('fr-copy').textContent = 'KOPIERT ✓';
+      };
+      $('fr-join').onclick = () => { history.replaceState(null, '', link); this.join(privateRoomId(code, mode, map, bots)); };
+    };
+  }
+
+  async join(server) {
+    if (this.joining) return;
+    this.joining = true;
+    this.note = '';
     const nm = $('name').value.trim().slice(0, 16) || 'Spieler';
     localStorage.setItem('unredacted.name', nm);
-    this.game.join(server, nm);
+    document.querySelectorAll('#servers .srv, #btn-offline').forEach((b) => { b.disabled = true; });
+    try { await this.game.join(server, nm); } finally {
+      this.joining = false;
+      $('btn-offline').disabled = false;
+      document.querySelectorAll('#servers .srv').forEach((b) => { b.disabled = false; });
+    }
   }
 
-  status(t) { $('lobby-status').textContent = t; }
+  // Meldungen aus Game.js; Fehler werden auf Deutsch erklärt und bleiben nach dem Aktualisieren stehen
+  status(t) {
+    if (/^Fehler: /.test(t)) {
+      const why = t.slice(8);
+      let msg;
+      if (/Verbindung fehlgeschlagen|Failed|NetworkError/i.test(why)) msg = 'Server nicht erreichbar. Er ist vielleicht gerade aus oder überlastet. Probier es später noch einmal oder übe offline gegen Bots.';
+      else if (/antwortet nicht|timeout/i.test(why)) msg = 'Der Server antwortet nicht (Zeitüberschreitung). Probier einen anderen Server oder übe offline gegen Bots.';
+      else msg = `Beitritt nicht möglich: ${why}`;
+      this.note = msg;
+      this._show(msg, true);
+    } else if (/verloren/.test(t)) {
+      this.note = 'Verbindung zum Server verloren, du bist zurück im Menü.';
+      this._show(this.note, true);
+    } else {
+      if (/^(Verbinde|Lade Karte)/.test(t)) this.note = '';
+      this._show(t, false);
+    }
+  }
 
   progress(f, label) {
     $('load-fill').style.width = `${Math.round(f * 100)}%`;
     if (label) $('load-label').textContent = label;
   }
   ready() {
+    $('btn-offline').disabled = false;
     $('load-wrap').classList.add('hidden');
     $('lobby').classList.remove('hidden');
     this.refresh();
   }
-  error(msg) { $('load-label').textContent = 'Fehler beim Laden: ' + msg; }
+  error(msg) {
+    $('load-label').textContent = `Fehler beim Laden: ${msg}. Seite neu laden (F5). Hilft das nicht, Grafik-Einstellungen senken oder anderen Browser probieren.`;
+    $('load-label').classList.add('err');
+  }
 
-  show(id) { for (const s of ['menu', 'pause', 'dead', 'panel']) $(s).classList.toggle('hidden', s !== id); }
+  show(id) {
+    for (const s of ['menu', 'pause', 'panel']) $(s).classList.toggle('hidden', s !== id);
+    // Team wechseln gibt es nur in Team-Modi
+    if (id === 'pause') $('btn-team').classList.toggle('hidden', !(this.game.mode && this.game.mode.teams));
+  }
   hideAll() { this.show('__none__'); }
 
   controlsHtml() {
-    return '<table>' + CONTROLS.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('') + '</table>'
+    return '<table>' + CONTROLS.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(v)}</td></tr>`).join('') + '</table>'
       + '<p class="note">Tipp: Ueberklettern klappt, wenn du auf ein Hindernis bis ca. 1,35 m Hoehe zulaeufst und Leertaste drueckst. Rutschen: sprinten und dann C.</p>';
   }
 
@@ -115,39 +223,60 @@ export class Menu {
 
   settings(back) {
     const s = this.game.settings;
-    const rows = [
-      ['textureMax', 'Texturqualitaet', 'select', [[4096, '4K Boden (viel Grafikspeicher)'], [2048, '2K (empfohlen)'], [1024, '1K (schwache Grafik)']], 'wirkt nach Neustart'],
-      ['renderScale', 'Render-Aufloesung', 'range', [0.5, 1, 0.05], (v) => `${Math.round(v * 100)} %`],
-      ['autoRes', 'Aufloesung automatisch senken, wenn es ruckelt', 'check'],
-      ['shadows', 'Schatten', 'select', [[0, 'aus'], [1, 'mittel'], [2, 'hoch']], 'wirkt nach Neustart'],
-      ['ao', 'Umgebungsverdeckung (realistische Schatten in Ecken, wirkt nach Neustart)', 'check'],
-      ['cameraLook', 'Bodycam-Look (dezent)', 'check'],
-      ['fov', 'Sichtfeld (vertikal)', 'range', [55, 80, 1], (v) => `${v}°`],
-      ['sensitivity', 'Mausempfindlichkeit', 'range', [0.3, 2.5, 0.05], (v) => v.toFixed(2)],
-      ['invertY', 'Maus Y umkehren', 'check'],
-      ['volume', 'Lautstaerke', 'range', [0, 1, 0.01], (v) => `${Math.round(v * 100)} %`],
-      ['dot', 'Mittelpunkt anzeigen (Hilfe, nicht realistisch)', 'check'],
-      ['freeAim', 'Freies Zielen (Waffe schwenkt etwas vor der Kamera)', 'check'],
-      ['hints', 'Hilfe beim Start anzeigen', 'check'],
+    const RESTART = 'Wirkt nach Neuladen der Seite';
+    // [Schlüssel, Beschriftung, Typ, Optionen, Anzeige-Funktion, Erklärung]
+    const groups = [
+      ['BILD', [
+        ['textureMax', 'Texturqualität', 'select', [[4096, '4K Boden (viel Grafikspeicher)'], [2048, '2K (empfohlen)'], [1024, '1K (schwache Grafik)']], null, RESTART],
+        ['shadows', 'Schatten', 'select', [[0, 'aus'], [1, 'mittel'], [2, 'hoch']], null, RESTART],
+        ['ao', 'Weiche Schatten in Ecken (Umgebungsverdeckung)', 'check', null, null, RESTART + ', kostet Leistung'],
+        ['renderScale', 'Render-Auflösung', 'range', [0.5, 1, 0.05], (v) => `${Math.round(v * 100)} %`, 'Niedriger = schneller, aber unschärfer'],
+        ['autoRes', 'Auflösung automatisch senken, wenn es ruckelt', 'check'],
+        ['cameraLook', 'Bodycam-Look (Zeitstempel, Rauschen, Randunschärfe)', 'check'],
+        ['fov', 'Sichtfeld (vertikal)', 'range', [55, 80, 1], (v) => `${v}°`, '68° entspricht etwa 100° horizontal bei 16:9'],
+      ]],
+      ['STEUERUNG', [
+        ['sensitivity', 'Mausempfindlichkeit', 'range', [0.3, 2.5, 0.05], (v) => v.toFixed(2)],
+        ['invertY', 'Maus Y umkehren', 'check'],
+        ['freeAim', 'Freies Zielen (Waffe schwenkt etwas vor der Kamera)', 'check'],
+      ]],
+      ['TON', [
+        ['volume', 'Lautstärke', 'range', [0, 1, 0.01], (v) => `${Math.round(v * 100)} %`],
+      ]],
+      ['ANZEIGE', [
+        ['dot', 'Mittelpunkt anzeigen (Zielhilfe, weniger realistisch)', 'check'],
+        ['hints', 'Tastenhilfe nach dem Start kurz einblenden', 'check', null, null, 'Mit H jederzeit ein- und ausschaltbar'],
+      ]],
     ];
-    let html = '';
-    for (const [k, label, type, opt, fmt] of rows) {
+    const rows = groups.flatMap((g) => g[1]);
+    const ctl = (r) => {
+      const [k, , type, opt, fmt] = r;
       const v = s.get(k);
-      if (type === 'select') html += `<div class="row"><label>${label}</label><select data-k="${k}">${opt.map(([val, t]) => `<option value="${val}" ${val == v ? 'selected' : ''}>${t}</option>`).join('')}</select>${fmt ? `<span class="val">${fmt}</span>` : ''}</div>`;
-      if (type === 'range') html += `<div class="row"><label>${label}</label><input type="range" data-k="${k}" min="${opt[0]}" max="${opt[1]}" step="${opt[2]}" value="${v}"><span class="val" data-v="${k}">${fmt(v)}</span></div>`;
-      if (type === 'check') html += `<div class="row"><label>${label}</label><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}></div>`;
+      if (type === 'select') return `<select data-k="${k}">${opt.map(([val, t]) => `<option value="${val}" ${val == v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+      if (type === 'range') return `<input type="range" data-k="${k}" min="${opt[0]}" max="${opt[1]}" step="${opt[2]}" value="${v}"><span class="val" data-v="${k}">${fmt(v)}</span>`;
+      return `<input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}>`;
+    };
+    let html = '';
+    for (const [title, list] of groups) {
+      html += `<h3>${title}</h3>`;
+      for (const r of list) html += `<div class="row"><label>${r[1]}${r[5] ? `<small>${r[5]}</small>` : ''}</label>${ctl(r)}</div>`;
     }
+    html += '<div class="buttons"><button id="btn-defaults">AUF STANDARD ZURÜCKSETZEN</button></div>';
     this.panel('EINSTELLUNGEN', html, back);
     const body = $('panel-body');
     body.querySelectorAll('[data-k]').forEach((el) => {
       const k = el.dataset.k;
       const row = rows.find((r) => r[0] === k);
       el.oninput = el.onchange = () => {
-        let v = el.type === 'checkbox' ? el.checked : Number(el.value);
+        const v = el.type === 'checkbox' ? el.checked : el.tagName === 'SELECT' ? Number(el.value) : Number(el.value);
         s.set(k, v);
         const vs = body.querySelector(`[data-v="${k}"]`);
         if (vs && typeof row[4] === 'function') vs.textContent = row[4](v);
       };
     });
+    $('btn-defaults').onclick = () => {
+      for (const r of rows) s.set(r[0], DEFAULTS[r[0]]);
+      this.settings(back);
+    };
   }
 }

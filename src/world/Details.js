@@ -97,6 +97,96 @@ const CATALOG = {
   ],
 };
 
+// Dritte Poly-Haven-Runde (tools/fetch_polyhaven_models3.py): zusaetzliche Moebel und Kleinkram je Raumart
+const EXTRA = {
+  wohnen: [
+    ['ph_painted_wooden_sofa', 2.0, 'maxXZ', 'wall', 0, 1, true], ['ph_GreenChair_01', 1.0, 'y', 'floor', 0, 1, true], ['ph_painted_wooden_chair_01', 0.95, 'y', 'floor', 0, 2, true],
+    ['ph_painted_wooden_chair_02', 1.1, 'y', 'floor', 0, 1, true], ['ph_WoodenTable_01', 0.62, 'y', 'floor', 0, 1, true], ['ph_round_wooden_table_02', 0.72, 'y', 'floor', 0, 1, true],
+    ['ph_modern_coffee_table_01', 0.4, 'y', 'floor', 0, 1, true], ['ph_side_table_tall_01', 0.7, 'y', 'wall', 0, 1, true], ['ph_wooden_display_shelves_01', 1.6, 'y', 'wall', 0, 1, true],
+    ['ph_vintage_grandfather_clock_01', 2.1, 'y', 'wall', 0, 1, true], ['ph_television_02', 0.4, 'y', 'edge', 0, 1, false], ['ph_cassette_player', 0.24, 'maxXZ', 'edge', 0, 1, false],
+    ['ph_standing_picture_frame_01', 0.22, 'y', 'edge', 0, 2, false], ['ph_potted_plant_04', 0.3, 'y', 'edge', 0, 2, false], ['ph_alarm_clock_01', 0.15, 'y', 'edge', 0, 1, false],
+  ],
+  schlafen: [
+    ['ph_vintage_day_bed', 1.95, 'maxXZ', 'wall', 0, 1, true], ['ph_painted_wooden_cabinet_02', 2.3, 'y', 'wall', 0, 1, true], ['ph_painted_wooden_stool', 0.5, 'y', 'floor', 0, 1, false],
+    ['ph_side_table_tall_01', 0.65, 'y', 'wall', 0, 1, true], ['ph_alarm_clock_01', 0.15, 'y', 'edge', 0, 1, false], ['ph_standing_picture_frame_01', 0.22, 'y', 'edge', 0, 1, false],
+    ['ph_vintage_crutches_01', 1.5, 'y', 'wall', 0, 1, false], ['ph_potted_plant_04', 0.3, 'y', 'edge', 0, 1, false],
+  ],
+  kinder: [
+    ['ph_SchoolDesk_01', 0.8, 'y', 'floor', 0, 2, true], ['ph_SchoolChair_01', 0.9, 'y', 'floor', 0, 2, true], ['ph_painted_wooden_stool', 0.45, 'y', 'floor', 0, 1, false],
+    ['ph_painted_wooden_bench', 1.1, 'maxXZ', 'wall', 0, 1, true], ['ph_cassette_player', 0.24, 'maxXZ', 'edge', 0, 1, false], ['ph_standing_picture_frame_01', 0.22, 'y', 'edge', 0, 1, false],
+  ],
+  kueche: [
+    ['ph_painted_wooden_table', 1.6, 'maxXZ', 'floor', 0, 1, true], ['ph_painted_wooden_chair_01', 0.9, 'y', 'floor', 1, 3, true], ['ph_painted_wooden_stool', 0.5, 'y', 'floor', 0, 1, false],
+    ['ph_painted_wooden_cabinet_02', 2.1, 'y', 'wall', 0, 1, true], ['ph_wooden_bucket_02', 0.3, 'y', 'floor', 0, 1, false], ['ph_watering_can_metal_01', 0.35, 'maxXZ', 'floor', 0, 1, false],
+    ['ph_alarm_clock_01', 0.15, 'y', 'edge', 0, 1, false], ['ph_plastic_jerrycan', 0.33, 'y', 'edge', 0, 1, false],
+  ],
+  bad: [
+    ['ph_wooden_bucket_02', 0.3, 'y', 'edge', 0, 1, false], ['ph_painted_wooden_stool', 0.45, 'y', 'floor', 0, 1, false], ['ph_watering_can_metal_01', 0.35, 'maxXZ', 'edge', 0, 1, false],
+  ],
+  flur: [
+    ['ph_painted_wooden_bench', 1.1, 'maxXZ', 'wall', 0, 1, true], ['ph_painted_wooden_chair_01', 0.9, 'y', 'edge', 0, 1, false], ['ph_wooden_bucket_02', 0.3, 'y', 'edge', 0, 1, false],
+    ['ph_vintage_crutches_01', 1.5, 'y', 'wall', 0, 1, false], ['ph_potted_plant_04', 0.3, 'y', 'edge', 0, 1, false], ['ph_side_table_tall_01', 0.7, 'y', 'wall', 0, 1, true],
+  ],
+  treppe: [
+    ['ph_wooden_bucket_02', 0.3, 'y', 'edge', 0, 1, false], ['ph_rusted_spade_01', 1.1, 'y', 'wall', 0, 1, false], ['ph_plastic_jerrycan', 0.33, 'y', 'edge', 0, 1, false],
+  ],
+  kiosk: [
+    ['ph_steel_frame_shelves_03', 2.1, 'y', 'wall', 0, 1, true], ['ph_painted_wooden_table', 1.7, 'maxXZ', 'wall', 0, 1, true], ['ph_painted_wooden_stool', 0.5, 'y', 'floor', 0, 1, false],
+    ['ph_television_02', 0.4, 'y', 'edge', 0, 1, false], ['ph_cassette_player', 0.24, 'maxXZ', 'edge', 0, 1, false], ['ph_alarm_clock_01', 0.15, 'y', 'edge', 0, 1, false],
+  ],
+  lager: [
+    ['ph_steel_frame_shelves_03', 2.1, 'y', 'wall', 0, 1, true], ['ph_wine_barrel_01', 0.85, 'y', 'edge', 0, 1, true], ['ph_Barrel_02', 0.85, 'y', 'edge', 0, 1, true],
+    ['ph_wooden_ladder', 1.7, 'y', 'wall', 0, 1, false], ['ph_wooden_bucket_02', 0.3, 'y', 'edge', 0, 2, false], ['ph_plastic_jerrycan', 0.33, 'y', 'edge', 0, 2, false],
+    ['ph_small_lpg_tank', 0.6, 'y', 'edge', 0, 1, false], ['ph_rusted_wheel_rim_01', 0.4, 'maxXZ', 'floor', 0, 1, false], ['ph_tire_pump', 0.55, 'y', 'floor', 0, 1, false],
+    ['ph_painted_wooden_chair_01', 0.9, 'y', 'edge', 0, 1, false], ['ph_wooden_display_shelves_01', 1.6, 'y', 'wall', 0, 1, true],
+  ],
+  wasch: [
+    ['ph_wooden_bucket_02', 0.3, 'y', 'floor', 1, 2, false], ['ph_watering_can_metal_01', 0.35, 'maxXZ', 'floor', 0, 1, false], ['ph_plastic_jerrycan', 0.33, 'y', 'edge', 0, 1, false],
+    ['ph_painted_wooden_bench', 1.1, 'maxXZ', 'wall', 0, 1, true], ['ph_painted_wooden_stool', 0.45, 'y', 'floor', 0, 1, false], ['ph_steel_frame_shelves_03', 2.0, 'y', 'wall', 0, 1, true],
+  ],
+  werkstatt: [
+    ['ph_painted_wooden_table', 1.7, 'maxXZ', 'wall', 1, 1, true], ['ph_WoodenTable_01', 0.62, 'y', 'floor', 0, 1, true], ['ph_painted_wooden_stool', 0.55, 'y', 'floor', 1, 2, false],
+    ['ph_metal_stool_02', 0.46, 'y', 'floor', 1, 2, false], ['ph_steel_frame_shelves_03', 2.1, 'y', 'wall', 1, 2, true], ['ph_wooden_ladder', 1.7, 'y', 'wall', 0, 1, false],
+    ['ph_rusted_spade_01', 1.1, 'y', 'wall', 0, 1, false], ['ph_tire_pump', 0.55, 'y', 'floor', 0, 1, false], ['ph_rusted_wheel_rim_01', 0.4, 'maxXZ', 'floor', 1, 2, false],
+    ['ph_small_lpg_tank', 0.6, 'y', 'edge', 0, 1, false], ['ph_plastic_jerrycan', 0.33, 'y', 'edge', 1, 2, false], ['ph_wooden_bucket_02', 0.3, 'y', 'edge', 1, 2, false],
+    ['ph_Barrel_02', 0.85, 'y', 'edge', 1, 1, true], ['ph_security_light', 0.4, 'maxXZ', 'floor', 0, 1, false], ['ph_cassette_player', 0.24, 'maxXZ', 'edge', 0, 1, false],
+  ],
+  buero: [
+    ['ph_painted_wooden_table', 1.6, 'maxXZ', 'wall', 0, 1, true], ['ph_painted_wooden_chair_02', 1.1, 'y', 'floor', 1, 2, true], ['ph_television_02', 0.4, 'y', 'edge', 0, 1, false],
+    ['ph_alarm_clock_01', 0.15, 'y', 'edge', 0, 1, false], ['ph_steel_frame_shelves_03', 2.0, 'y', 'wall', 0, 1, true], ['ph_standing_picture_frame_01', 0.22, 'y', 'edge', 0, 1, false],
+  ],
+  durchfahrt: [
+    ['ph_wooden_bucket_02', 0.3, 'y', 'edge', 0, 1, false], ['ph_rusted_wheel_rim_01', 0.4, 'maxXZ', 'floor', 0, 1, false], ['ph_Barrel_02', 0.85, 'y', 'edge', 0, 1, true],
+    ['ph_plastic_jerrycan', 0.33, 'y', 'edge', 0, 1, false],
+  ],
+  hof: [
+    ['ph_wine_barrel_01', 0.85, 'y', 'edge', 1, 2, true], ['ph_Barrel_02', 0.85, 'y', 'edge', 1, 2, true], ['ph_planter_box_01', 0.4, 'y', 'edge', 1, 2, false],
+    ['ph_planter_pot_clay', 0.22, 'y', 'edge', 1, 3, false], ['ph_wooden_bucket_02', 0.3, 'y', 'floor', 1, 2, false], ['ph_wooden_ladder', 1.7, 'y', 'wall', 1, 1, false],
+    ['ph_painted_wooden_bench', 1.1, 'maxXZ', 'wall', 1, 1, true], ['ph_painted_wooden_chair_01', 0.9, 'y', 'floor', 1, 2, false], ['ph_round_wooden_table_02', 0.72, 'y', 'floor', 0, 1, true],
+    ['ph_rusted_wheel_rim_01', 0.4, 'maxXZ', 'floor', 1, 2, false], ['ph_rusted_spade_01', 1.1, 'y', 'edge', 0, 1, false], ['ph_watering_can_metal_01', 0.35, 'maxXZ', 'floor', 0, 2, false],
+    ['ph_garden_hose_wall_mounted_01', 0.5, 'maxXZ', 'hang', 0, 1, false], ['ph_security_light', 0.4, 'maxXZ', 'hang', 0, 1, false], ['ph_small_lpg_tank', 0.6, 'y', 'edge', 0, 1, false],
+    ['ph_plastic_jerrycan', 0.33, 'y', 'edge', 1, 2, false], ['ph_tire_pump', 0.55, 'y', 'floor', 0, 1, false],
+  ],
+  gasse: [
+    ['ph_wine_barrel_01', 0.85, 'y', 'edge', 0, 1, true], ['ph_Barrel_02', 0.85, 'y', 'edge', 1, 1, true], ['ph_rusted_wheel_rim_01', 0.4, 'maxXZ', 'floor', 1, 2, false],
+    ['ph_wooden_bucket_02', 0.3, 'y', 'floor', 0, 2, false], ['ph_planter_pot_clay', 0.22, 'y', 'edge', 0, 2, false], ['ph_security_light', 0.4, 'maxXZ', 'hang', 0, 1, false],
+    ['ph_painted_wooden_chair_02', 1.1, 'y', 'floor', 0, 1, false], ['ph_plastic_jerrycan', 0.33, 'y', 'edge', 0, 2, false],
+  ],
+};
+for (const k in EXTRA) (CATALOG[k] ||= []).push(...EXTRA[k]);
+
+// Sketchfab-Modelle (CC-BY, siehe CREDITS.md)
+const SK = {
+  wohnen: [['sk_armchair', 0.95, 'y', 'wall', 0, 1, true]],
+  hof: [['sk_trashcan', 0.9, 'y', 'edge', 1, 2, false]],
+  gasse: [['sk_trashcan', 0.9, 'y', 'edge', 1, 2, false]],
+  flur: [['sk_trashcan', 0.9, 'y', 'edge', 0, 1, false], ['sk_old_radiator', 0.6, 'y', 'wall', 0, 1, false]],
+  kueche: [['sk_trashcan', 0.9, 'y', 'edge', 0, 1, false]],
+  lager: [['sk_old_radiator', 0.6, 'y', 'wall', 0, 1, false]],
+  werkstatt: [['sk_old_radiator', 0.6, 'y', 'wall', 0, 1, false]],
+};
+for (const k in SK) (CATALOG[k] ||= []).push(...SK[k]);
+
 export function clutterModels(M) {
   const s = new Set();
   if (!M.ROOMS) return s;
@@ -146,7 +236,7 @@ export class Details {
   build() {
     if (!this.M.ROOMS || !this.M.WALL_LIST) return;
     const L = this.L;
-    const tint = (base, color, rough) => { const m = (base || new THREE.MeshStandardMaterial()).clone(); m.color = new THREE.Color(color); if (rough != null) m.roughness = rough; return m; };
+    const tint = (base, color, rough) => { const m = (base || new THREE.MeshStandardMaterial()).clone(); m.onBeforeCompile = base?.onBeforeCompile; m.customProgramCacheKey = base?.customProgramCacheKey; m.color = new THREE.Color(color); if (rough != null) m.roughness = rough; return m; };
     this.mats = {
       plaster: L.mats.plaster || L.mats.ceiling,
       wallpaper: L.mats.wallpaper || L.mats.plaster,
@@ -256,7 +346,7 @@ export class Details {
             const rr = side > 0 ? rA : rB;
             if (!rr || !LIVING.has(rr[5])) continue;
             const sx = h1 + fw + 0.12;
-            if (sx + 0.08 > w.b) continue;
+            if (sx + 0.08 > w.b || w.holes.some(([g0, g1]) => sx + 0.08 > g0 && sx < g1)) continue;
             const off = w.mat === 'brick' ? 0.015 : 0;
             const qa = side * (ht + off), qb = side * (ht + off + 0.012);
             WB('plastic', sx, sx + 0.08, u + 1.02, u + 1.1, Math.min(qa, qb), Math.max(qa, qb));

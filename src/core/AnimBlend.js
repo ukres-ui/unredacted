@@ -88,6 +88,9 @@ export class AnimBlend {
   playOnce(name, { fadeIn = 0.06, fadeOut = 0.15, rate = 1, start = 0, end = -1, hold = false, onEnd = null } = {}) {
     const a = this._action(name, start, end);
     if (!a) return null;
+    // gleicher Clip nochmal (z. B. Dauerfeuer): die alte Ausblend-Kopie darf die neu gestartete Action nicht abwuergen
+    this.dyingOnce = this.dyingOnce.filter((o) => o.action !== a);
+    if (this.once && this.once.action === a) this.once = null;
     if (this.once) { this.once.dying = true; this.once.fadeOut = Math.max(0.04, fadeIn); this.dyingOnce.push(this.once); }
     a.reset();
     a.setLoop(THREE.LoopOnce, 1);
@@ -121,7 +124,7 @@ export class AnimBlend {
         this.once = null;
         if (o.onEnd) o.onEnd();
       } else {
-        o.weight = Math.min(1, o.weight + dt / o.fadeIn);
+        o.weight = o.fadeIn > 0.001 ? Math.min(1, o.weight + dt / o.fadeIn) : 1;
         ow = o.weight;
       }
     }

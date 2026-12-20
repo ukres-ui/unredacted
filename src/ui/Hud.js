@@ -3,6 +3,7 @@
 import { TEAM_NAME } from '../shared/Room.js';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
 const WNAME = { g17: 'GLOCK', ak74m: 'AK-74M', knife: 'MESSER', m67: 'GRANATE', fall: 'STURZ' };
 
 export const CONTROLS = [
@@ -19,7 +20,7 @@ export class Hud {
   constructor(game) {
     this.game = game;
     this.el = { hud: $('hud'), osd: $('osd'), time: $('osd-time'), date: $('osd-date'), ammo: $('ammo'), aw: $('ammo-weapon'), ac: $('ammo-count'),
-      hint: $('hint'), damage: $('damage'), fade: $('fade'), dot: $('dot'), hotbar: $('hotbar'), slots: $('hb-slots'), status: $('hb-status'),
+      hint: $('hint'), damage: $('damage'), fade: $('fade'), dot: $('dot'), hotbar: $('hotbar'), slots: $('hb-slots'), vitals: $('vitals'),
       feed: $('feed'), banner: $('banner'), mode: $('osd-mode'), round: $('round'), ra: $('r-a'), rb: $('r-b'), rt: $('r-time'), ri: $('r-info'),
       kf: $('killfeed'), secure: $('secure'), secL: $('secure-l'), secF: $('secure-fill'), spec: $('spec'), hit: $('hitmark'),
       board: $('board'), boardT: $('board-title'), boardB: $('board-body') };
@@ -32,13 +33,25 @@ export class Hud {
     this.m = null;
     this.tl = 0;
     this.secT = 0;
+    this.vitalsKey = '';
   }
 
   show(v) {
     this.el.hud.classList.toggle('hidden', !v);
     this.el.osd.classList.toggle('hidden', !v || !this.game.settings.get('cameraLook'));
     if (v) this.hintUntil = performance.now() / 1000 + 14;
-    if (!v) { this.el.kf.innerHTML = ''; this.kills = []; }
+    if (!v) {
+      // beim Verlassen alles zuruecksetzen, damit beim naechsten Beitritt keine alten Daten stehen
+      this.el.kf.innerHTML = ''; this.kills = [];
+      this.el.feed.innerHTML = ''; this.feedItems = [];
+      this.el.board.classList.add('hidden');
+      this.el.secure.classList.remove('show');
+      this.el.spec.textContent = '';
+      this.el.hint.textContent = '';
+      this.m = null;
+      this.showHelp = false;
+      this.lastSec = -1;
+    }
   }
 
   toggleHelp() { this.showHelp = !this.showHelp; this.hintUntil = 0; }
@@ -101,15 +114,15 @@ export class Hud {
 
   _board() {
     const m = this.m, g = this.game;
-    if (!m) return;
-    const row = (e) => `<tr class="${e[0] === g.net.myId ? 'me' : ''}${e[6] ? '' : ' dead'}"><td>${esc(e[1])}${e[3] ? ' <i>BOT</i>' : ''}</td><td>${e[4]}</td><td>${e[5]}</td><td>${e[7]}</td><td>${e[3] ? '' : e[8] + ' ms'}</td></tr>`;
+    if (!m) { this.el.boardB.innerHTML = '<p class="empty">Warte auf Daten vom Server …</p>'; return; }
+    const row = (e) => `<tr class="${e[0] === g.net.myId ? 'me' : ''}${e[6] ? '' : ' dead'}"><td>${esc(e[1])}${e[3] ? ' <i>BOT</i>' : ''}</td><td>${e[4]}</td><td>${e[5]}</td><td>${e[7]}</td><td>${e[3] ? '–' : e[8] + ' ms'}</td></tr>`;
     const head = '<tr><th>NAME</th><th>ABSCH.</th><th>TODE</th><th>PUNKTE</th><th>PING</th></tr>';
     const sort = (a, b) => b[7] - a[7] || b[4] - a[4];
     let html = '';
     if (m.mode === 'ffa') html = `<table>${head}${m.list.slice().sort(sort).map(row).join('')}</table>`;
     else for (const t of ['A', 'B']) html += `<h3 class="t${t}">${TEAM_NAME[t]}${m.mode === 'rounds' ? ' · ' + m.sc[t] : ''}${g.myTeam === t ? ' (DEIN TEAM)' : ''}</h3><table>${head}${m.list.filter((e) => e[2] === t).sort(sort).map(row).join('')}</table>`;
     this.el.boardT.textContent = `${g.serverName || ''} · ${g.mode ? g.mode.name.toUpperCase() : ''} · ${g.level.M.NAME.toUpperCase()}`;
-    this.el.boardB.innerHTML = html;
+    this.el.boardB.innerHTML = html + '<p class="foot">Tab loslassen zum Schließen · ausgegraut = ausgeschaltet</p>';
   }
 
   update(dt) {
@@ -118,10 +131,10 @@ export class Hud {
     const sec = Math.floor(now);
     if (sec !== this.lastSec) {
       this.lastSec = sec;
-      const t = new Date(Date.UTC(2026, 10, 28, 23, 41, 0) + (now - (g.startTime || now)) * 1000);
-      const pad = (n) => String(n).padStart(2, '0');
-      this.el.time.textContent = `${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}:${pad(t.getUTCSeconds())}`;
-      this.el.date.textContent = `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
+      // echte Systemzeit als Bodycam-Zeitstempel (lokale Zeit des Spielers)
+      const t = new Date();
+      this.el.time.textContent = `${pad(t.getHours())}:${pad(t.getMinutes())}:${pad(t.getSeconds())}`;
+      this.el.date.textContent = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
       // Rundenzeit
       if (this.m) {
         const left = Math.max(0, Math.round(this.tl - (now - this.tlAt)));
@@ -133,7 +146,13 @@ export class Hud {
     this.el.osd.classList.toggle('hidden', !(g.state === 'play' || g.state === 'dead') || !g.settings.get('cameraLook'));
     this.el.dot.style.display = g.settings.get('dot') && !p.aiming && !p.dead ? 'block' : 'none';
     const cur = w.current;
-    if (cur) { this.el.aw.textContent = cur.name; this.el.ac.textContent = cur.hud; }
+    if (cur) {
+      this.el.aw.textContent = cur.name; this.el.ac.textContent = cur.hud;
+      // Magazin fast leer: Zahl wird hell/rot, damit man es im Gefecht sieht
+      const lowAmmo = cur.mag !== undefined && cur.mag <= 4;
+      this.el.ammo.classList.toggle('low', lowAmmo);
+      this.el.ammo.classList.toggle('empty', cur.mag === 0);
+    }
     this.el.ammo.classList.toggle('show', now < w.hudUntil && !p.dead);
     this._hotbar(now);
     const st = g.serverName ? `${g.serverName} · ${g.mode ? g.mode.short : ''}` : '';
@@ -162,7 +181,26 @@ export class Hud {
     const helpOn = this.showHelp || (now < this.hintUntil && g.settings.get('hints'));
     const txt = helpOn ? CONTROLS.map(([k, v]) => `${k.padEnd(16)} ${v}`).join('\n') : '';
     if (this.el.hint.textContent !== txt) this.el.hint.textContent = txt;
+    this._vitals();
     this.el.damage.style.opacity = Math.min(1, p.damageFlash * 0.7).toFixed(3);
+  }
+
+  // Lebenszustand: nur sichtbar, wenn etwas nicht stimmt (sonst bleibt das Bild frei wie bei einer echten Bodycam)
+  _vitals() {
+    const g = this.game, p = g.player;
+    let txt = '', cls = '';
+    if (!p.dead && g.state === 'play') {
+      const hp = Math.max(0, Math.round(p.health));
+      const bleed = g.medical && g.medical.bleeding;
+      if (hp < 35) { txt = `KRITISCH · ${hp}`; cls = 'crit'; }
+      else if (hp < 70) { txt = `VERLETZT · ${hp}`; cls = 'hurt'; }
+      if (bleed) { txt += (txt ? ' · ' : '') + 'BLUTUNG'; cls = 'crit'; }
+    }
+    const key = txt + '|' + cls;
+    if (key === this.vitalsKey) return;
+    this.vitalsKey = key;
+    this.el.vitals.textContent = txt;
+    this.el.vitals.className = cls;
   }
 
   _hotbar(now) {
@@ -173,7 +211,7 @@ export class Hud {
     const items = w.list.map((it, i) => {
       const name = it.id === 'g17' ? 'GLOCK 17' : it.id === 'ak74m' ? 'AK-74M' : it.count !== undefined ? 'M67' : 'MESSER';
       const cnt = it.mag !== undefined ? `${it.mag}/${it.reserve}` : it.count !== undefined ? `x${it.count}` : '';
-      const empty = it.count !== undefined && it.count <= 0;
+      const empty = (it.count !== undefined && it.count <= 0) || (it.mag !== undefined && it.mag <= 0 && !(it.reserve > 0));
       return { i, name, cnt, empty, on: i === w.index };
     });
     const key = JSON.stringify(items);
@@ -181,7 +219,6 @@ export class Hud {
       this.slotKey = key;
       this.el.slots.innerHTML = items.map((s) => `<div class="hb${s.on ? ' on' : ''}${s.empty ? ' empty' : ''}"><span class="k">${s.i + 1}</span><span class="n">${s.name}</span><span class="c">${s.cnt || '&nbsp;'}</span></div>`).join('');
     }
-    if (this.el.status.innerHTML !== '') this.el.status.innerHTML = '';
   }
 
   feed(text) {

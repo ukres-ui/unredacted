@@ -31,8 +31,15 @@ const TEX = {
       const dx = x / s - 0.5, dy = y / s - 0.5;
       const r = Math.sqrt(dx * dx + dy * dy) * 2;
       let n = 0, a = 1, f = 3;
-      for (let o = 0; o < 4; o++) { n += a * noise2(Math.floor(x * f / s * 8) / 8, Math.floor(y * f / s * 8) / 8, o); a *= 0.5; f *= 2; }
-      const v = Math.max(0, 1 - r) * (0.55 + 0.45 * n / 1.9);
+      // weich interpolierter Wertrauschen (statt Bloecken): Rauch wirkt wolkig, nicht pixelig
+      for (let o = 0; o < 4; o++) {
+        const gx = x * f / s, gy = y * f / s, ix = Math.floor(gx), iy = Math.floor(gy);
+        let fx = gx - ix, fy = gy - iy; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+        const a0 = noise2(ix, iy, o), a1 = noise2(ix + 1, iy, o), b0 = noise2(ix, iy + 1, o), b1 = noise2(ix + 1, iy + 1, o);
+        n += a * ((a0 + (a1 - a0) * fx) * (1 - fy) + (b0 + (b1 - b0) * fx) * fy);
+        a *= 0.5; f *= 2;
+      }
+      const v = Math.max(0, 1 - r) * (0.3 + 0.7 * Math.min(1, n / 1.0));
       const i = (y * s + x) * 4;
       img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
       img.data[i + 3] = Math.min(255, v * v * 330);
@@ -41,20 +48,25 @@ const TEX = {
     // weicher machen
     g.filter = 'blur(3px)'; g.drawImage(g.canvas, 0, 0);
   }),
-  flash: () => canvasTex(128, (g, s) => {
+  // Muendungsfeuer: weiss-heisser Kern, orange Hof und ungleichmaessige, spitz zulaufende Gasstrahlen
+  // (additiv gemalt, damit sich ueberlappende Strahlen aufhellen wie echtes Muendungsgas)
+  flash: () => canvasTex(256, (g, s) => {
     g.translate(s / 2, s / 2);
-    const r = g.createRadialGradient(0, 0, 0, 0, 0, s / 2);
-    r.addColorStop(0, 'rgba(255,250,235,1)'); r.addColorStop(0.15, 'rgba(255,215,140,0.95)'); r.addColorStop(0.45, 'rgba(255,140,40,0.35)'); r.addColorStop(1, 'rgba(255,90,0,0)');
-    g.fillStyle = r;
-    // sternfoermige Zacken
-    g.beginPath();
-    const n = 9;
-    for (let i = 0; i <= n * 2; i++) {
-      const a = (i / (n * 2)) * Math.PI * 2;
-      const rr = (i % 2 === 0 ? 0.5 : 0.2 + Math.random() * 0.1) * s;
-      g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    g.globalCompositeOperation = 'lighter';
+    const nR = 7 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < nR; i++) {
+      const a = (i / nR) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+      const len = s * (0.26 + Math.random() * 0.22), w = s * (0.035 + Math.random() * 0.04);
+      g.save(); g.rotate(a);
+      const lg = g.createLinearGradient(0, 0, len, 0);
+      lg.addColorStop(0, 'rgba(255,205,120,0.85)'); lg.addColorStop(0.5, 'rgba(255,140,50,0.4)'); lg.addColorStop(1, 'rgba(255,90,10,0)');
+      g.fillStyle = lg;
+      g.beginPath(); g.moveTo(0, -w); g.quadraticCurveTo(len * 0.5, -w * 0.6, len, 0); g.quadraticCurveTo(len * 0.5, w * 0.6, 0, w); g.closePath(); g.fill();
+      g.restore();
     }
-    g.fill();
+    let r = g.createRadialGradient(0, 0, 0, 0, 0, s * 0.3);
+    r.addColorStop(0, 'rgba(255,255,245,1)'); r.addColorStop(0.18, 'rgba(255,225,160,0.9)'); r.addColorStop(0.5, 'rgba(255,140,45,0.32)'); r.addColorStop(1, 'rgba(255,80,0,0)');
+    g.fillStyle = r; g.beginPath(); g.arc(0, 0, s * 0.3, 0, Math.PI * 2); g.fill();
   }),
   hole: () => canvasTex(64, (g, s) => {
     const c = s / 2;
@@ -250,7 +262,7 @@ class Particles {
       this.size[i] = this.size0[i] + (this.size1[i] - this.size0[i]) * Math.sqrt(k);
       const fadeIn = Math.min(1, k * 8);
       const a = this.alpha0[i] * fadeIn * (1 - k) * (1 - k * 0.3);
-      this.col.set([this.colors[b], this.colors[b + 1], this.colors[b + 2], a], i * 4);
+      const c4 = i * 4; this.col[c4] = this.colors[b]; this.col[c4 + 1] = this.colors[b + 1]; this.col[c4 + 2] = this.colors[b + 2]; this.col[c4 + 3] = a;
       this.rot[i] += dt * 0.25;
       i++;
     }
@@ -504,7 +516,7 @@ export class Effects {
       this.game.engine.scene.add(m);
       obj.attach(m);
       this.decals.push(m);
-      if (this.decals.length > 120) { const old = this.decals.shift(); old.removeFromParent(); }
+      if (this.decals.length > 120) { const old = this.decals.shift(); old.removeFromParent(); if (old.geometry !== this.decalGeo) old.geometry.dispose(); }
       return;
     }
     const i = this.holeN % 400;
@@ -531,7 +543,7 @@ export class Effects {
     this.game.engine.scene.add(m);
     if (obj) obj.attach(m);
     this.decals.push(m);
-    if (this.decals.length > 220) { const old = this.decals.shift(); old.removeFromParent(); }
+    if (this.decals.length > 220) { const old = this.decals.shift(); old.removeFromParent(); if (old.geometry !== this.decalGeo) old.geometry.dispose(); }
   }
 
   blood(point, dir, strength = 1) {
@@ -635,6 +647,7 @@ export class Effects {
     this.explosion(V);
     this._chunks(V, 1);
     this.bloodPool(new THREE.Vector3(0, 0.2, 60));
+    if (!this.poolMat) this.poolMat = new THREE.MeshStandardMaterial({ map: this.tex.blood, color: 0x6a0606, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, roughness: 0.15, metalness: 0 });
     const add = (mat, geo) => group.add(new THREE.Mesh(geo || this.decalGeo, mat));
     add(this.chunkMat, this.chunkGeo);
     add(this.poolMat || this.bloodMat);

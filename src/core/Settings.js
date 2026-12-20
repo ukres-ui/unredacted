@@ -25,6 +25,11 @@ export class Settings {
       // Umstellung Runde 3: 4K-Texturen haben 4-GB-Grafikkarten ueberfordert -> einmalig auf 2K
       if (!s._v3) { if (s.textureMax === 4096) s.textureMax = 2048; s._v3 = true; }
       Object.assign(this.values, s);
+      // kaputte/manipulierte Werte abfangen (renderScale 0 oder fov 0 wuerden das Bild zerstoeren)
+      const clamp = (k, lo, hi) => { const v = this.values[k]; if (typeof v !== 'number' || !Number.isFinite(v)) this.values[k] = DEFAULTS[k]; else this.values[k] = Math.min(hi, Math.max(lo, v)); };
+      if ('renderScale' in DEFAULTS) clamp('renderScale', 0.5, 1.5);
+      if ('fov' in DEFAULTS) clamp('fov', 50, 110);
+      if ('volume' in DEFAULTS) clamp('volume', 0, 1);
     } catch (e) { /* egal */ }
     this.listeners = [];
   }

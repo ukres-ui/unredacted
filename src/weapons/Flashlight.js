@@ -39,7 +39,7 @@ export class Flashlight {
     this.game = game;
     this.on = false;
     const s = game.engine.scene;
-    this.spot = new THREE.SpotLight(0xf4f6ff, 0, 75, 0.42, 0.5, 2);
+    this.spot = new THREE.SpotLight(0xf4f6ff, 0, 75, 0.42, 0.85, 2);   // Penumbra 0.85: weicher Kegelrand statt harter Kante
     this.spot.map = beamTexture();
     this.spot.castShadow = true;
     this.spot.shadow.mapSize.set(1024, 1024);
@@ -57,9 +57,10 @@ export class Flashlight {
     geo.rotateX(Math.PI / 2);
     this.coneMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-      uniforms: { uOpacity: { value: 0 } },
-      vertexShader: 'varying float vZ; varying vec3 vN; varying vec3 vV; void main(){ vZ = -position.z; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-      fragmentShader: 'uniform float uOpacity; varying float vZ; varying vec3 vN; varying vec3 vV; void main(){ float edge = pow(abs(dot(vN, vV)), 2.0); float fall = (1.0 - smoothstep(0.0, 1.0, vZ)) * smoothstep(0.0, 0.05, vZ); gl_FragColor = vec4(vec3(0.85,0.88,1.0) * uOpacity * edge * fall, 1.0); }',
+      uniforms: { uOpacity: { value: 0 }, uTime: { value: 0 } },
+      vertexShader: 'varying float vZ; varying vec3 vP; varying vec3 vN; varying vec3 vV; void main(){ vZ = -position.z; vP = position; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+      // Streuung im Staub: nimmt nach vorn weich ab (Quadratgesetz-aehnlich), leichte wandernde Dichteschwankung
+      fragmentShader: 'uniform float uOpacity, uTime; varying float vZ; varying vec3 vP; varying vec3 vN; varying vec3 vV; void main(){ float edge = pow(abs(dot(vN, vV)), 2.0); float fall = pow(1.0 - smoothstep(0.0, 1.0, vZ), 1.7) * smoothstep(0.0, 0.06, vZ); float nz = 0.88 + 0.12 * sin(vP.x * 5.0 + vZ * 6.0 + uTime * 0.6) * sin(vP.y * 4.0 - vZ * 4.0 - uTime * 0.45); gl_FragColor = vec4(vec3(0.85,0.88,1.0) * uOpacity * edge * fall * nz, 1.0); }',
     });
     this.cone = new THREE.Mesh(geo, this.coneMat);
     this.cone.frustumCulled = false;
@@ -102,7 +103,7 @@ export class Flashlight {
     }
     this.pos.copy(pos);
     const I = this.intensity;
-    this.spot.intensity = 2200 * I;
+    this.spot.intensity = 1900 * I;   // cd; bei 2200 brannten nahe Waende aus
     this.spot.visible = I > 0.01;
     this.spot.position.copy(pos);
     this.spot.target.position.copy(pos).addScaledVector(dir, 10);
@@ -118,6 +119,7 @@ export class Flashlight {
     this.cone.scale.set(rad, rad, len);
     // drinnen mehr Staub sichtbar
     this.coneMat.uniforms.uOpacity.value = I * (0.035 + g.player.indoor * 0.03);
+    this.coneMat.uniforms.uTime.value += dt;
     this.cone.visible = I > 0.01;
   }
 }

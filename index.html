@@ -19,8 +19,8 @@
   <div id="hud" class="hidden">
     <div id="dot"></div>
     <div id="ammo"><span id="ammo-weapon"></span><span id="ammo-count"></span></div>
-    <div id="hotbar"><div id="hb-slots"></div><div id="hb-status"></div></div>
-    <div id="medhint"></div>
+    <div id="hotbar"><div id="hb-slots"></div></div>
+    <div id="vitals"></div>
     <div id="feed"></div>
     <div id="banner"><div class="t"></div><div class="s"></div></div>
     <div id="hint"></div>
@@ -34,7 +34,7 @@
       <div class="mframe"></div>
       <div class="mhead"><span class="mt">TAKTISCHE KARTE</span><span id="map-name"></span><span class="sep">·</span><span id="map-level"></span></div>
       <div id="map-north"><b>N</b></div>
-      <div class="mhelp">MAUS drehen · MAUSRAD zoomen · LINKSKLICK Etage · M schliessen<br><i>Gegner werden nicht angezeigt</i></div>
+      <div class="mhelp">MAUS drehen · MAUSRAD zoomen · LINKSKLICK Etage wechseln · M schließen<br><i>Gegner werden nicht angezeigt</i></div>
       <div class="mlegend"><span class="lme">▲ DU</span><span class="lmate">● TEAM</span><span class="lobj">▢ ZIEL</span></div>
     </div>
     <div id="damage"></div>
@@ -53,17 +53,20 @@
       </div>
       <div id="lobby" class="hidden">
         <div class="row name"><label for="name">DEIN NAME</label><input id="name" maxlength="16" spellcheck="false" autocomplete="off"></div>
+        <div id="invite" class="hidden"></div>
         <div id="servers"></div>
         <div id="lobby-status"></div>
       </div>
       <div class="buttons">
-        <button id="btn-refresh">SERVER AKTUALISIEREN</button>
-        <button id="btn-offline">OFFLINE ÜBEN (BOTS)</button>
+        <button id="btn-refresh" disabled>SERVER AKTUALISIEREN</button>
+        <button id="btn-friends" disabled>EIGENEN PRIVATEN RAUM MACHEN (MIT LINK)</button>
+        <button id="btn-offline" disabled>OFFLINE ÜBEN (BOTS)</button>
         <button id="btn-controls">STEUERUNG</button>
         <button id="btn-settings">EINSTELLUNGEN</button>
         <button id="btn-credits">QUELLEN</button>
+        <button id="btn-guide">ANLEITUNG: SO SPIELST DU MIT FREUNDEN</button>
       </div>
-      <div class="foot">Klick ins Bild sperrt die Maus · ESC pausiert</div>
+      <div class="foot">Im Spiel: Klick ins Bild sperrt die Maus · ESC pausiert · H zeigt die Tastenhilfe</div>
     </div>
   </div>
 
@@ -80,9 +83,6 @@
       </div>
     </div>
   </div>
-
-  <!-- Tod (nicht mehr genutzt, Anzeige im Spiel) -->
-  <div id="dead" class="screen hidden"></div>
 
   <!-- Unterseiten -->
   <div id="panel" class="screen hidden">

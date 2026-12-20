@@ -55,10 +55,10 @@ export class AudioSystem {
         }).catch((e) => console.warn('Ton fehlt', f, e)));
       }
     }
-    const irs = ['ir_indoor', 'ir_outdoor'].map((n) => fetch(baseUrl + n + '.ogg').then((r) => r.arrayBuffer()).then((ab) => ctx.decodeAudioData(ab)));
+    const irs = ['ir_indoor', 'ir_outdoor'].map((n) => fetch(baseUrl + n + '.ogg').then((r) => r.arrayBuffer()).then((ab) => ctx.decodeAudioData(ab)).catch((e) => { console.warn('Hall fehlt', n, e); return null; }));
     const [irIn, irOut] = await Promise.all(irs);
-    this.verbIndoor.buffer = irIn;
-    this.verbOutdoor.buffer = irOut;
+    if (irIn) this.verbIndoor.buffer = irIn;
+    if (irOut) this.verbOutdoor.buffer = irOut;
     await Promise.all(jobs);
     this.setIndoor(0, true);
   }

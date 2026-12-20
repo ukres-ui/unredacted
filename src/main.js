@@ -2,9 +2,15 @@ import './style.css';
 import { Game } from './core/Game.js';
 
 // UNREDACTED - Browser-Prototyp eines realistischen Bodycam-Shooters.
-const game = new Game();
-window.__game = game; // zum Nachsehen in der Browser-Konsole
-game.load();
+let game;
+try {
+  game = new Game();
+  window.__game = game; // zum Nachsehen in der Browser-Konsole
+  game.load();
+} catch (e) {
+  console.error(e);
+  document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000;color:#e8e4da;font:15px Consolas,monospace;padding:24px;text-align:center;z-index:99">Das Spiel konnte nicht starten: ${String(e.message || e).replace(/[<>&]/g, '')}<br>Bitte Chrome oder Edge mit eingeschalteter Hardwarebeschleunigung benutzen.</div>`);
+}
 
 // Nur beim Entwickeln: Testbild speichern (landet in SourceArt/_tmp/shots/<name>.jpg)
 if (import.meta.env.DEV) {
@@ -18,6 +24,7 @@ if (import.meta.env.DEV) {
     const THREE = await import('three');
     const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
     const lv = game.level, scene = game.engine.scene;
+    if (lv.staticCells > 0 && !/[?&]nosplit\b/.test(location.search)) throw new Error('Welt ist in Zellen geteilt: Seite mit ?nosplit neu laden, dann __exportBake()');
     const out = new THREE.Scene();
     const avg = (tex) => {
       try {

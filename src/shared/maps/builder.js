@@ -65,7 +65,7 @@ export function makeBuilder(W, Z) {
   function stairs(px0, py0, px1, py1, yFrom, yTo, n, dir, mat = 'concrete', solid = true) {
     for (let i = 0; i < n; i++) {
       const k0 = i / n, k1 = (i + 1) / n, top = yFrom + (yTo - yFrom) * k1;
-      const bot = solid ? Math.min(yFrom, top) : Math.max(Math.min(yFrom, yTo), top - 0.3);
+      const bot = solid ? Math.min(yFrom, yTo) : Math.max(Math.min(yFrom, yTo), top - 0.3);
       if (dir === 'x+') pbox(px0 + (px1 - px0) * k0, py0, px0 + (px1 - px0) * k1, py1, bot, top, mat, 'floor');
       if (dir === 'x-') pbox(px1 - (px1 - px0) * k1, py0, px1 - (px1 - px0) * k0, py1, bot, top, mat, 'floor');
       if (dir === 'y+') pbox(px0, py0 + (py1 - py0) * k0, px1, py0 + (py1 - py0) * k1, bot, top, mat, 'floor');

@@ -41,11 +41,12 @@ export class Assets {
       return g;
     }));
     this.cache.set(path, p);
+    p.catch(() => this.cache.delete(path));   // fehlgeschlagene Ladevorgaenge nicht fuer immer merken
     return p;
   }
 
   texture(path, { srgb = false, repeat = null } = {}) {
-    const key = path + (srgb ? '#s' : '');
+    const key = path + (srgb ? '#s' : '') + (repeat ? '#' + repeat.join('x') : '');
     if (this.cache.has(key)) return this.cache.get(key);
     const p = this._track(this.texLoader.loadAsync(this.url(path)).then(async (t) => {
       await this.capOne(t);
@@ -56,6 +57,7 @@ export class Assets {
       return t;
     }));
     this.cache.set(key, p);
+    p.catch(() => this.cache.delete(key));
     return p;
   }
 

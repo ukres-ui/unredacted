@@ -145,6 +145,11 @@ export class Player {
     this.recoilPitch = this.recoilYaw = 0;
     this.courseState = 'idle';
     this.courseT = 0;
+    // Fall-Zustand zuruecksetzen (sonst gibt es nach dem Respawn Schaden fuer einen Sturz von frueher)
+    this.grounded = true; this.airTime = 0; this.fallStartY = this.feet.y; this.minVy = 0;
+    this.voidSent = false; this.sprinting = false;
+    this.wantJump = false; this.wantCrouchToggle = false; this.wantProneToggle = false; this.crouchHoldChanged = false;
+    this.leanTarget = 0; this.peekUpTarget = 0;
   }
 
   // vom Server: an Startpunkt setzen
@@ -156,6 +161,7 @@ export class Player {
     this.yaw = yaw;
     this.aimOff.set(0, 0);
     this.lean = this.leanTarget = 0;
+    this.fallStartY = pos.y;
     this.body.setTranslation(this.center(), true);
   }
 
@@ -223,7 +229,7 @@ export class Player {
     const a = i.axis();
     if (this.frozen) { a.x = 0; a.y = 0; }
     this.moveInput.set(a.x, a.y);
-    if (i.hit('jump')) this.wantJump = true;
+    if (i.hit('jump') && !this.frozen) this.wantJump = true;
     if (i.hit('crouch')) this.wantCrouchToggle = true;
     if (i.hit('prone')) this.wantProneToggle = true;
     const held = i.is('crouchHold');
@@ -359,7 +365,14 @@ export class Player {
     if (!this.grounded) { this.airTime += h; this.minVy = Math.min(this.minVy, this.vel.y); this.fallStartY = Math.max(this.fallStartY, this.feet.y); }
     else this.airTime = 0;
     // aus der Welt gefallen?
-    if (this.feet.y < -30) this.respawn();
+    if (this.feet.y < -30) {
+      const net = this.game.net;
+      if (net && net.connected) {
+        // Server entscheidet: aus der Welt gefallen = tot (ein lokales Respawn waere fuer andere unsichtbar)
+        if (!this.dead && !this.voidSent) { this.voidSent = true; net.send({ t: 'fall', d: 150 }); }
+        this.feet.y = -30; this.vel.set(0, 0, 0);
+      } else this.respawn();
+    }
   }
 
   _landed() {
@@ -485,6 +498,7 @@ export class Player {
     this.body.setNextKinematicTranslation(this.center());
     if (s >= 1) {
       this.mantle = null;
+      this.fallStartY = this.feet.y; this.minVy = 0; this.airTime = 0;
       if (m.type === 'onto-crouch') this.setStance('crouch');
       this.vel.copy(m.fwd).multiplyScalar(m.type === 'over' ? 2.2 : 0.8);
       this.grounded = m.type !== 'over';
@@ -608,7 +622,7 @@ export class Player {
     this.damageFlash = Math.max(0, this.damageFlash - dt * 1.8);
     // Selbstheilung nur langsam und nur bis 40 (fuer mehr braucht es Medizin)
     const bleeding = g.medical && g.medical.bleeding;
-    if (!this.dead && !bleeding && t - this.lastDamage > 8 && this.health < 40) this.health = Math.min(40, this.health + 1.2 * dt);
+    if (!this.dead && !bleeding && !this.game.net?.connected && t - this.lastDamage > 8 && this.health < 40) this.health = Math.min(40, this.health + 1.2 * dt);
     const low = this.dead ? 1 : Math.max(0, (45 - this.health) / 45);
     g.engine.bodycam.u.uDamage.value = Math.min(1, low * 0.6 + this.damageFlash * 0.6);
     const bc = g.engine.bodycam;

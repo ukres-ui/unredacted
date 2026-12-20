@@ -137,6 +137,7 @@ export class Grenade {
 
   _release() {
     const g = this.game;
+    if (g.player.dead) { this.inHand.visible = false; return; }
     const cam = g.engine.camera;
     const o = cam.getWorldPosition(new THREE.Vector3());
     const f = cam.getWorldDirection(new THREE.Vector3());

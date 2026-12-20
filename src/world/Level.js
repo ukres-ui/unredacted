@@ -57,6 +57,8 @@ export class Level {
     await this._environment();
     onStep && onStep();
     this._boxes();
+    // Rapier kennt neue Kollisionskoerper erst nach einem Schritt: ohne ihn finden die Strahlen der Graffiti keine Wand
+    { const PW = this.physics.world, ts = PW.timestep; PW.timestep = 1e-5; PW.step(); PW.timestep = ts; }
     this._groundVisual();
     this._glass();
     // Bau-Details (Putz, Fussleisten, Zargen, Tueren, Fenster, Heizkoerper, Schalter, Kabel)
@@ -69,7 +71,70 @@ export class Level {
     this._lights();
     this._finalizeStatic();
     await this._lightmap();
+    // erst NACH der Lightmap teilen: die gebackene GLB ordnet pro Mesh-Namen (static_<mat>, detail_<key>) die ganze Geometrie zu
+    this._splitStatic();
     onStep && onStep();
+  }
+
+  // Teilt jedes Riesen-Mesh (static_*, detail_*) nach Raster (12 m in x/z, 6 m in y, Zelle = Dreiecks-Schwerpunkt)
+  // in ein Mesh pro Material und Zelle: Frustum-Culling und Schattenpass koennen dann Teile der Welt weglassen.
+  // Alle Attribute (auch der Lightmap-UV-Satz uv1) werden unveraendert mitkopiert, die Optik bleibt identisch.
+  // Zum Licht-Backen (__exportBake braucht ein Mesh pro Material) die Seite mit ?nosplit oeffnen.
+  _splitStatic() {
+    if (typeof location !== 'undefined' && /[?&]nosplit\b/.test(location.search)) return;
+    const CELL = 12, CELL_Y = 6;
+    const list = [];
+    this.scene.traverse((o) => { if (o.isMesh && /^(static|detail)_/.test(o.name) && !Array.isArray(o.material)) list.push(o); });
+    let before = 0, after = 0;
+    for (const mesh of list) {
+      const geo = mesh.geometry, pos = geo.attributes.position;
+      const idx = geo.index ? geo.index.array : null;
+      const triCount = (idx ? idx.length : pos.count) / 3;
+      const vi = (t, k) => (idx ? idx[t * 3 + k] : t * 3 + k);
+      const cells = new Map();
+      for (let t = 0; t < triCount; t++) {
+        let x = 0, y = 0, z = 0;
+        for (let k = 0; k < 3; k++) { const v = vi(t, k); x += pos.getX(v); y += pos.getY(v); z += pos.getZ(v); }
+        const key = Math.floor(x / 3 / CELL) + ',' + Math.floor((y / 3 + 0.5) / CELL_Y) + ',' + Math.floor(z / 3 / CELL);
+        let a = cells.get(key);
+        if (!a) cells.set(key, a = []);
+        a.push(t);
+      }
+      before++;
+      if (cells.size < 2) { after++; continue; }
+      const parent = mesh.parent || this.scene;
+      for (const tris of cells.values()) {
+        const g = new THREE.BufferGeometry();
+        const n = tris.length * 3;
+        for (const name of Object.keys(geo.attributes)) {
+          const at = geo.attributes[name], sz = at.itemSize;
+          const out = new at.array.constructor(n * sz);
+          const src = at.isInterleavedBufferAttribute ? null : at.array;
+          let o = 0;
+          for (let i = 0; i < tris.length; i++) {
+            for (let k = 0; k < 3; k++) {
+              const v = vi(tris[i], k);
+              if (src) { const s = v * sz; for (let c = 0; c < sz; c++) out[o++] = src[s + c]; }
+              else { out[o++] = at.getX(v); if (sz > 1) out[o++] = at.getY(v); if (sz > 2) out[o++] = at.getZ(v); if (sz > 3) out[o++] = at.getW(v); }
+            }
+          }
+          g.setAttribute(name, new THREE.BufferAttribute(out, sz, at.normalized));
+        }
+        const m = new THREE.Mesh(g, mesh.material);
+        m.name = mesh.name;
+        m.castShadow = mesh.castShadow; m.receiveShadow = mesh.receiveShadow;
+        m.renderOrder = mesh.renderOrder; m.userData = mesh.userData;
+        m.matrixAutoUpdate = false;
+        m.position.copy(mesh.position); m.quaternion.copy(mesh.quaternion); m.scale.copy(mesh.scale);
+        m.updateMatrix();
+        parent.add(m);
+        after++;
+      }
+      parent.remove(mesh);
+      geo.dispose();
+    }
+    this.staticCells = after;
+    console.info(`[Level] statische Meshes: ${before} -> ${after} (Raster ${CELL} m)`);
   }
 
   // Vorberechnetes indirektes Licht (tools/bake_lightmap.py): Licht prallt von Waenden/Decken ab, Ecken werden dunkler.
@@ -104,7 +169,10 @@ export class Level {
     // andere Meshes mit denselben Materialien haben keinen 2. UV-Satz: eigene Kopie ohne Lightmap
     this.scene.traverse((o) => {
       if (!o.isMesh || /^(static|detail)_/.test(o.name) || !lit.has(o.material)) return;
-      o.material = o.material.clone(); o.material.lightMap = null;
+      const src = o.material;
+      o.material = src.clone(); o.material.lightMap = null;
+      // clone() kopiert den Oberflaechen-Shader (Pfuetzen, Schmutz, Anti-Kachel) nicht mit
+      o.material.onBeforeCompile = src.onBeforeCompile; o.material.customProgramCacheKey = src.customProgramCacheKey;
     });
     this.lightmapped = n;
   }
@@ -134,7 +202,7 @@ export class Level {
     // Schatten der Welt steht still: nur einmal (und nach Bedarf) neu rechnen
     moon.shadow.autoUpdate = false;
     moon.shadow.needsUpdate = true;
-    s.add(new THREE.HemisphereLight(0x1d2430, 0x0b0a08, 0.3));
+    s.add(new THREE.HemisphereLight(0x222b3a, 0x0b0a08, 0.3));   // etwas kuehleres Himmelslicht (Mondschein)
   }
 
   // ---------------------------------------------------------------- Quader aus den Kartendaten
@@ -641,7 +709,8 @@ export class Level {
     const head = new THREE.Vector3();
     if (bulb) new THREE.Box3().setFromObject(bulb).getCenter(head);
     else { const bb = new THREE.Box3().setFromObject(lamp); head.set(p.x, bb.max.y - 0.35, p.z); }
-    const spot = new THREE.SpotLight(0xffb066, 800, 26, 1.25, 0.9, 2);
+    // Natriumdampf-Ton, Candela (cd): 520 cd statt 800, damit Waende direkt neben dem Mast nicht ausbrennen; breiter, weicher Rand
+    const spot = new THREE.SpotLight(0xffb36e, 520, 28, 1.2, 1.0, 2);
     spot.position.copy(head);
     spot.target.position.set(head.x, 0, head.z);
     spot.castShadow = shadows;
@@ -724,7 +793,13 @@ export class Level {
     root.traverse((o) => {
       if (!o.isMesh) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      const out = mats.map((m) => { const c = m.clone(); c.envMap = this.hdr; c.envMapIntensity = 0.1; return c; });
+      // pro Quellmaterial nur eine Kopie (statt hunderte): weniger Zustandswechsel beim Zeichnen
+      this._indoorCache = this._indoorCache || new Map();
+      const out = mats.map((m) => {
+        let c = this._indoorCache.get(m);
+        if (!c) { c = m.clone(); c.envMap = this.hdr; c.envMapIntensity = 0.1; c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; this._indoorCache.set(m, c); }
+        return c;
+      });
       o.material = Array.isArray(o.material) ? out : out[0];
     });
   }
@@ -751,7 +826,6 @@ export class Level {
 
   // ---------------------------------------------------------------- pro Bild
   update(dt, time) {
-    this._updateShadowLamp(dt);
     if (this.details) this.details.update(dt, this.game.engine.camera.position);
     for (const f of this.flicker) {
       f.t -= dt;
@@ -768,6 +842,8 @@ export class Level {
       this.fire.light.intensity = this.fire.base * k;
     }
     if (this.objMarks) for (const m of this.objMarks) m.material.opacity = 0.25 + Math.sin(time * 2) * 0.08;
+    // zuletzt: das Schattenlicht schaltet die Originallampe ab; Flackern und Feuer duerfen sie vorher nicht wieder anschalten
+    this._updateShadowLamp(dt);
   }
 
   hitTarget() { /* keine Stahlziele auf dieser Karte */ }

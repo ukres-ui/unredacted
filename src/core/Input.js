@@ -24,7 +24,11 @@ export class Input {
     this.onLockChange = null;
 
     addEventListener('keydown', (e) => {
-      if (e.code === 'AltLeft' || e.code === 'Tab' || (e.code === 'Space' && this.locked)) e.preventDefault();
+      // in Textfeldern normal tippen lassen (Namensfeld), nichts abfangen
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target && e.target.tagName)) return;
+      if (e.code === 'AltLeft' || (e.code === 'Tab' && this.locked) || (e.code === 'Space' && this.locked)) e.preventDefault();
+      // Strg wird zum Ducken gehalten: Strg+R/F/G/B/Zahl duerfen den Browser nicht neu laden bzw. Suche oeffnen
+      if (this.locked && (e.ctrlKey || e.metaKey) && e.code !== 'F5' && e.code !== 'F12') e.preventDefault();
       if (!e.repeat) this.pressed.add(e.code);
       this.down.add(e.code);
     });
@@ -33,7 +37,7 @@ export class Input {
       this.released.add(e.code);
       if (e.code === 'AltLeft') e.preventDefault();
     });
-    addEventListener('blur', () => { this.down.clear(); this.mouse.left = this.mouse.right = false; });
+    addEventListener('blur', () => this._releaseAll());
     dom.addEventListener('mousedown', (e) => {
       if (!this.locked) return;
       if (e.button === 0) { this.mouse.left = true; this.mouse.leftPressed = true; }
@@ -51,12 +55,21 @@ export class Input {
       this.mouse.dx += e.movementX;
       this.mouse.dy += e.movementY;
     });
-    addEventListener('wheel', (e) => { if (this.locked) this.mouse.wheel += Math.sign(e.deltaY); }, { passive: true });
+    addEventListener('wheel', (e) => { if (this.locked) { e.preventDefault(); this.mouse.wheel += Math.sign(e.deltaY); } }, { passive: false });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.dom;
-      if (!this.locked) { this.down.clear(); this.mouse.left = this.mouse.right = false; }
+      if (!this.locked) this._releaseAll();
       if (this.onLockChange) this.onLockChange(this.locked);
     });
+  }
+
+  // Fokus/Maussperre weg: alles als losgelassen melden (sonst bleibt eine Waffe im 'Abzug gedrueckt'-Zustand haengen)
+  _releaseAll() {
+    for (const c of this.down) this.released.add(c);
+    this.down.clear();
+    if (this.mouse.left) this.mouse.leftReleased = true;
+    if (this.mouse.right) this.mouse.rightReleased = true;
+    this.mouse.left = this.mouse.right = false;
   }
 
   lock() {

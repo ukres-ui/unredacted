@@ -44,7 +44,8 @@ export function makeWorld(map) {
     const len = Math.hypot(dx, dy, dz);
     if (len < 1e-4) return -1;
     if (b[1] < -0.05 || a[1] < -0.05) return 0;
-    stamp++;
+    stamp = (stamp + 1) >>> 0;
+    if (stamp === 0) { seen.fill(0); stamp = 1; }
     let best = 2;
     const steps = Math.ceil(len / (CELL * 0.5)) + 1;
     for (let s = 0; s <= steps; s++) {
@@ -67,7 +68,8 @@ export function makeWorld(map) {
   }
   const w = {
     // freie Schussbahn? (Holz/Glas zaehlt nicht als Hindernis)
-    bulletClear: (a, b) => cast(BULLET, a, b) < 0,
+    // steckt der Schuetze mit der Kamera knapp in einer Wand (anlehnen), zaehlt diese Box nicht
+    bulletClear: (a, b) => cast(BULLET, a, b, (bx) => inBox(a, bx, 0)) < 0,
     // sieht ein Bot von a nach b? Buesche blockieren, ausser man steht selbst drin oder ist sehr nah
     sightClear: (a, b) => {
       const near = Math.hypot(b[0] - a[0], b[2] - a[2]) < 3;

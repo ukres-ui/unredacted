@@ -54,7 +54,8 @@ export class AirDust {
           // Licht am Teilchen: Taschenlampenkegel (hell, mit weichem Rand) + nahe Lampen
           vec3 tl = p - uFlashPos;
           float dl = length(tl);
-          float cone = smoothstep(uFlashCos, mix(uFlashCos, 1.0, 0.55), dot(tl / max(dl, 1e-3), uFlashDir));
+          float cone = smoothstep(uFlashCos, mix(uFlashCos, 1.0, 0.7), dot(tl / max(dl, 1e-3), uFlashDir));
+          cone *= cone * (3.0 - 2.0 * cone) * 0.5 + cone * 0.5;   // weicherer Kegelrand
           vec3 light = vec3(1.0, 0.98, 0.94) * cone * uFlashOn * 2.2 / (1.0 + dl * dl * 0.06);
           for (int i = 0; i < ${MAXL}; i++) {
             vec3 q = p - uLightPos[i].xyz;
@@ -175,7 +176,7 @@ export class AirDust {
     if (this.lampT <= 0) {
       this.lampT = 0.25;
       this.near = this.lamps.filter((l) => l.visible).map((l) => ({ l, d: l.getWorldPosition(this._v).distanceToSquared(c) }))
-        .filter((o) => o.d < 22 * 22).sort((a, b) => a.d - b.d).slice(0, MAXL - 1).map((o) => o.l);
+        .filter((o) => o.d < 22 * 22 && o.l.intensity > 0).sort((a, b) => a.d - b.d).slice(0, MAXL - 1).map((o) => o.l);
     }
     const list = (this.near || []).slice();
     const ml = g.fx && g.fx.muzzleLight;

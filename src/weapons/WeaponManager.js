@@ -384,6 +384,10 @@ export class WeaponManager {
     const g = this.game;
     const i = g.input;
     const p = g.player;
+    // Tod: Abzug, Zielen und gespannte Granate sofort loslassen (sonst feuert die Waffe nach dem Respawn von allein weiter)
+    if (p.dead) {
+      if (!this._deadHandled && this.current) { this._deadHandled = true; this.current.onHolster(); this.rHeld = null; }
+    } else this._deadHandled = false;
     // Eingaben
     if (!p.dead && g.state === 'play' && !(g.mapView && g.mapView.open)) {
       if (i.hit('w1')) this.switchTo(0);

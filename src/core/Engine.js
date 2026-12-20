@@ -71,6 +71,7 @@ export class Engine {
 
   resize() {
     const w = innerWidth, h = innerHeight;
+    if (!w || !h) return;   // minimiertes Fenster
     // Bildschirmskalierung (125 %/150 %) nicht vervielfachen: hoechstens 1 Pixel je CSS-Pixel, mal Render-Skala
     const pr = Math.min(devicePixelRatio, 1) * this.settings.get('renderScale') * (this.dynScale ?? 1);
     this.renderer.setPixelRatio(pr);
@@ -92,7 +93,7 @@ export class Engine {
     if (this.resT < 1.5) return;
     let s = this.dynScale ?? 1;
     if (this.frameAvg > 1 / 48 && s > 0.7) s = Math.max(0.7, s - 0.1);
-    else if (this.frameAvg < 1 / 62 && s < 1) s = Math.min(1, s + 0.1);
+    else if (this.frameAvg < 1 / 57 && s < 1) s = Math.min(1, s + 0.1);
     if (s !== this.dynScale) { this.dynScale = s; this.resize(); this.resT = 0; }
     else this.resT = 1.0;
   }

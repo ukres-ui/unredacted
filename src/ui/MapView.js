@@ -19,6 +19,7 @@ export class MapView {
     this.yaw = 0.6; this.pitch = 0.95; this.dist = 60; this.distT = 60;
     this.level = 0; this.cut = 100; this.cutT = 100;
     this.t = 0;
+    this.wheelAcc = 0;
     this.capKey = '';
     this.ui = document.getElementById('mapui');
     this.labels = new Map();
@@ -53,7 +54,7 @@ export class MapView {
       this.target = new THREE.Vector3(0, 0, 0).lerp(p.clone().setY(0), 0.35);
       this._updateLevelUi();
     } else {
-      for (const el of this.labels.values()) el.style.display = 'none';
+      this._clearLabels();
     }
   }
 
@@ -64,25 +65,25 @@ export class MapView {
     arrowShape.moveTo(0, 0.9); arrowShape.lineTo(0.55, -0.55); arrowShape.lineTo(0, -0.25); arrowShape.lineTo(-0.55, -0.55); arrowShape.closePath();
     const ag = new THREE.ShapeGeometry(arrowShape);
     ag.rotateX(-Math.PI / 2);
-    this.me = new THREE.Mesh(ag, new THREE.MeshBasicMaterial({ color: 0xffd25a, depthTest: false, transparent: true }));
+    this.me = new THREE.Mesh(ag, new THREE.MeshBasicMaterial({ color: 0xd8cfb0, depthTest: false, transparent: true }));
     this.me.renderOrder = 10;
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.05, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd25a, transparent: true, depthTest: false }));
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.05, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xd8cfb0, transparent: true, depthTest: false }));
     this.ring.renderOrder = 9;
     // Sichtkegel
     const cone = new THREE.Shape();
     cone.moveTo(0, 0); cone.absarc(0, 0, 7, Math.PI / 2 - 0.45, Math.PI / 2 + 0.45, false); cone.closePath();
     const cg = new THREE.ShapeGeometry(cone, 16);
     cg.rotateX(-Math.PI / 2);
-    this.view = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: 0xffd25a, transparent: true, opacity: 0.16, depthTest: false }));
+    this.view = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: 0xd8cfb0, transparent: true, opacity: 0.16, depthTest: false }));
     this.view.renderOrder = 8;
     // senkrechter Strahl, damit man sich auch durch Waende findet
-    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1, 8).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0xffd25a, transparent: true, opacity: 0.5, depthTest: false }));
+    this.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1, 8).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: 0xd8cfb0, transparent: true, opacity: 0.5, depthTest: false }));
     this.beam.renderOrder = 8;
     O.add(this.view, this.ring, this.me, this.beam);
     // Mitspieler (bis 12)
     this.mates = [];
     for (let i = 0; i < 12; i++) {
-      const m = new THREE.Mesh(new THREE.CircleGeometry(0.55, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7fb2ff, transparent: true, depthTest: false }));
+      const m = new THREE.Mesh(new THREE.CircleGeometry(0.55, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x9fb0c0, transparent: true, depthTest: false }));
       m.renderOrder = 9;
       m.visible = false;
       O.add(m);
@@ -90,7 +91,7 @@ export class MapView {
     }
     // Schnittflaechen (werden je Etage neu gebaut)
     this.capMat = new THREE.MeshBasicMaterial({ color: 0x15171b, depthTest: false });
-    this.capLine = new THREE.LineBasicMaterial({ color: 0xc9b98a, transparent: true, opacity: 0.55, depthTest: false });
+    this.capLine = new THREE.LineBasicMaterial({ color: 0xc9c0a0, transparent: true, opacity: 0.55, depthTest: false });
     this.objGroup = new THREE.Group();
     O.add(this.objGroup);
   }
@@ -123,6 +124,12 @@ export class MapView {
     this.overlay.add(this.caps, this.capEdges);
   }
 
+  // Beschriftungen restlos entfernen (sonst bleiben verwaiste DOM-Elemente liegen)
+  _clearLabels() {
+    for (const el of this.labels.values()) el.remove();
+    this.labels.clear();
+  }
+
   _label(key, text, cls) {
     let el = this.labels.get(key);
     if (!el) { el = document.createElement('div'); el.className = 'mlabel ' + (cls || ''); this.ui.appendChild(el); this.labels.set(key, el); }
@@ -151,8 +158,11 @@ export class MapView {
       this.yaw -= i.mouse.dx * 0.004;
       this.pitch = THREE.MathUtils.clamp(this.pitch + i.mouse.dy * 0.003, 0.45, 1.45);
       if (i.mouse.wheel) {
+        // Touchpads feuern sehr viele Rad-Ereignisse: pro Bild begrenzen und sanft zoomen
         const ms = g.level.M.MAP_SIZE;
-        this.distT = THREE.MathUtils.clamp(this.distT * (1 + i.mouse.wheel * 0.12), 14, Math.max(ms.w, ms.d) * 1.6);
+        this.wheelAcc += THREE.MathUtils.clamp(i.mouse.wheel, -3, 3);
+        this.distT = THREE.MathUtils.clamp(this.distT * Math.exp(this.wheelAcc * 0.06), 14, Math.max(ms.w, ms.d) * 1.6);
+        this.wheelAcc = 0;
       }
       if (i.mouse.leftPressed) { this.level = (this.level + 1) % this.levels.length; this.cutT = this.levels[this.level].cut; this._updateLevelUi(); g.audio.play('dryfire', { volume: 0.1, rate: 2.6, reverb: 0 }); }
     }
@@ -209,7 +219,7 @@ export class MapView {
     if (rounds && !this.objGroup.children.length) {
       for (const o of g.level.M.OBJECTIVES) {
         const bx = new THREE.Box3(new THREE.Vector3(...o.min), new THREE.Vector3(...o.max));
-        const h = new THREE.Box3Helper(bx, 0xffa63a);
+        const h = new THREE.Box3Helper(bx, 0xd0a860);
         h.material.depthTest = false; h.material.transparent = true; h.renderOrder = 7;
         h.userData.o = o;
         this.objGroup.add(h);
@@ -226,7 +236,8 @@ export class MapView {
     const meEl = this._label('me', 'DU', 'me');
     this._place(meEl, _v.set(mp.x, mp.y + 2.0, mp.z).clone());
     seen.add('me');
-    for (const [key, el] of this.labels) if (!seen.has(key)) el.style.display = 'none';
+    // nicht mehr gebrauchte Beschriftungen (z. B. gegangene Mitspieler) wirklich loeschen
+    for (const [key, el] of this.labels) if (!seen.has(key)) { el.remove(); this.labels.delete(key); }
     // Kompass: Norden (-z) relativ zur Kamera
     const nEl = document.getElementById('map-north');
     if (nEl) nEl.style.transform = `rotate(${(-this.yaw + Math.PI) * 180 / Math.PI}deg)`;
@@ -247,22 +258,26 @@ export class MapView {
     r.toneMappingExposure = 1.25;
     r.shadowMap.autoUpdate = false;
     this.plane.constant = cut;
-    r.clippingPlanes = [this.plane];
-    r.setRenderTarget(null);
-    r.render(s, this.cam);
-    r.clippingPlanes = [];
-    // Bauplan-Schnitt und Marker obendrauf
     const ac = r.autoClear;
-    r.autoClear = false;
-    r.clearDepth();
-    this.caps.position.y = cut - this.cutT;
-    this.capEdges.position.y = cut - this.cutT;
-    r.render(this.overlay, this.cam);
-    r.autoClear = ac;
-    // zuruecksetzen
-    for (const o of hidden) o.visible = true;
-    if (s.fog) s.fog.density = fogD;
-    s.environmentIntensity = envI; s.backgroundIntensity = bgI; r.toneMappingExposure = exp; r.shadowMap.autoUpdate = smU;
+    try {
+      r.clippingPlanes = [this.plane];
+      r.setRenderTarget(null);
+      r.render(s, this.cam);
+      r.clippingPlanes = [];
+      // Bauplan-Schnitt und Marker obendrauf
+      r.autoClear = false;
+      r.clearDepth();
+      this.caps.position.y = cut - this.cutT;
+      this.capEdges.position.y = cut - this.cutT;
+      r.render(this.overlay, this.cam);
+    } finally {
+      // immer zuruecksetzen, auch wenn das Rendern eine Ausnahme wirft
+      r.autoClear = ac;
+      r.clippingPlanes = [];
+      for (const o of hidden) o.visible = true;
+      if (s.fog) s.fog.density = fogD;
+      s.environmentIntensity = envI; s.backgroundIntensity = bgI; r.toneMappingExposure = exp; r.shadowMap.autoUpdate = smU;
+    }
   }
 
   // beim Laden einmal mit Schnittebene vorbereiten (sonst ruckelt das erste Oeffnen)

@@ -1,12 +1,15 @@
 # UNREDACTED – Bodycam-Shooter im Browser
 
-Realistischer Bodycam-Shooter (three.js + Rapier), jetzt mit **Online-PvP** auf zwei Karten: **„Die Ruine“** und **„Der Hinterhof“**.
+Realistischer Bodycam-Shooter (three.js + Rapier) mit **Online-PvP** auf zwei Karten: **„Die Ruine“** und **„Der Hinterhof“**.
 
 ## Sofort spielen
-**▶ https://ukres-ui.github.io/unredacted/** – im Browser (Chrome/Edge, Maus + Tastatur). Erstes Laden dauert etwas.
+**▶ https://ukres-ui.github.io/unredacted/** (oder direkt beim Server: https://unredacted.stahlkoerper.workers.dev/)
+PC/Laptop mit Maus und Tastatur, Chrome oder Edge. **Anleitung:** https://ukres-ui.github.io/unredacted/anleitung.html
 
-- Auf GitHub Pages läuft der Spielserver **im eigenen Browser**: du spielst gegen **Bots** (Team-Runden, Team-Deathmatch oder Jeder gegen jeden).
-- **Gegeneinander mit Freunden** geht, sobald der Cloudflare-Server online ist (Doppelklick auf `UNREDACTED online stellen.cmd`, einmal kostenlos bei Cloudflare anmelden). Dann den `…workers.dev`-Link teilen.
+- **Server 1–4:** öffentlich, leere Plätze werden mit Bots aufgefüllt.
+- **Server 5–7:** nur echte Spieler, **keine Bots** (z. B. 1 gegen 1 mit Freunden). Einfach anklicken.
+- Optional: eigener privater Raum mit Link.
+- Ist der Online-Server nicht erreichbar, kann man offline gegen Bots üben.
 
 ## Neu im Online-Stand
 Team-Runden mit einem Leben (Ziele A/B mit **T halten** sichern), TDM, FFA, Bots füllen auf · echtes Peeken (Q/E, geduckt Q+E über Deckung) · freies Zielen · Magazin fällt beim Nachladen, **R halten** = Magazin prüfen · Glasscherben knirschen · Tab = Punkte. Details: `docs/STAND_ONLINE.md`.

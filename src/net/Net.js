@@ -6,9 +6,38 @@ import { Room, SERVERS, MODES } from '../shared/Room.js';
 
 export const INTERP = 0.1;
 
+// Wo der Online-Server laeuft. Auf dem eigenen Server (workers.dev, localhost:8787) ist es dieselbe Adresse wie die
+// Seite. Auf GitHub Pages gibt es keinen Server, dort wird der Cloudflare-Server angesprochen.
+export const ONLINE_SERVER = 'https://unredacted.stahlkoerper.workers.dev';
+export const SERVER_BASE = location.hostname.endsWith('github.io') ? ONLINE_SERVER : '';
+
+// Privater Raum: Code (Buchstaben/Ziffern) + Modus + Karte + Bots an/aus -> Server-Kennung fuer connect()
+export function privateRoomId(code, mode, map, bots) {
+  return `p-${String(code).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10)}?mode=${mode}&map=${map}&bots=${bots ? 1 : 0}`;
+}
+export function newRoomCode() {
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let c = '';
+  for (let i = 0; i < 5; i++) c += abc[Math.floor(Math.random() * abc.length)];
+  return c;
+}
+// Einladungslink zur Spielseite (dieselbe Adresse, auf der man gerade spielt)
+export function inviteLink(code, mode, map, bots) {
+  const u = new URL(location.href.split('?')[0].split('#')[0]);
+  u.searchParams.set('room', code); u.searchParams.set('mode', mode); u.searchParams.set('map', map);
+  if (bots) u.searchParams.set('bots', '1');
+  return u.href;
+}
+export async function roomStatus(code, mode, map, bots) {
+  try {
+    const r = await fetch(`${SERVER_BASE}/api/room/${privateRoomId(code, mode, map, bots)}`, { cache: 'no-store' });
+    return r.ok ? await r.json() : null;
+  } catch (e) { return null; }
+}
+
 export async function fetchRooms() {
   try {
-    const r = await fetch('/api/rooms', { cache: 'no-store' });
+    const r = await fetch(`${SERVER_BASE}/api/rooms`, { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status);
     const list = await r.json();
     if (!Array.isArray(list)) throw new Error('keine Liste');
@@ -21,7 +50,7 @@ export async function fetchRooms() {
 // Offline: derselbe Raum laeuft hier im Browser
 class LocalLink {
   constructor(mode, map, onMessage) {
-    this.room = new Room({ id: 'offline', mode, map, now: () => performance.now() / 1000 });
+    this.room = new Room({ id: 'offline', mode, map, bots: true, now: () => performance.now() / 1000 });
     this.conn = { send: (s) => queueMicrotask(() => onMessage(s)) };
     this.timer = setInterval(() => this.room.tick(), 50);
     this.open = true;
@@ -60,8 +89,9 @@ export class Net {
         this.link.send({ t: 'hello', name });
         return;
       }
-      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${proto}//${location.host}/ws/${server}`);
+      const base = SERVER_BASE ? new URL(SERVER_BASE) : location;
+      const proto = base.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${base.host}/ws/${server}`);
       this.link = { send: (o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); }, close: () => { try { ws.close(); } catch (e) { /* egal */ } } };
       this._resolve = resolve;
       const timeout = setTimeout(() => { reject(new Error('Server antwortet nicht')); try { ws.close(); } catch (e) { /* egal */ } }, 8000);

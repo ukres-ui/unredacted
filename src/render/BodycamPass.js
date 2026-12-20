@@ -105,6 +105,19 @@ const BodycamShader = {
         vec3 sharp = col + (col - nb * 0.25) * 0.55;
         col = max(mix(col, sharp, 1.0 - smoothstep(0.0, 1.0, uKick)), 0.0);
       }
+      // Linsen-Glimmen (Halation): sehr helle Stellen streuen leicht ins Umfeld, wie in einer billigen Bodycam-Optik
+      if (uLook > 0.5) {
+        float ex = max(uGain * 2.0, 0.2);
+        float thr = 1.3 / ex;
+        vec3 hz = vec3(0.0);
+        for (int i = 0; i < 6; i++) {
+          float a = float(i) * 1.0472 + 0.3;
+          vec2 o = vec2(cos(a), sin(a) * uAspect) * 0.016;
+          hz += max(texture2D(tDiffuse, duv + o).rgb - thr, 0.0);
+          hz += max(texture2D(tDiffuse, duv + o * 2.2).rgb - thr, 0.0) * 0.6;
+        }
+        col += hz * (1.0 / 9.6) * 0.16 * vec3(1.0, 0.93, 0.85);
+      }
       // fotografische Farbe: leicht gedaempfte Saettigung, Schatten etwas kuehl/gruenlich, Lichter warm (Sensor-Look)
       {
         float l0 = dot(col, vec3(0.2126, 0.7152, 0.0722)) * uGain * 2.0;   // nach Belichtung bewerten
@@ -114,12 +127,24 @@ const BodycamShader = {
         col *= mix(vec3(1.0), vec3(1.03, 1.0, 0.96), hi * uLook);
       }
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      // Videokompression (H.264-Gefuehl): die Farbe wird in 8x8-Bloecken gemittelt, die Helligkeit bleibt scharf.
+      // Wirkt nur in dunklen, farbarmen Flaechen und ganz leicht, sonst sieht es nach Pixelfehler aus.
+      if (uLook > 0.5) {
+        vec2 bp = (floor(gl_FragCoord.xy / 8.0) * 8.0 + 4.0) / uRes;
+        vec3 bc = texture2D(tDiffuse, bp).rgb;
+        float bl = dot(bc, vec3(0.2126, 0.7152, 0.0722));
+        vec3 chromaBlock = bc - vec3(bl);
+        float kd = 0.16 * (1.0 - smoothstep(0.02, 0.3, lum)) * (1.0 - clamp(uKick * 2.0, 0.0, 1.0));
+        col = mix(col, vec3(lum) + chromaBlock, kd);
+      }
       // Sensorrauschen: in dunklen Bildteilen und bei hoher Verstaerkung staerker
       float n = hash(vUv * uRes + fract(uTime * 17.0) * 100.0) - 0.5;
       float n2 = hash(vUv * uRes * 0.5 + fract(uTime * 13.0) * 50.0) - 0.5;
       float dark = 1.0 - smoothstep(0.0, 0.35, lum);
       float g = uGrain * uLook * (0.6 + 1.6 * dark) * clamp(uGain, 0.6, 3.0);
       col += (n * 0.75 + n2 * 0.25) * g * (col + 0.025);
+      // feines Dithering gegen Banding in dunklen Verlaeufen (8-Bit-Ausgabe)
+      col += (hash(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) * 0.0035 * uLook;
       col = max(col, 0.0);
 
       // dunkle Bodycam-Sensoren ziehen leicht ins Kuehle
@@ -254,14 +279,15 @@ export class AutoExposurePass extends Pass {
         uniform sampler2D tDiffuse; varying vec2 vUv;
         void main(){
           // Mitte zaehlt mehr (Spotmessung wie bei Kameras)
-          vec3 c = vec3(0.0);
+          // Pro Probe wird die Helligkeit gedeckelt (Lampenflaechen/Himmel zaehlen nicht uebermaessig), dann log-gemittelt
+          float acc = 0.0;
           for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) {
             vec2 o = (vec2(float(i), float(j)) - 1.5) / 64.0;
-            c += texture2D(tDiffuse, vUv + o).rgb;
+            vec3 c = texture2D(tDiffuse, vUv + o).rgb;
+            float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            acc += log2(min(l, 1.2) + 1e-4);
           }
-          c /= 16.0;
-          float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-          float e = clamp((log2(l + 1e-4) + 12.0) / 16.0, 0.0, 1.0);
+          float e = clamp((acc / 16.0 + 12.0) / 16.0, 0.0, 1.0);
           gl_FragColor = vec4(e, e, e, 1.0);
         }`,
       depthTest: false, depthWrite: false,
@@ -272,7 +298,7 @@ export class AutoExposurePass extends Pass {
     this.exposure = 1.0;
     this.target = 1.0;
     this.minExp = 0.35;
-    this.maxExp = 2.8;    // Nacht bleibt Nacht (vorher 7: alles wirkte wie verwaschener Tag)
+    this.maxExp = 2.4;    // Nacht bleibt Nacht (vorher 7: alles wirkte wie verwaschener Tag)
     this.key = 0.11;      // Zielhelligkeit
   }
   render(renderer, writeBuffer, readBuffer) {
@@ -291,22 +317,29 @@ export class AutoExposurePass extends Pass {
       .catch(() => { this.pending = false; });
   }
   _evaluate() {
-    let s = 0, wsum = 0;
+    // Mess-Mittelwert statt Spitzen: die hellsten ~12 % der Messfelder (Lampen, Himmel) werden verworfen
+    const items = [];
     for (let y = 0; y < this.size; y++) for (let x = 0; x < this.size; x++) {
       const i = (y * this.size + x) * 4;
       const cx = (x + 0.5) / this.size - 0.5, cy = (y + 0.5) / this.size - 0.5;
-      const w = 1.0 + 2.0 * Math.exp(-(cx * cx + cy * cy) * 12);
-      s += (this.buf[i] / 255 * 16 - 12) * w;
-      wsum += w;
+      const w = 1.0 + 1.5 * Math.exp(-(cx * cx + cy * cy) * 12);
+      items.push([this.buf[i] / 255 * 16 - 12, w]);
     }
-    this.avgLog = s / wsum;
+    items.sort((a, b) => a[0] - b[0]);
+    const keep = Math.ceil(items.length * 0.88);
+    let s = 0, wsum = 0;
+    for (let k = 0; k < keep; k++) { s += items[k][0] * items[k][1]; wsum += items[k][1]; }
+    const meas = s / wsum;
+    // Messwert glaetten (kein Zucken bei kurzem Lampen-Blick)
+    this.avgLog = this._m === undefined ? meas : this._m + (meas - this._m) * 0.5;
+    this._m = this.avgLog;
     const avg = Math.pow(2, this.avgLog);
     this.target = Math.min(this.maxExp, Math.max(this.minExp, this.key / Math.max(avg, 1e-4)));
   }
   update(dt) {
-    // heller werden langsam, dunkler werden schneller (wie Kamera-Automatik)
+    // heller werden langsam, dunkler werden schneller (wie Kamera-Automatik), weich begrenzt
     const up = this.target > this.exposure;
-    const rate = up ? 0.9 : 2.6;
+    const rate = up ? 0.7 : 2.0;
     this.exposure += (this.target - this.exposure) * (1 - Math.exp(-rate * dt));
     return this.exposure;
   }

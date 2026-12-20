@@ -193,7 +193,10 @@ export class Avatar {
     const len = dir.length();
     if (len < 0.01) return;
     dir.divideScalar(len);
-    const hits = traceBullet(g, o, dir, { range: Math.min(150, len + 1), power: wid === 'ak74m' ? 0.42 : 0.16 });
+    // weit entfernte Schuesse: nur Ton/Muendungsfeuer, keine teure Flugbahn mit Einschlaegen (spart viel Rechenzeit bei vielen Bots)
+    const camPos = g.engine.camera.position;
+    const near = Math.min(o.distanceTo(camPos), e.distanceTo(camPos));
+    const hits = near > 70 ? [] : traceBullet(g, o, dir, { range: Math.min(150, len + 1), power: wid === 'ak74m' ? 0.42 : 0.16 });
     for (const h of hits) {
       if (h.total > len + 0.5) break;
       g.fx.impact(h.point, h.normal, h.info.surface, dir, 0.8 * h.energy);
@@ -484,7 +487,7 @@ export class Avatars {
       const fi = this.free ? this.free.findIndex((f) => f.kit === kit) : -1;
       a = fi >= 0 ? this.free.splice(fi, 1)[0] : this._make(id, kit);
       a.id = id;
-      a.dead = false; a.alive = false;
+      a.dead = false; a.alive = false; a.hiddenForSpectate = false; a.proneS = 0; a.pooled = false; a.ikW = 0; a.vel.set(0, 0, 0);
       this.map.set(id, a);
       const inf = this.info.get(id);
       if (inf) a.setInfo(inf.name, inf.team, inf.bot);
