@@ -7,7 +7,8 @@ Realistischer Bodycam-Shooter (three.js + Rapier) mit **Online-PvP** auf zwei Ka
 PC/Laptop mit Maus und Tastatur, Chrome oder Edge. **Anleitung:** https://ukres-ui.github.io/unredacted/anleitung.html
 
 - **Server 1–4:** öffentlich, leere Plätze werden mit Bots aufgefüllt.
-- **Server 5–7:** nur echte Spieler, **keine Bots** (z. B. 1 gegen 1 mit Freunden). Einfach anklicken.
+- **Server 5–8:** nur echte Spieler, **keine Bots** (z. B. 1 gegen 1 mit Freunden, Server 6 Ruine / Server 8 Hinterhof). Einfach anklicken.
+- **Grafik stellt sich automatisch ein** (Rechner wird erkannt; ohne Grafikkarte „Niedrig“: 1K-Texturen, weniger Einrichtung, lädt viel schneller).
 - Optional: eigener privater Raum mit Link.
 - Ist der Online-Server nicht erreichbar, kann man offline gegen Bots üben.
 

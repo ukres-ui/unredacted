@@ -1,4 +1,5 @@
 // Einstellungen (UE: UGameUserSettings). Werden im Browser gespeichert.
+import { PRESETS, detectPreset } from './Quality.js';
 const KEY = 'unredacted.settings.v1';
 
 export const DEFAULTS = {
@@ -15,6 +16,10 @@ export const DEFAULTS = {
   freeAim: true,
   ao: true,              // Umgebungsverdeckung (GTAO)
   hints: true,
+  bloom: true,
+  lampShadows: true,     // Lampen der Karte werfen Schatten (aus = nur Mond und Taschenlampe)           // leichtes Leuchten um Lampen
+  detail: 2,             // Einrichtung/Kleinkram: 0 nur Moebel, 1 halb, 2 alles
+  preset: 'high',        // Grafikstufe low/medium/high (beim ersten Start automatisch erkannt)
 };
 
 export class Settings {
@@ -25,6 +30,12 @@ export class Settings {
       // Umstellung Runde 3: 4K-Texturen haben 4-GB-Grafikkarten ueberfordert -> einmalig auf 2K
       if (!s._v3) { if (s.textureMax === 4096) s.textureMax = 2048; s._v3 = true; }
       Object.assign(this.values, s);
+      // Runde 4: Rechner einmal erkennen und passende Grafikstufe setzen (schwacher PC -> niedrig, laedt viel weniger)
+      if (!s._v4) {
+        const d = detectPreset();
+        Object.assign(this.values, PRESETS[d.preset], { preset: d.preset, _v4: true, _gpu: d.gpu });
+        try { localStorage.setItem(KEY, JSON.stringify(this.values)); } catch (e) { /* egal */ }
+      }
       // kaputte/manipulierte Werte abfangen (renderScale 0 oder fov 0 wuerden das Bild zerstoeren)
       const clamp = (k, lo, hi) => { const v = this.values[k]; if (typeof v !== 'number' || !Number.isFinite(v)) this.values[k] = DEFAULTS[k]; else this.values[k] = Math.min(hi, Math.max(lo, v)); };
       if ('renderScale' in DEFAULTS) clamp('renderScale', 0.5, 1.5);
@@ -40,4 +51,10 @@ export class Settings {
     for (const f of this.listeners) f(k, v);
   }
   onChange(f) { this.listeners.push(f); }
+  // ganze Grafikstufe setzen (wirkt nach Neuladen)
+  applyPreset(p) {
+    if (!PRESETS[p]) return;
+    for (const [k, v] of Object.entries(PRESETS[p])) this.values[k] = v;
+    this.set('preset', p);
+  }
 }

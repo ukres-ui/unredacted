@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PRESET_ORDER, PRESET_NAME } from './Quality.js';
 import { Settings } from './Settings.js';
 import { Engine } from './Engine.js';
 import { Input } from './Input.js';
@@ -123,6 +124,28 @@ export class Game {
     } catch (e) {
       console.error(e);
       this.menu.error(e.message || String(e));
+    }
+  }
+
+  // Sicherheitsnetz, falls die Erkennung danebenlag: im Menue ein paar Sekunden die Bildrate messen.
+  // Zu langsam -> eine Grafikstufe runter und neu laden (nur einmal pro Tab, nie im laufenden Spiel).
+  _benchMenu(real) {
+    if (this._benchDone) return;
+    if (this.state !== 'menu' || this.pending || document.hidden) { this._bench = null; return; }
+    const b = this._bench || (this._bench = { t: 0, n: 0, sum: 0 });
+    b.t += real;
+    if (b.t < 3) return;              // erst einschwingen (Shader, Texturen hochladen)
+    b.sum += Math.min(real, 0.25); b.n++;
+    if (b.t < 8) return;
+    this._benchDone = true;
+    const fps = b.n / b.sum;
+    const s = this.settings, i = PRESET_ORDER.indexOf(s.get('preset'));
+    if (fps < 24 && i > 0 && !sessionStorage.getItem('unredacted.downgraded')) {
+      sessionStorage.setItem('unredacted.downgraded', '1');
+      const next = PRESET_ORDER[i - 1];
+      s.applyPreset(next);
+      this.menu.status(`Dein PC schafft hier nur ${Math.round(fps)} Bilder pro Sekunde. Grafik wird auf „${PRESET_NAME[next]}“ gestellt, die Seite lädt gleich neu …`);
+      setTimeout(() => location.reload(), 2500);
     }
   }
 
@@ -438,6 +461,7 @@ export class Game {
       this.flashlight.update(real);
     }
     if (this.state === 'play') this.engine.adaptResolution(real);
+    this._benchMenu(real);
     if (this.mapView && this.mapView.open && (this.state === 'play' || this.state === 'dead')) {
       this.mapView.update(real);
       this.mapView.render();

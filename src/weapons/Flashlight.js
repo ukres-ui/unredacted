@@ -42,7 +42,8 @@ export class Flashlight {
     this.spot = new THREE.SpotLight(0xf4f6ff, 0, 75, 0.42, 0.85, 2);   // Penumbra 0.85: weicher Kegelrand statt harter Kante
     this.spot.map = beamTexture();
     this.spot.castShadow = true;
-    this.spot.shadow.mapSize.set(1024, 1024);
+    const fs = game.settings.get('preset') === 'low' ? 512 : 1024;
+    this.spot.shadow.mapSize.set(fs, fs);
     this.spot.shadow.bias = -0.0003;
     this.spot.shadow.normalBias = 0.02;
     this.spot.shadow.camera.near = 0.08;

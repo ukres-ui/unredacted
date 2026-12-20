@@ -134,11 +134,14 @@ export async function createMaterials(assets, keys = null) {
   const list = Object.entries(DEFS).filter(([k]) => !keys || keys.has(k));
   await Promise.all(list.map(async ([key, d]) => {
     const base = `assets/textures/${d.id}/`;
+    // Grafikstufe 1K: eigene kleine Dateien (ein Viertel so gross) statt 2K laden und dann verkleinern
+    const sub = assets.maxTex <= 1024 ? '1k/' : '';
     const safe = (p) => p.catch(() => null);
+    const load = (f, o) => assets.texture(base + sub + f, o).catch(() => (sub ? assets.texture(base + f, o) : Promise.reject()));
     const [diff, nor, arm] = await Promise.all([
-      safe(assets.texture(base + 'diff.jpg', { srgb: true })),
-      safe(assets.texture(base + 'nor.jpg')),
-      safe(assets.texture(base + 'arm.jpg')),
+      safe(load('diff.jpg', { srgb: true })),
+      safe(load('nor.jpg')),
+      safe(load('arm.jpg')),
     ]);
     const m = new THREE.MeshStandardMaterial({
       map: diff, normalMap: nor, aoMap: arm, roughnessMap: arm,

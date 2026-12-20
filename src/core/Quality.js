@@ -1,0 +1,46 @@
+// Grafikstufen und automatische Erkennung des Rechners.
+// Beim ersten Start wird geschaut, welche Grafik der Browser meldet (Name der Grafikkarte, Kerne, Speicher).
+// Unbekannt oder schwach -> lieber "niedrig": das Spiel soll auf jedem PC laufen, Waffen bleiben trotzdem scharf.
+
+export const PRESETS = {
+  // Laptop ohne eigene Grafikkarte, alter PC, Software-Grafik
+  low: { textureMax: 1024, renderScale: 0.75, shadows: 1, lampShadows: false, ao: false, bloom: false, detail: 0, autoRes: true },
+  // eingebaute Grafik der neueren Art (Intel Iris Xe, AMD Radeon Graphics, Apple M)
+  medium: { textureMax: 1024, renderScale: 0.9, shadows: 1, lampShadows: true, ao: false, bloom: true, detail: 1, autoRes: true },
+  // eigene Grafikkarte (NVIDIA RTX/GTX, AMD RX, Arc)
+  high: { textureMax: 2048, renderScale: 1.0, shadows: 2, lampShadows: true, ao: true, bloom: true, detail: 2, autoRes: true },
+};
+export const PRESET_ORDER = ['low', 'medium', 'high'];
+export const PRESET_NAME = { low: 'Niedrig (schnell, für jeden PC)', medium: 'Mittel', high: 'Hoch (eigene Grafikkarte)' };
+
+// Name der Grafik, wie der Browser sie meldet (z. B. "ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 ...)")
+export function gpuName() {
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2') || c.getContext('webgl');
+    if (!gl) return '';
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    const lose = gl.getExtension('WEBGL_lose_context');
+    if (lose) lose.loseContext();
+    return String(name || '');
+  } catch (e) { return ''; }
+}
+
+export function detectPreset() {
+  const g = gpuName().toLowerCase();
+  const cores = navigator.hardwareConcurrency || 4;
+  const mem = navigator.deviceMemory || 8;            // nur Chrome/Edge, gerundet, max. 8
+  const mobile = /android|iphone|ipad|mobile/i.test(navigator.userAgent);
+  let p = 'low';                                        // unbekannt -> sicher ist sicher
+  if (!g || /swiftshader|llvmpipe|software|basic render|microsoft basic|mesa offscreen/.test(g)) p = 'low';
+  else if (mobile || /mali|adreno|powervr|apple gpu/.test(g)) p = 'low';
+  else if (/rtx|gtx [1-9]\d{2,3}|quadro|radeon rx|rx [5-9]\d{3}|radeon pro|arc a|arc\(tm\)|titan/.test(g)) p = 'high';
+  else if (/apple m\d/.test(g)) p = 'medium';
+  else if (/iris xe|iris\(r\) xe|radeon\(tm\) (graphics|7\d0m|8\d0m)|radeon graphics|vega/.test(g)) p = 'medium';
+  else if (/intel|uhd|hd graphics/.test(g)) p = 'low';
+  else if (/nvidia|geforce/.test(g)) p = 'medium';      // ältere oder unbekannte NVIDIA
+  if (p !== 'low' && (cores <= 2 || mem <= 2)) p = 'low';
+  if (p === 'high' && (cores <= 4 || mem <= 4)) p = 'medium';
+  return { preset: p, gpu: gpuName() };
+}

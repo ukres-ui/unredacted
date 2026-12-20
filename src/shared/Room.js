@@ -15,6 +15,7 @@ export const SERVERS = [
   { id: 'server-5', name: 'Server 5', mode: 'tdm', map: 'hof', bots: false },
   { id: 'server-6', name: 'Server 6', mode: 'ffa', map: 'ruine', bots: false },
   { id: 'server-7', name: 'Server 7', mode: 'rounds', map: 'hof', bots: false },
+  { id: 'server-8', name: 'Server 8', mode: 'ffa', map: 'hof', bots: false },
 ];
 export const MODES = {
   rounds: { name: 'Team-Runden', short: 'TEAM-RUNDEN', teams: true, fill: 8, max: 10, roundTime: 150, prep: 6, post: 6, win: 7, swap: 6 },

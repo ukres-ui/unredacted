@@ -180,7 +180,7 @@ export class Level {
   // ---------------------------------------------------------------- Himmel, Mond, Nebel
   async _environment() {
     const s = this.scene;
-    const hdr = await this.assets.hdr('assets/hdri/kloppenheim_07_2k.hdr');
+    const hdr = await this.assets.hdr(`assets/hdri/kloppenheim_07_${this.assets.maxTex <= 1024 ? '1k' : '2k'}.hdr`);
     this.hdr = hdr;
     s.background = hdr;
     s.backgroundIntensity = 0.32;
@@ -459,7 +459,7 @@ export class Level {
     const need = new Set(['ph_shrub_01', 'ph_shrub_02', 'ph_shrub_04', 'ph_caged_hanging_light', 'ph_street_lamp_01']);
     for (const pr of MAP.PROP_LIST) if (pr.id && PROP_MODEL[pr.id]) need.add(PROP_MODEL[pr.id]);
     for (const d of MAP.DECOR || []) need.add(d[0]);
-    for (const n of clutterModels(MAP)) need.add(n);
+    for (const n of clutterModels(MAP, this.game.settings.get('detail'))) need.add(n);
     if (MAP.TREE_LIST.length) need.add('ph_tree_small_02');
     if ((MAP.FENCES || []).length) need.add('ph_modular_chainlink_fence');
     if (MAP.LIGHTS.some((l) => l.type === 'bulb' && l.p[1] > 4)) need.add('ph_hanging_industrial_lamp');
@@ -713,7 +713,7 @@ export class Level {
     const spot = new THREE.SpotLight(0xffb36e, 520, 28, 1.2, 1.0, 2);
     spot.position.copy(head);
     spot.target.position.set(head.x, 0, head.z);
-    spot.castShadow = shadows;
+    spot.castShadow = shadows && this.game.settings.get('lampShadows') !== false;
     if (shadows) {
       spot.shadow.mapSize.set(1024, 1024); spot.shadow.bias = -0.0005; spot.shadow.normalBias = 0.03; spot.shadow.camera.near = 0.3;
       spot.shadow.autoUpdate = false; spot.shadow.needsUpdate = true;
@@ -853,7 +853,8 @@ export class Level {
   followShadow() {
     // Mondschatten jedes zweite Bild (Figuren bewegen sich), die Welt selbst steht still
     this.shadowT = (this.shadowT || 0) + 1;
-    if (this.moon.castShadow) this.moon.shadow.needsUpdate = this.shadowT % 2 === 0;
+    const every = this.game.settings.get('preset') === 'low' ? 4 : 2;
+    if (this.moon.castShadow) this.moon.shadow.needsUpdate = this.shadowT % every === 0;
   }
 
 }

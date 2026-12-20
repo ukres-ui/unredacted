@@ -2,6 +2,7 @@ import { CONTROLS } from './Hud.js';
 import { fetchRooms, privateRoomId, newRoomCode, inviteLink, roomStatus } from '../net/Net.js';
 import { getMap } from '../shared/maps/index.js';
 import { SERVERS } from '../shared/Room.js';
+import { PRESET_NAME, detectPreset } from '../core/Quality.js';
 import { DEFAULTS } from '../core/Settings.js';
 
 // Titel, Pause, Tod und Unterseiten (Steuerung, Einstellungen, Quellen).
@@ -97,7 +98,7 @@ export class Menu {
         this.join(r.online ? b.dataset.id : `offline:${b.dataset.mode}:${b.dataset.map}`);
       };
     });
-    this.base = r.online ? 'Server wählen. Server 1–4 füllen leere Plätze mit Bots auf, Server 5–7 sind nur für echte Spieler (ohne Bots).'
+    this.base = r.online ? 'Server wählen. Server 1–4 füllen leere Plätze mit Bots auf, Server 5–8 sind nur für echte Spieler (ohne Bots).'
       : 'Online-Server gerade nicht erreichbar. Du kannst trotzdem gegen Bots spielen (gleiche Regeln, gleiche Karte), oder oben „SERVER AKTUALISIEREN“ probieren.';
     this._show(this.base, !r.online);
     $('btn-friends').disabled = false;
@@ -227,6 +228,9 @@ export class Menu {
     // [Schlüssel, Beschriftung, Typ, Optionen, Anzeige-Funktion, Erklärung]
     const groups = [
       ['BILD', [
+        ['preset', 'Grafikstufe', 'select', [['low', PRESET_NAME.low], ['medium', PRESET_NAME.medium], ['high', PRESET_NAME.high]], null, 'Stellt alles darunter passend ein. ' + RESTART],
+        ['detail', 'Einrichtung in Räumen', 'select', [[0, 'wenig (lädt schneller)'], [1, 'mittel'], [2, 'voll']], null, RESTART],
+        ['bloom', 'Leuchten um Lampen', 'check', null, null, RESTART],
         ['textureMax', 'Texturqualität', 'select', [[4096, '4K Boden (viel Grafikspeicher)'], [2048, '2K (empfohlen)'], [1024, '1K (schwache Grafik)']], null, RESTART],
         ['shadows', 'Schatten', 'select', [[0, 'aus'], [1, 'mittel'], [2, 'hoch']], null, RESTART],
         ['ao', 'Weiche Schatten in Ecken (Umgebungsverdeckung)', 'check', null, null, RESTART + ', kostet Leistung'],
@@ -268,7 +272,8 @@ export class Menu {
       const k = el.dataset.k;
       const row = rows.find((r) => r[0] === k);
       el.oninput = el.onchange = () => {
-        const v = el.type === 'checkbox' ? el.checked : el.tagName === 'SELECT' ? Number(el.value) : Number(el.value);
+        if (k === 'preset') { s.applyPreset(el.value); this.settings(back); return; }
+        const v = el.type === 'checkbox' ? el.checked : Number(el.value);
         s.set(k, v);
         const vs = body.querySelector(`[data-v="${k}"]`);
         if (vs && typeof row[4] === 'function') vs.textContent = row[4](v);
@@ -276,6 +281,7 @@ export class Menu {
     });
     $('btn-defaults').onclick = () => {
       for (const r of rows) s.set(r[0], DEFAULTS[r[0]]);
+      s.applyPreset(detectPreset().preset);      // Grafik passend zu diesem Rechner
       this.settings(back);
     };
   }

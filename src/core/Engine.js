@@ -59,6 +59,7 @@ export class Engine {
     c.addPass(this.autoExposure);
     // nur Lichtquellen gluehen leicht (staerkerer Bloom legte einen Schleier ueber das ganze Bild)
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.1, 0.22, 1.6);
+    this.bloom.enabled = this.settings.get('bloom') !== false;
     c.addPass(this.bloom);
     this.bodycam = new BodycamPass();
     this.bodycam.u.uLook.value = this.settings.get('cameraLook') ? 1 : 0;
@@ -92,7 +93,8 @@ export class Engine {
     this.resT = (this.resT || 0) + real;
     if (this.resT < 1.5) return;
     let s = this.dynScale ?? 1;
-    if (this.frameAvg > 1 / 48 && s > 0.7) s = Math.max(0.7, s - 0.1);
+    const lo = this.settings.get('preset') === 'low' ? 0.55 : 0.7;
+    if (this.frameAvg > 1 / 48 && s > lo) s = Math.max(lo, s - 0.1);
     else if (this.frameAvg < 1 / 57 && s < 1) s = Math.min(1, s + 0.1);
     if (s !== this.dynScale) { this.dynScale = s; this.resize(); this.resT = 0; }
     else this.resT = 1.0;

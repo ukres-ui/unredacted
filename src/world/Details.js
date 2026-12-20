@@ -187,10 +187,12 @@ const SK = {
 };
 for (const k in SK) (CATALOG[k] ||= []).push(...SK[k]);
 
-export function clutterModels(M) {
+// Detailstufe 0 (niedrig): nur Moebel und grosse Teile (weniger Downloads, weniger Zeichenaufrufe)
+const keepItem = (it, detail) => detail >= 1 || it[1] >= 0.8;
+export function clutterModels(M, detail = 2) {
   const s = new Set();
   if (!M.ROOMS) return s;
-  for (const r of M.ROOMS) for (const it of CATALOG[r[5]] || []) s.add(it[0]);
+  for (const r of M.ROOMS) for (const it of CATALOG[r[5]] || []) if (keepItem(it, detail)) s.add(it[0]);
   return s;
 }
 
@@ -468,10 +470,12 @@ export class Details {
       const area = (p1 - p0) * (q1 - q0);
       const outdoor = type === 'hof' || type === 'gasse';
       const scale = outdoor ? 1 : Math.min(2.2, Math.max(0.7, area / 30));
+      const detail = L.game.settings.get('detail') ?? 2;
+      const dens = detail >= 2 ? 1 : detail === 1 ? 0.65 : 0.5;
       for (const [name, size, axis, where, mn, mx, collide] of items) {
         const g = kit[name];
         if (!g) continue;
-        const n = Math.round((mn + r() * (mx - mn + 0.999)) * (where === 'hang' || where === 'wall' ? 1 : scale));
+        const n = Math.round((mn + r() * (mx - mn + 0.999)) * (where === 'hang' || where === 'wall' ? 1 : scale) * dens);
         for (let k = 0; k < n; k++) {
           for (let attempt = 0; attempt < 14; attempt++) {
             const px = p0 + 0.35 + r() * (p1 - p0 - 0.7), py = q0 + 0.35 + r() * (q1 - q0 - 0.7);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 // Laedt Modelle, Texturen und Umgebungslicht. Verkleinert Texturen auf die eingestellte Hoechstgroesse
 // (4K/2K/1K), damit auch Grafikkarten mit 4 GB Speicher mitkommen. (UE: Texture Streaming + LOD-Bias.)
@@ -10,6 +11,7 @@ export class Assets {
     this.maxTex = maxTex;
     this.manager = new THREE.LoadingManager();
     this.gltfLoader = new GLTFLoader(this.manager);
+    this.gltfLoader.setMeshoptDecoder(MeshoptDecoder);   // Modelle sind mit meshopt gepackt (deutlich kleinere Downloads)
     this.texLoader = new THREE.TextureLoader(this.manager);
     this.hdrLoader = new HDRLoader(this.manager);
     this.cache = new Map();
@@ -30,8 +32,10 @@ export class Assets {
 
   gltf(path) {
     if (this.cache.has(path)) return this.cache.get(path);
+    // Ego-Waffen und Arme bleiben scharf (sieht man immer aus der Naehe), der Rest richtet sich nach der Einstellung
+    const limit = /(^|\/)(vm_|g17|ak74m|m67)/.test(path) ? Math.max(this.maxTex, 2048) : this.maxTex;
     const p = this._track(this.gltfLoader.loadAsync(this.url(path)).then(async (g) => {
-      await this.capTextures(g.scene);
+      await this.capTextures(g.scene, limit);
       g.scene.traverse((o) => {
         if (o.isMesh) {
           const mats = Array.isArray(o.material) ? o.material : [o.material];
@@ -68,12 +72,12 @@ export class Assets {
     }));
   }
 
-  async capOne(tex) {
+  async capOne(tex, limit = this.maxTex) {
     const img = tex.image;
     if (!img || !img.width) return;
     const m = Math.max(img.width, img.height);
-    if (m <= this.maxTex) return;
-    const f = this.maxTex / m;
+    if (m <= limit) return;
+    const f = limit / m;
     try {
       // ImageBitmaps werden von WebGL nie gespiegelt: Spiegelung deshalb schon beim Verkleinern einrechnen
       const wasBitmap = typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap;
@@ -92,7 +96,7 @@ export class Assets {
     }
   }
 
-  async capTextures(root) {
+  async capTextures(root, limit = this.maxTex) {
     const jobs = [];
     const seen = new Set();
     root.traverse((o) => {
@@ -100,7 +104,7 @@ export class Assets {
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
         for (const v of Object.values(m)) {
-          if (v && v.isTexture && !seen.has(v)) { seen.add(v); jobs.push(this.capOne(v)); }
+          if (v && v.isTexture && !seen.has(v)) { seen.add(v); jobs.push(this.capOne(v, limit)); }
         }
       }
     });
