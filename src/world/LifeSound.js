@@ -265,12 +265,28 @@ function fanfare(sr) {
   return norm(d, 0.6);
 }
 
+// Blechdose: heller Metallschlag (mehrere gedaempfte Obertoene) plus kurzes Rasseln; die Dose scheppert beim Aufprall und Hopsen
+function can(sr) {
+  const len = Math.floor(sr * 0.42), d = new Float32Array(len);
+  const base = rnd(1500, 2300);
+  for (let m = 0; m < 5; m++) {
+    const f = base * [1, 1.52, 2.13, 2.9, 3.74][m] * rnd(0.97, 1.03), amp = [0.7, 0.5, 0.38, 0.22, 0.14][m], dec = sr * rnd(0.03, 0.08) * (1 - m * 0.12);
+    for (let i = 0; i < len; i++) d[i] += Math.sin(TAU * f * i / sr) * amp * Math.exp(-i / dec);
+  }
+  for (let c = 0; c < 9; c++) {                       // Rasseln: kleine Anschlaege nach dem ersten Schlag
+    const at = Math.floor(rnd(0.004, 0.16) * sr), f = rnd(2600, 6200), amp = rnd(0.08, 0.28), dec = sr * rnd(0.002, 0.01);
+    for (let i = 0; i < dec * 6 && at + i < len; i++) d[at + i] += Math.sin(TAU * f * i / sr) * amp * Math.exp(-i / dec);
+  }
+  for (let i = 0; i < sr * 0.006; i++) d[i] += (Math.random() * 2 - 1) * (1 - i / (sr * 0.006)) * 0.9;
+  return norm(highpass(d, a2(700, sr)), 0.8);
+}
+
 // name -> [Abtastrate, Erzeuger, Varianten]
 export const LIFE_SOUNDS = {
   coo: [22050, coo, 4], flap: [32000, flap, 3], glass: [44100, (sr) => glass(sr, true), 3], bottle: [32000, (sr) => glass(sr, false), 3],
   caw: [22050, caw, 3], thunder: [16000, thunder, 2], siren: [16000, siren, 1], heli: [16000, heli, 1], radio: [22050, radio, 1], alarm: [22050, carAlarm, 1],
   tv: [16000, tv, 1], drip: [22050, drip, 3], hiss: [32000, hiss, 1], splat: [22050, splat, 2], squeak: [22050, squeak, 3], duck: [22050, duck, 1],
-  meow: [22050, meow, 2], zap: [22050, zap, 2], fanfare: [22050, fanfare, 1],
+  meow: [22050, meow, 2], zap: [22050, zap, 2], fanfare: [22050, fanfare, 1], can: [32000, can, 4],
 };
 
 export class LifeSounds {

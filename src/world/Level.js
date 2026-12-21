@@ -1,3 +1,4 @@
+import { PROP_MODEL } from '../shared/maps/props.js';
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { SURFACE, createMaterials, boxGeometry } from './Materials.js';
@@ -14,11 +15,6 @@ const SURF = { ext: 'concrete', int: 'concrete', floor: 'concrete', slab: 'concr
   grass: 'dirt', gravel: 'dirt', rubble: 'dirt', plywood: 'wood', iron: 'metal', metal: 'metal', mattress: 'cardboard',
   brick: 'concrete', plaster: 'concrete', ceiling: 'concrete', wallpaper: 'concrete', planks: 'wood', linoleum: 'concrete', tilesw: 'concrete', cobble: 'concrete',
   asphalt: 'concrete', pavement: 'concrete', garage: 'concrete' };
-// Modell je Einrichtungs-Kennung (Kartendaten)
-const PROP_MODEL = { desk: 'ph_metal_office_desk', cabinet: 'ph_drawer_cabinet', crate: 'ph_wooden_crate_01', shelf: 'ph_steel_frame_shelves_01',
-  bed: 'ph_old_bed_frame', car: 'ph_covered_car', container: 'container', log: 'ph_dead_tree_trunk', trash: 'ph_trashbag', bin: 'ph_metal_trash_can',
-  picnic: 'ph_wooden_picnic_table', stove: 'ph_barrel_stove', tool: 'ph_tool_cart', bench: 'ph_metal_office_desk', toolchest: 'ph_metal_tool_chest',
-  welder: 'ph_portable_welding_cart', tyres: 'ph_old_tyre', hydrant: 'ph_fire_hydrant', utility: 'ph_utility_box_01' };
 const UP = new THREE.Vector3(0, 1, 0);
 const ONE = new THREE.Vector3(1, 1, 1);
 
@@ -227,7 +223,8 @@ export class Level {
     for (const b of this.M.BOX_LIST) {
       const w = b.max[0] - b.min[0], h = b.max[1] - b.min[1], d = b.max[2] - b.min[2];
       const c = new THREE.Vector3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
-      if (b.vis && b.mat && this.mats[b.mat] && (w < 60 || h > 2)) {   // nur riesige Bodenplatten weglassen, nie Waende
+      if (b.x && b.kind === 'deco' && (this.game.settings.get('detail') ?? 2) <= 0) { /* neuer Schutt, Papier, Kabel: auf Detail 0 weglassen */ }
+      else if (b.vis && b.mat && this.mats[b.mat] && (w < 60 || h > 2)) {   // nur riesige Bodenplatten weglassen, nie Waende
         const g = boxGeometry(w, h, d, this.mats[b.mat].userData.tile || 2);
         g.translate(c.x, c.y, c.z);
         if (!this.static.has(b.mat)) this.static.set(b.mat, []);
@@ -506,8 +503,8 @@ export class Level {
     const load = (n) => (lodMode || slim.has(n) ? A.gltf(`assets/models/${n}_lod.glb`).catch(() => A.gltf(`assets/models/${n}.glb`)) : A.gltf(`assets/models/${n}.glb`)).catch(() => null);
     // nur die Modelle laden, die diese Karte braucht
     const need = new Set(['ph_shrub_01', 'ph_shrub_02', 'ph_shrub_04', 'ph_caged_hanging_light', 'ph_street_lamp_01']);
-    for (const pr of MAP.PROP_LIST) if (pr.id && PROP_MODEL[pr.id]) need.add(PROP_MODEL[pr.id]);
-    for (const d of MAP.DECOR || []) need.add(d[0]);
+    for (const pr of MAP.PROP_LIST) if (pr.id && PROP_MODEL[pr.id] && !(lodMode && pr.x)) need.add(PROP_MODEL[pr.id]);
+    for (const d of MAP.DECOR || []) if (!(lodMode && d[9])) need.add(d[0]);
     for (const n of clutterModels(MAP, this.game.settings.get('detail'))) need.add(n);
     if (this.life) for (const n of this.life.models()) need.add(n);
     if (MAP.TREE_LIST.length) need.add('ph_tree_small_02');
@@ -523,7 +520,7 @@ export class Level {
       const w = b.max[0] - b.min[0], d = b.max[2] - b.min[2];
       if (pr.id === 'boiler') { this._boiler(b); continue; }
       const g = M[PROP_MODEL[pr.id]];
-      if (!g) { this._fallbackBox(b); continue; }
+      if (!g || (lodMode && pr.x)) { this._fallbackBox(b); continue; }   // neue Einrichtung auf Detail 0: einfacher Quader statt Modell
       // Modell in den Quader einpassen (lange Seite des Modells entlang der langen Seite des Quaders)
       this.fitInto(g, b, { rotate: w < d });
     }
@@ -548,12 +545,15 @@ export class Level {
     if (M.ph_modular_chainlink_fence) this._fence(M.ph_modular_chainlink_fence);
     else if (lodMode && (MAP.FENCES || []).length) this._fenceLite();
     // Kleinkram (aus den Kartendaten): ohne Kollision, mit Kollision oder beweglich
-    (MAP.DECOR || []).forEach(([n, px, py, y, size, axis, dyn], i) => {
+    this.decorBB = [];                                   // Umrisse der festen Kleinkram-Modelle (Details.clutter stellt nichts hinein)
+    (MAP.DECOR || []).forEach(([n, px, py, y, size, axis, dyn, rot, tilt, d9], i) => {      // rot = Drehung (Bogenmass, sonst nach Reihenfolge), tilt = umgekippt (Bogenmass um die Laengsachse)
       if (!M[n]) return;
+      if (lodMode && d9) return;                              // neue Einrichtung: auf Detail 0 weglassen (schwache Grafik)
       const pos = [MAP.W(px), y, MAP.Z(py)];
       const soft = n.includes('cardboard') || n.includes('crate_01') && n.includes('plastic');
-      this.place(M[n], { pos, rotY: i * 1.3, fit: { axis, size }, collider: dyn ? 'none' : (size < 0.5 ? 'none' : 'box'), surface: n.includes('sofa') || n.includes('wood') || n.includes('table') ? 'wood' : 'metal',
+      const dr = this.place(M[n], { pos, rotY: rot ?? i * 1.3, tilt: tilt || 0, fit: { axis, size }, collider: dyn ? 'none' : (size < 0.5 ? 'none' : 'box'), surface: n.includes('sofa') || n.includes('wood') || n.includes('table') ? 'wood' : 'metal',
         dynamic: dyn ? { shape: n.includes('tyre') ? 'tyre' : 'box', mass: n.includes('tyre') ? 9 : n.includes('jerry') ? 14 : n.includes('chair') ? 4 : n.includes('table') ? 9 : 2.5, surface: soft ? 'cardboard' : n.includes('chair') || n.includes('table') ? 'wood' : 'metal' } : null });
+      if (dr && size >= 0.3) { dr.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(dr); this.decorBB.push([b.min.x, b.min.z, b.max.x, b.max.z, b.min.y, b.max.y]); }
     });
     // Kleinkram in jedem Raum (Scans von Poly Haven)
     if (this.details) this.details.clutter(M);
@@ -900,7 +900,7 @@ export class Level {
     return { scene: grp };
   }
 
-  place(gltf, { pos, rotY = 0, fit = null, collider = 'box', surface = 'concrete', dynamic = null, shadow = true, merge = true }) {
+  place(gltf, { pos, rotY = 0, tilt = 0, fit = null, collider = 'box', surface = 'concrete', dynamic = null, shadow = true, merge = true }) {
     const obj = gltf.scene.clone(true);
     let bb = new THREE.Box3().setFromObject(obj);
     const size = bb.getSize(new THREE.Vector3());
@@ -920,6 +920,12 @@ export class Level {
     root.add(inner);
     root.position.set(pos[0], pos[1], pos[2]);
     root.rotation.y = rotY;
+    if (tilt) {
+      // umgekippt (tilt um die eigene x-Achse; Reifen liegen mit pi/2 flach): erst kippen, dann Unterkante wieder genau auf pos[1] und Mitte auf pos[0]/pos[2] setzen (sonst steckt das Teil im Boden)
+      root.rotation.order = 'YXZ'; root.rotation.x = tilt; root.updateMatrixWorld(true);       // erst kippen (eigene x-Achse), dann drehen
+      const tb = new THREE.Box3().setFromObject(root), tc = tb.getCenter(new THREE.Vector3());
+      root.position.set(pos[0] + pos[0] - tc.x, pos[1] + pos[1] - tb.min.y, pos[2] + pos[2] - tc.z);
+    }
     root.traverse((o) => { if (o.isMesh) { o.castShadow = shadow; o.receiveShadow = true; } });
     if (!dynamic && merge) root.userData.mergeProp = true;
     this.scene.add(root);

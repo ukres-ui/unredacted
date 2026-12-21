@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { weakGpu } from './Quality.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -11,7 +12,7 @@ import { BodycamPass, AutoExposurePass } from '../render/BodycamPass.js';
 export class Engine {
   constructor(container, settings) {
     this.settings = settings;
-    const r = new THREE.WebGLRenderer({ antialias: settings.get('turbo') && settings.get('preset') === 'low', powerPreference: 'high-performance', stencil: false });
+    const r = new THREE.WebGLRenderer({ antialias: settings.get('turbo') && settings.get('preset') === 'low' && !weakGpu(), powerPreference: 'high-performance', stencil: false });
     r.shadowMap.enabled = settings.get('shadows') > 0;
     r.shadowMap.type = THREE.PCFShadowMap;
     r.toneMapping = THREE.AgXToneMapping;
@@ -82,7 +83,10 @@ export class Engine {
     const w = innerWidth, h = innerHeight;
     if (!w || !h) return;   // minimiertes Fenster
     // Bildschirmskalierung (125 %/150 %) nicht vervielfachen: hoechstens 1 Pixel je CSS-Pixel, mal Render-Skala
-    const pr = Math.min(devicePixelRatio, 1) * this.settings.get('renderScale') * (this.dynScale ?? 1);
+    let pr = Math.min(devicePixelRatio, 1) * this.settings.get('renderScale');
+    // ohne eigene Grafikkarte hoechstens rund 1 Million Bildpunkte (z. B. 1340 x 750)
+    if (this.settings.get('turbo') && weakGpu()) pr = Math.min(pr, Math.sqrt(1.0e6 / Math.max(1, w * h)));
+    pr *= this.dynScale ?? 1;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;

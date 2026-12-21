@@ -438,3 +438,11 @@ Wo dieser Abschnitt älteren Abschnitten widerspricht, gilt dieser. Bauplan mit 
 - **`src/net/KillCam.js`** `death()` plant, `update()` übernimmt die Kamera, `sample()` liest die alten Bilder aus `net.snaps` (Vorrat 110). `shot()` merkt sich Schüsse. Einstellung `killcam`.
 - **`src/ui/Hud.js`** Einstellung `hudFade`: `#ammo`, `#streaks`, `#vit` bekommen die Klasse `away`, wenn nichts passiert.
 - Das Lichtraster in `Turbo.js` ist HalfFloat. Mit 8 Bit blieb im Dunkeln nur Rot übrig (rote Flecken).
+
+## 20. Bewegungs- und Schussgefühl (21.12.2026)
+Wo dieser Abschnitt Abschnitt 8/9 widerspricht, gilt dieser. Test: `node tools/test_feel.mjs` (echte `Player.js` + Rapier, 20/60/144 Bilder je Sekunde, Server-Prüfung, Schussfolge).
+- **Bewegung** (`Player.js`, Werte `movement.json`): Anlauf/Bremsen über Zeiten (`accelTime` 0,11 s, `stopTime` 0,09 s, Richtungswechsel `turnBoost`), Luftsteuerung hält den Schwung, Schwerkraft nach dem Gipfel ×1,35 (`fallGravityMult`), Kantennachlauf 0,12 s, Sprungvormerkung 0,15 s, harte Landung bremst (`landSlow`) außer bei vorgemerktem Sprung/Rutschen. Alles läuft in `fixed(h)` mit 1/60 s, die Kamera interpoliert.
+- **Rutschen**: Strg links (`BINDINGS.crouchHold`) oder C im Sprint (`_canSlide`: Tempo > 5 m/s oder Sprint). Schub `slideBoost`, Reibung `slideFriction`, bergab weniger Reibung (Gefälle aus `lastDy`), Lenken `slideSteer`, Abklingzeit `slideCooldown`, Sprung bricht ab und gibt `slideJumpBoost`. Im Stand/Gehen ist Strg nur Ducken. Flagbit 128 im Zustand (`f`) = rutscht (Server maskiert mit 255), `st` bleibt 1 (geduckt).
+- **Browser**: `src/core/KeyGuard.js` (von `Game.join/leave/resume` aufgerufen): Vollbild + `navigator.keyboard.lock` (nur im Vollbild wirksam, Einstellung `fullscreenLock`), sonst `beforeunload`-Rückfrage während einer Runde. Vor gewollten `location.reload()` `KeyGuard.allowUnload()`.
+- **Server** (`Room.js`): `MOVE_MAX` 11 m/s, `MOVE_BURST` 8 m (legal: Rutschen bis 9,2, Rutsch-Sprung bis 9,6).
+- **Waffen**: `Firearm.tryFire` summiert den Schussabstand auf (Feuerrate stimmt bei wenig Bildern), erster Schuss exakt, Rückstoß-Erholung je Waffe (`recoilRecover`), `Viewmodel`-Federn in 4-ms-Schritten, `drawTime`/`sprintToFire` in `weapons.json` (Pistole 0,16 / 0,09 s, Gewehr 0,24–0,25 / 0,15–0,16 s), Wechsel: alte Waffe 0,1 s weg.

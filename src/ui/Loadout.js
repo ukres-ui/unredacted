@@ -2,6 +2,9 @@
 import WD from '../data/weapons.json' with { type: 'json' };
 import { PRIMARY_IDS, SECONDARY_IDS, ATTACHMENTS, CAMOS, CLASS_NAME, attachmentsFor, MAX_WEAPON_LEVEL } from '../core/Progress.js';
 import { weaponImg } from './icons.js';
+import { mountGearPick } from './GearPick.js';
+import { mountCharacter } from './CharacterView.js';
+import { GUN_SLOTS, GUN_SLOT_INDEX, gunUnlockLevel, ENGRAVE_MAX, sanitizeEngrave } from '../shared/cosmetics.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -30,12 +33,24 @@ export class LoadoutView {
     this.menu = menu; this.root = root; this.pause = pause;
     this.p = menu.game.progress;
     this.slot = 'primary';
+    this.mode = 'weapons';              // 'weapons' (Waffen und Gegenstände) oder 'char' (Charakter)
     this.sel = this.p.loadout.primary;
     this.render();
   }
   get ids() { return this.slot === 'primary' ? PRIMARY_IDS : SECONDARY_IDS; }
 
+  // Umschalter Waffen / Charakter oben links (wird nach jedem Aufbau eingesetzt)
+  _modeBar() {
+    const h = this.root.querySelector('.g-left h2'); if (!h) return;
+    const bar = document.createElement('div'); bar.className = 'gmode';
+    bar.innerHTML = `<button data-gm="weapons" aria-pressed="${this.mode === 'weapons'}">Waffen</button><button data-gm="char" aria-pressed="${this.mode === 'char'}">Charakter</button>`;
+    h.after(bar);
+    bar.querySelectorAll('button').forEach((b) => { b.onclick = () => { if (this.mode === b.dataset.gm) return; this.mode = b.dataset.gm; if (this._cv) { this._cv.destroy(); this._cv = null; } this.render(`[data-gm="${this.mode}"]`); }; });
+  }
   render(focusSel) {
+    if (this._cv && this.mode !== 'char') { this._cv.destroy(); this._cv = null; }
+    if (this.mode === 'char') { mountCharacter(this); this._modeBar(); this._focus(focusSel); return; }
+    if (this.slot === 'gear') { mountGearPick(this); this._modeBar(); this._focus(focusSel); return; }        // dritte Seite: Zusatz-Gegenstaende (GearPick.js)
     const p = this.p, L = p.loadout;
     const id = this.sel, w = WD[id], st = weaponStats(id);
     const locked = !p.isUnlocked(id);
@@ -60,12 +75,20 @@ export class LoadoutView {
         <i style="background:${c.col}"></i>${c.name}${un ? '' : `<br><span style="font:600 10px var(--mono)">Stufe ${c.lvl}</span>`}</button>`;
     }).join('');
     const xpIn = p.weaponXpInLevel(id), xpNeed = p.weaponXpForLevel(id);
+    const vis = p.gunVis(id), pistol = w.cls === 'pistol';
+    const vrows = GUN_SLOTS.map((S, si) => {
+      if (pistol && S.pistol === false) return '';
+      const ok = S.opts.map((n, k) => k).filter((k) => gunUnlockLevel(si, k) <= wl), pos = Math.max(0, ok.indexOf(vis[si]));
+      return `<div class="vrow" data-vs="${si}"><span>${S.name}${S.note ? `<small>${S.note}</small>` : ''}</span><button data-vd="-1" aria-label="Zurück" ${ok.length < 2 ? 'disabled' : ''}>‹</button><b>${esc(S.opts[vis[si]] || S.opts[0] || '')}</b><button data-vd="1" aria-label="Weiter" ${ok.length < 2 ? 'disabled' : ''}>›</button><i>${pos + 1}/${ok.length}</i></div>`;
+    }).join('');
+    const engr = p.engraving(id);
     this.root.innerHTML = `
       <div class="g3${this.pause ? ' flat' : ''}">
         <div class="g-left"><h2>Ausrüstung</h2>
           <div class="gear-tabs" role="tablist">
             <button role="tab" data-slot="primary" aria-selected="${this.slot === 'primary'}">Hauptwaffe</button>
             <button role="tab" data-slot="secondary" aria-selected="${this.slot === 'secondary'}">Zweitwaffe</button>
+            <button role="tab" data-slot="gear" aria-selected="false">Gegenstände</button>
           </div>
           <ul class="wlist" role="listbox" aria-label="Waffen">${this.ids.map(tile).join('')}</ul>
           ${this.pause ? '<p class="note">Gilt ab deinem nächsten Leben.</p>' : ''}</div>
@@ -79,18 +102,22 @@ export class LoadoutView {
             <div class="nx"><span>${nx ? `Stufe ${nx.at}: ${esc(nx.label || 'weiter')}` : 'Alles freigeschaltet'}</span><span>${wl >= MAX_WEAPON_LEVEL ? 'Höchste Stufe' : `${fmt(xpIn)} / ${fmt(xpNeed)} XP`}</span></div></div>
           <h5>Aufsätze</h5><div class="atts">${atts}</div>
           <h5>Tarnung</h5><div class="camos">${camos}</div>
+          <h5>Optik</h5><div class="vrows">${vrows}</div>
+          <h5>Gravur</h5><div class="engr"><input id="gear-engr" maxlength="${ENGRAVE_MAX}" value="${esc(engr)}" placeholder="Name auf dem Schild" spellcheck="false" autocomplete="off"><small>Ein Namensschild am Vorderschaft. Höchstens ${ENGRAVE_MAX} Zeichen.</small></div>
         </div>
       </div>`;
     // die Waffe selbst hängt als 3D-Modell in der Szene dahinter
     const ms = this.menu.game.menuScene;
-    if (!this.pause && ms) ms.showWeapon(id, (L.att && L.att[id]) | 0, L.camo[id] || 'none');
+    if (!this.pause && ms) ms.showWeapon(id, (L.att && L.att[id]) | 0, L.camo[id] || 'none', p.cleanGunVis(id), p.engraving(id));
     const stg = this.root.querySelector('.wstage');
     if (stg && ms) stg.onpointerdown = () => ms.startDrag();
     if (this.lastId === id) this.root.firstElementChild.classList.add('still');       // gleiche Waffe: Balken nicht noch einmal wachsen lassen
     this.lastId = id;
     this._bind();
-    if (focusSel) { const el = this.root.querySelector(focusSel); if (el) el.focus(); }
+    this._modeBar();
+    this._focus(focusSel);
   }
+  _focus(sel) { if (sel) { const el = this.root.querySelector(sel); if (el) el.focus(); } }
 
   _bind() {
     const r = this.root, p = this.p;
@@ -112,6 +139,22 @@ export class LoadoutView {
     const eq = r.querySelector('#gear-eq');
     if (eq) eq.onclick = () => { this._equip(); this.render('#gear-eq'); };
     r.querySelectorAll('[data-att]').forEach((b) => { b.onclick = () => { if (b.classList.contains('locked')) return; p.toggleAtt(this.sel, b.dataset.att); this._after(); this.render(`[data-att="${b.dataset.att}"]`); }; });
+    r.querySelectorAll('.vrow').forEach((row) => {
+      const si = +row.dataset.vs, S = GUN_SLOTS[si], wl = p.weaponLevel(this.sel);
+      row.querySelectorAll('[data-vd]').forEach((b) => {
+        b.onclick = () => {
+          const ok = S.opts.map((n, k) => k).filter((k) => gunUnlockLevel(si, k) <= wl), cur = p.gunVis(this.sel)[si];
+          if (ok.length < 2) return;
+          const n = ok[(Math.max(0, ok.indexOf(cur)) + +b.dataset.vd + ok.length) % ok.length];
+          p.setGunVis(this.sel, si, n); this._after(); this.render(`.vrow[data-vs="${si}"] [data-vd="${b.dataset.vd}"]`);
+        };
+      });
+    });
+    const en = r.querySelector('#gear-engr');
+    if (en) {
+      en.oninput = () => { clearTimeout(this._et); this._et = setTimeout(() => { p.setEngraving(this.sel, sanitizeEngrave(en.value)); this._after(); const ms = this.menu.game.menuScene; const L = p.loadout; if (!this.pause && ms) ms.showWeapon(this.sel, (L.att && L.att[this.sel]) | 0, L.camo[this.sel] || 'none', p.cleanGunVis(this.sel), p.engraving(this.sel)); }, 350); };
+      en.onkeydown = (e) => e.stopPropagation();
+    }
     r.querySelectorAll('[data-camo]').forEach((b) => { b.onclick = () => { if (b.classList.contains('locked')) return; p.setCamo(this.sel, b.dataset.camo); this._after(); this.render(`[data-camo="${b.dataset.camo}"]`); }; });
   }
   _equip() { const ok = this.slot === 'primary' ? this.p.setPrimary(this.sel) : this.p.setSecondary(this.sel); if (ok) this._after(); }

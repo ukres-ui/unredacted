@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import M from '../data/movement.json';
+import M from '../data/movement.json' with { type: 'json' };
 import { G, groups } from '../core/Physics.js';
 import { Mover } from './Mover.js';
 
@@ -16,7 +16,7 @@ const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const STANCE = {
   stand: { height: M.standHeight, radius: M.radius, eye: M.standHeight - M.eyeOffset },
   crouch: { height: M.crouchHeight, radius: M.radius, eye: M.crouchHeight - 0.1 },
-  slide: { height: M.slideHeight, radius: M.radius, eye: 0.8 },
+  slide: { height: M.slideHeight, radius: M.radius, eye: M.slideEye },
   prone: { height: M.proneHeight, radius: 0.26, eye: 0.36 },
 };
 
@@ -66,9 +66,17 @@ export class Player {
     this.bob = new THREE.Vector3();
     this.bobRoll = 0;
     this.dip = new Spring(140, 0.7);
-    this.punchP = new Spring(220, 0.55);
-    this.punchY = new Spring(220, 0.55);
-    this.punchR = new Spring(160, 0.5);
+    this.landDip = new Spring(120, 0.6);   // Kamera sackt bei schwerer Landung / Rutschstart kurz ab (Meter, siehe update)
+    this.slideCd = 0;                      // Abklingzeit, bis wieder gerutscht werden darf
+    this.slideRoll = 0;                    // weiches Kippen der Kamera im Rutschen
+    this.speedFov = 0;                     // Sichtfeld wird mit dem Tempo etwas weiter
+    this.slideOnLand = 0;                  // Zeit, bis zu der ein Strg-Druck in der Luft beim Landen noch zum Rutschen fuehrt
+    this.slideDust = 0;
+    this.fireHoldTime = M.fireAfterSprint; // so lange nach einem Schuss bleibt der Sprint aus (die Waffe schreibt fireHold)
+    this.lastDy = 0;
+    this.punchP = new Spring(220, 1.0);     // kritisch gedaempft: Stoss und zurueck, kein Nachschwingen (Blick darf nie wackeln)
+    this.punchY = new Spring(220, 1.0);
+    this.punchR = new Spring(160, 1.0);
     this.recoilPitch = 0;      // dauerhafter Hochschlag (wird langsam zurueckgeholt)
     this.recoilYaw = 0;
     this.shake = 0;
@@ -140,7 +148,8 @@ export class Player {
     this.grounded = true; this.airTime = 0; this.fallStartY = this.feet.y; this.minVy = 0;
     this.voidSent = false; this.sprinting = false;
     this.wantJump = false; this.wantCrouchToggle = false; this.wantProneToggle = false; this.crouchHoldChanged = false;
-    this.tacOn = false; this.tac = M.tacSprintTime; this.slideOnLand = false; this.stepOff = 0; this.jumpBuf = 0; this.fireHold = 0;
+    this.tacOn = false; this.tac = M.tacSprintTime; this.slideOnLand = 0; this.stepOff = 0; this.jumpBuf = 0; this.fireHold = 0;
+    this.slideCd = 0; this.slideRoll = 0; this.speedFov = 0; this.landDip.x = this.landDip.v = 0;
     this.leanTarget = 0; this.peekUpTarget = 0;
   }
 
@@ -221,7 +230,7 @@ export class Player {
     const a = i.axis();
     if (this.frozen) { a.x = 0; a.y = 0; }
     this.moveInput.set(a.x, a.y);
-    if (i.hit('jump') && !this.frozen) { this.wantJump = true; this.jumpBuf = 0.14; }
+    if (i.hit('jump') && !this.frozen) { this.wantJump = true; this.jumpBuf = M.jumpBuffer; }
     this.jumpHeld = i.is('jump');
     if (i.hit('crouch')) this.wantCrouchToggle = true;
     if (i.hit('prone')) this.wantProneToggle = true;
@@ -241,26 +250,34 @@ export class Player {
   }
 
   // ------------------------------------------------------------ feste Schritte (60 Hz)
+  // Alles hier rechnet mit der festen Schrittweite h (1/60 s): bei 20, 60 oder 144 Bildern je Sekunde gleiche Wege und Zeiten.
   fixed(h) {
     this.prevFeet.copy(this.feet);
     if (this.dead) { this._deadFixed(h); return; }
+    this.slideCd = Math.max(0, this.slideCd - h);
+    this.slideOnLand = Math.max(0, this.slideOnLand - h);
 
     // Haltungswechsel
     if (this.wantCrouchToggle) {
       this.wantCrouchToggle = false;
       if (this.sliding) this._endSlide();
-      else if (this.speedH > 4.6 && this.grounded && this.stance === 'stand') this._startSlide();
-      else if (!this.grounded && this.speedH > 4.6) this.slideOnLand = true;
+      else if (this._canSlide() && this.grounded && this.stance === 'stand') this._startSlide(false);
+      else if (!this.grounded && this.speedH > M.slideStartSpeed && this.stance === 'stand') this.slideOnLand = 0.45;
       else if (this.stance === 'crouch') this.setStance('stand');
       else this.setStance('crouch');
     }
     if (this.crouchHoldChanged) {
       this.crouchHoldChanged = false;
       if (this.crouchHeld) {
-        if (this.grounded && this.speedH > 4.6 && this.stance === 'stand') this._startSlide();
-        else if (!this.grounded && this.speedH > 4.6) this.slideOnLand = true;
+        // Strg im Sprint: rutschen. Im Stand oder Gehen: ducken wie bisher.
+        if (this.grounded && this._canSlide() && this.stance === 'stand') this._startSlide(true);
+        else if (!this.grounded && this.speedH > M.slideStartSpeed && this.stance === 'stand') this.slideOnLand = 0.45;
         else if (this.stance === 'stand') this.setStance('crouch');
-      } else if (this.stance === 'crouch' && !this.sliding) this.setStance('stand');
+      } else {
+        this.slideOnLand = 0;
+        if (this.sliding && this.sliding.hold) this._endSlide();          // Strg losgelassen: Rutschen endet, Schwung bleibt
+        else if (this.stance === 'crouch' && !this.sliding) this.setStance('stand');
+      }
     }
     if (this.wantProneToggle) {
       this.wantProneToggle = false;
@@ -293,25 +310,37 @@ export class Player {
       if (this.exhausted && this.stamina > 28) this.exhausted = false;
     }
 
-    // Sprung oder Klettern
+    // Sprung oder Klettern (Nachlauf an Kanten und vorgemerkter Sprung)
     this.jumpBuf = Math.max(0, (this.jumpBuf || 0) - h);
-    this.coyote = this.grounded ? 0.1 : Math.max(0, (this.coyote || 0) - h);
+    this.coyote = this.grounded ? M.coyoteTime : Math.max(0, (this.coyote || 0) - h);
     if (this.wantJump) {
-      if (this.stance === 'prone') { this.setStance('crouch'); this.wantJump = false; this.jumpBuf = 0; }
-      else if (this.stance === 'crouch' && !this.sliding) { this.setStance('stand'); this.wantJump = false; this.jumpBuf = 0; }
-      else if (this.coyote > 0 && this.vel.y <= 0.01) {
-        this.wantJump = false; this.jumpBuf = 0; this.coyote = 0;
-        const slid = !!this.sliding;
-        if (slid) this._endSlide();
-        if (!this._tryMantle()) {
-          this.vel.y = Math.sqrt(2 * M.gravity * M.jumpHeight) * (this.stamina > M.jumpCost ? 1 : 0.8);
-          this.stamina = Math.max(0, this.stamina - M.jumpCost);
-          this.staminaDelay = M.staminaDelay;
-          this.grounded = false;
-          this.audio.play('land_gear', { volume: 0.25, reverb: 0.05 });
-        }
-        if (this.mantle) return;
-      } else if (this.jumpBuf <= 0) this.wantJump = false;   // kurz vor der Landung gedrueckt: springt beim Aufkommen
+      let go = true;
+      if (this.stance === 'prone') { this.setStance('crouch'); go = false; this.wantJump = false; this.jumpBuf = 0; }
+      else if (this.stance === 'crouch' && !this.sliding) {
+        // aus der Hocke: aufstehen und gleich abspringen (passt kein Platz zum Stehen, bleibt man unten)
+        if (!this.setStance('stand')) { go = false; this.wantJump = false; this.jumpBuf = 0; }
+      }
+      if (go) {
+        if (this.coyote > 0 && this.vel.y <= 0.01) {
+          this.wantJump = false; this.jumpBuf = 0; this.coyote = 0;
+          const slid = this.sliding;
+          if (slid) this._endSlide(true);
+          if (!this._tryMantle()) {
+            this.vel.y = Math.sqrt(2 * M.gravity * M.jumpHeight) * (this.stamina > M.jumpCost ? 1 : 0.85);
+            this.stamina = Math.max(0, this.stamina - M.jumpCost);
+            this.staminaDelay = M.staminaDelay;
+            this.grounded = false;
+            // Sprung aus dem Rutschen: Schwung bleibt und bekommt einen kleinen Schub
+            if (slid && this.speedH > 0.5) {
+              const k = Math.min(M.slideJumpMax, this.speedH + M.slideJumpBoost) / this.speedH;
+              this.vel.x *= k; this.vel.z *= k;
+            }
+            this.landDip.v += 1.6;
+            this.audio.play('land_gear', { volume: 0.25, reverb: 0.05 });
+          }
+          if (this.mantle) return;
+        } else if (this.jumpBuf <= 0) this.wantJump = false;   // kurz vor der Landung gedrueckt: springt beim Aufkommen
+      }
     }
     // Leertaste gehalten und Kante vor der Nase: im Sprung hochziehen
     if (!this.grounded && this.jumpHeld && this.moveInput.y > 0 && this.vel.y < 1.5) {
@@ -334,33 +363,56 @@ export class Player {
     speed *= dirMult * this.speedMult * (this.aiming ? M.adsMult : 1) * (this.exhausted ? 0.92 : 1);
     const target = wish.multiplyScalar(speed);
 
-    if (this.sliding) {
-      this._slideFixed(h);
-    } else {
-      const cur = new THREE.Vector3(this.vel.x, 0, this.vel.z);
-      const diff = target.clone().sub(cur);
-      let rate;
-      if (!this.grounded) rate = target.lengthSq() < 0.01 ? 1.5 : M.groundAccel * M.airControl;
-      else if (target.lengthSq() > cur.lengthSq() * 1.0001) rate = this.sprinting ? M.sprintAccel : M.groundAccel;
-      else rate = M.groundDecel;
-      const maxStep = rate * h;
-      const dl = diff.length();
-      if (dl > maxStep) diff.multiplyScalar(maxStep / dl);
-      this.vel.x += diff.x; this.vel.z += diff.z;
-    }
+    if (this.sliding) this._slideFixed(h);
+    else this._accelerate(target, h);
 
-    // Schwerkraft
+    // Schwerkraft: nach dem Gipfel faellt man schwerer (kurzer Aufstieg, harte Landung)
     if (this.grounded && this.vel.y <= 0) this.vel.y = 0;
-    else this.vel.y -= M.gravity * h;
+    else this.vel.y -= M.gravity * (this.vel.y < 0 ? M.fallGravityMult : 1) * h;
 
     this._move(h);
   }
 
+  // Beschleunigen und Bremsen: Zeiten statt fester Werte (0 bis Tempo in accelTime), Richtungswechsel schneller
+  _accelerate(target, h) {
+    const cx = this.vel.x, cz = this.vel.z;
+    const tl = Math.hypot(target.x, target.z), cl = Math.hypot(cx, cz);
+    let dx = target.x - cx, dz = target.z - cz;
+    if (!this.grounded) {
+      // Luftsteuerung in Maßen: lenken ja, aber der Schwung (Sprung aus Rutschen/Sprint) bleibt erhalten
+      const rate = tl < 0.01 ? M.airDrag : (Math.max(tl, M.walkSpeed) / M.accelTime) * M.airControl;
+      const dl = Math.hypot(dx, dz), step = rate * h;
+      let nx = cx, nz = cz;
+      if (dl > step) { nx += dx * step / dl; nz += dz * step / dl; } else { nx = target.x; nz = target.z; }
+      if (tl >= 0.01 && cl > tl) {
+        // schneller als der Wunsch: Betrag halten (nur leichter Luftwiderstand), Richtung darf sich drehen
+        const keep = Math.max(cl - M.airKeep * h, tl);
+        const nl = Math.hypot(nx, nz);
+        if (nl > 1e-4 && nl < keep) { nx *= keep / nl; nz *= keep / nl; }
+      }
+      this.vel.x = nx; this.vel.z = nz;
+      return;
+    }
+    let rate;
+    if (tl < 0.01) rate = Math.max(cl, M.walkSpeed) / (cl > M.walkSpeed * 1.15 ? M.stopTimeSprint : M.stopTime);
+    else if (cl > tl * 1.02) rate = M.overspeedDecel;
+    else rate = Math.max(tl, M.walkSpeed) / (this.sprinting ? M.sprintAccelTime : M.accelTime);
+    // Richtungswechsel: Geschwindigkeit gegen oder quer zum Wunsch wird schneller abgebaut
+    if (cl > 0.5 && tl > 0.01 && cl <= tl * 1.02) {
+      const dot = (cx * target.x + cz * target.z) / (cl * tl);
+      if (dot < 0.5) rate *= 1 + (0.5 - dot) * (M.turnBoost - 1) / 1.5;
+    }
+    const dl = Math.hypot(dx, dz), step = rate * h;
+    if (dl > step) { dx *= step / dl; dz *= step / dl; }
+    this.vel.x += dx; this.vel.z += dz;
+  }
+
   _move(h) {
     const wasGrounded = this.grounded;
-    const vy = this.vel.y;
+    const vy = this.vel.y, y0 = this.feet.y;
     const mv = this.mover.move(this.feet, this.vel.x * h, vy * h, this.vel.z * h, wasGrounded && vy <= 0);
     this.grounded = mv.grounded;
+    this.lastDy = this.feet.y - y0;
     // Stufen: der Koerper steht sofort oben, die Kamera zieht weich nach
     if (Math.abs(mv.stepped) > 0.015 && wasGrounded) this.stepOff = THREE.MathUtils.clamp((this.stepOff || 0) - mv.stepped, -0.45, 0.45);
     this.body.setNextKinematicTranslation(this.center());
@@ -387,14 +439,24 @@ export class Player {
   }
 
   _landed() {
-    if (this.slideOnLand) { this.slideOnLand = false; if (this.speedH > 4.2 && this.stance === 'stand') { this.grounded = true; this._startSlide(); } }
     const impact = -this.minVy;
     const drop = this.fallStartY - this.feet.y;
+    const buffered = this.wantJump || this.slideOnLand > 0;      // sofort wieder abspringen oder rutschen: kein Tempoverlust
     if (impact > 1.2) {
       this.dip.v -= Math.min(4.5, impact * 0.55);
+      this.landDip.v -= Math.min(9, impact * 1.05);              // schwere Landung: Kamera sackt kurz ab
       this.punchR.v += (Math.random() - 0.5) * impact * 0.6;
       this.audio.play(impact > 5 ? 'land' : 'land_gear', { volume: Math.min(1, 0.25 + impact * 0.12), reverb: 0.15 });
       this.game.ai?.noise(this.feet, Math.min(18, impact * 3));
+    }
+    // harte Landung bremst (Hocke, Abfedern), ausser der naechste Sprung oder das Rutschen ist schon vorgemerkt
+    if (!buffered && impact > M.landSlowFrom) {
+      const k = 1 - M.landSlow * THREE.MathUtils.clamp((impact - M.landSlowFrom) / 4, 0, 1);
+      this.vel.x *= k; this.vel.z *= k; this.speedH *= k;
+    }
+    if (this.slideOnLand > 0) {
+      this.slideOnLand = 0;
+      if (this.stance === 'stand' && this.speedH > 4.0 && this.slideCd <= 0) this._startSlide(this.crouchHeld, true);
     }
     if (drop > M.fallDamageHeight) {
       const dmg = (drop - M.fallDamageHeight) * 28;
@@ -404,37 +466,59 @@ export class Player {
     this.vel.y = 0;
   }
 
-  // ------------------------------------------------------------ Rutschen
-  _startSlide() {
+  // ------------------------------------------------------------ Rutschen (Strg im Sprint, auch C)
+  // Sofortiger Schub, Tempo baut sich in etwa 0,8 s ab, leicht lenkbar, bergab laenger; Schiessen und Zielen bleiben moeglich.
+  _canSlide() {
+    return this.slideCd <= 0 && !this.mantle && (this.speedH > M.slideStartSpeed || (this.sprinting && this.speedH > 3.8));
+  }
+  _startSlide(hold = false, fromAir = false) {
     if (!this.setStance('crouch')) return;
     this._makeCollider('slide');
-    const dir = new THREE.Vector3(this.vel.x, 0, this.vel.z).normalize();
-    this.sliding = { t: 0, dir, speed: Math.min(8.2, this.speedH + (performance.now() - (this.lastSlide || 0) > 1600 ? M.slideBoost : 0.2)) };
-    this.audio.play('slide', { volume: 0.85, reverb: 0.1 });
-    this.audio.play('cloth', { volume: 0.5 });
+    const dir = new THREE.Vector3(this.vel.x, 0, this.vel.z);
+    if (dir.lengthSq() < 1e-4) dir.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    dir.normalize();
+    const v0 = Math.min(M.slideMaxSpeed, Math.max(this.speedH, M.sprintSpeed * 0.8) + M.slideBoost * (fromAir ? 0.55 : 1));
+    this.sliding = { t: 0, dir, speed: v0, hold, slope: 0 };
+    this.vel.x = dir.x * v0; this.vel.z = dir.z * v0; this.speedH = v0;
+    this.audio.play('slide', { volume: 0.9, reverb: 0.1 });
+    this.audio.play('cloth', { volume: 0.55 });
     this.dip.v -= 1.5;
+    this.landDip.v -= 3.4;                 // Kamera sackt weich ab
+    this.slideDust = 0;
     this.game.ai?.noise(this.feet, 10);
   }
   _slideFixed(h) {
     const s = this.sliding;
     s.t += h;
-    s.speed -= M.slideFriction * h;
+    // Gefaelle aus der Hoehenaenderung der letzten Schritte (bergab: kaum Reibung, leichte Beschleunigung)
+    if (this.grounded) {
+      const sl = THREE.MathUtils.clamp(-(this.lastDy || 0) / Math.max(0.01, s.speed * h), -0.6, 0.6);
+      s.slope += (sl - s.slope) * Math.min(1, h * 8);
+    }
+    const down = Math.max(0, s.slope), up = Math.max(0, -s.slope);
+    if (this.grounded) {
+      s.speed -= M.slideFriction * Math.max(0.12, 1 - down * 4.5) * (1 + up * 3) * h;
+      s.speed += down * 9 * h;
+    }
+    s.speed = Math.min(M.slideMaxSpeed, s.speed);
     // leichte Lenkung
-    const steer = this.moveInput.x * 0.9 * h;
-    s.dir.applyAxisAngle(UP, -steer);
+    s.dir.applyAxisAngle(UP, -this.moveInput.x * M.slideSteer * h);
     this.vel.x = s.dir.x * s.speed;
     this.vel.z = s.dir.z * s.speed;
-    if (s.speed < M.slideMinSpeed || s.t > M.slideMaxTime || this.airTime > 0.25) this._endSlide();
+    // Ende: zu langsam, zu lang, in der Luft oder an der Wand haengen geblieben
+    if (s.speed < M.slideEndSpeed || s.t > M.slideMaxTime || this.airTime > 0.25 || (s.t > 0.1 && this.speedH < s.speed * 0.45)) this._endSlide();
   }
-  _endSlide() {
+  _endSlide(jumped = false) {
     if (!this.sliding) return;
     this.sliding = null;
+    this.slideCd = M.slideCooldown;
     this.lastSlide = performance.now();
-    this._makeCollider('crouch');
+    // zurueck in die Hocke, wenn dafuer Platz ist (sonst flach bleiben)
+    if (this._headroom('crouch')) this._makeCollider('crouch');
     this.stance = 'crouch';
     this.body.setNextKinematicTranslation(this.center());
-    // Taste nicht mehr gehalten -> aufstehen, wenn Platz
-    if (!this.crouchHeld) this.setStance('stand');
+    // Sprung oder Taste nicht mehr gehalten -> aufstehen, wenn Platz (Schwung bleibt)
+    if (jumped || !this.crouchHeld) this.setStance('stand');
   }
 
   // ------------------------------------------------------------ Ueberklettern / Hochziehen
@@ -480,7 +564,7 @@ export class Player {
       const r2 = P.ray(end.clone().addScaledVector(UP, 0.05), UP, STANCE.stand.height, { filter: G.WORLD | G.DYNAMIC });
       if (r2) type = 'onto-crouch';
     }
-    const dur = h > 1.05 ? M.climbTime : type === 'over' ? M.vaultTime : M.vaultTime + 0.1;
+    const dur = h > 0.85 ? M.climbTime : type === 'over' ? M.vaultTime : M.vaultTime + 0.1;
     this.mantle = { start: this.feet.clone(), edge: new THREE.Vector3(hit.point.x, top.point.y, hit.point.z), end, top: top.point.y, t: 0, dur, type, fwd };
     this.vel.set(0, 0, 0);
     this.audio.play('land_gear', { volume: 0.55, reverb: 0.1 });
@@ -495,25 +579,21 @@ export class Player {
     const m = this.mantle;
     m.t += h;
     const s = Math.min(1, m.t / m.dur);
-    const ease = (x) => x * x * (3 - 2 * x);
+    // weicher Verlauf: erst hoch (bremst am Gipfel), waagerecht setzt etwas spaeter ein und laeuft ohne Knick bis zum Ziel
+    const sm = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * x * (x * (x * 6 - 15) + 10); };
     const p = new THREE.Vector3();
-    if (s < 0.5) {
-      const k = ease(s / 0.5);
-      p.lerpVectors(m.start, m.edge, k * 0.35);
-      p.y = THREE.MathUtils.lerp(m.start.y, m.top + 0.12, k);
-    } else {
-      const k = ease((s - 0.5) / 0.5);
-      const from = new THREE.Vector3().lerpVectors(m.start, m.edge, 0.35);
-      p.lerpVectors(from, m.end, k);
-      p.y = m.type === 'over' ? (k < 0.55 ? m.top + 0.12 : THREE.MathUtils.lerp(m.top + 0.12, m.end.y, ((k - 0.55) / 0.45) ** 2)) : THREE.MathUtils.lerp(m.top + 0.12, m.end.y, k);
-    }
+    const peak = m.top + 0.12;
+    const hk = sm((s - 0.16) / 0.84);
+    p.lerpVectors(m.start, m.end, hk);
+    if (s < 0.6) p.y = THREE.MathUtils.lerp(m.start.y, peak, 0.5 - 0.5 * Math.cos(Math.PI * s / 0.6));     // sanftes Anheben ohne Ruck am Anfang
+    else { const d = sm((s - 0.6) / 0.4); p.y = THREE.MathUtils.lerp(peak, m.end.y, m.type === 'over' ? d * d : d); }
     this.feet.copy(p);
     this.body.setNextKinematicTranslation(this.center());
     if (s >= 1) {
       this.mantle = null;
       this.fallStartY = this.feet.y; this.minVy = 0; this.airTime = 0;
       if (m.type === 'onto-crouch') this.setStance('crouch');
-      this.vel.copy(m.fwd).multiplyScalar(this.sprintKey ? 4.6 : m.type === 'over' ? 3.2 : 2.0);
+      this.vel.copy(m.fwd).multiplyScalar(this.sprintKey ? 5.0 : m.type === 'over' ? 3.6 : 2.4);
       this.grounded = m.type !== 'over';
       this.dip.v -= 0.8;
       this.audio.play('step_concrete', { volume: 0.5 });
@@ -534,13 +614,14 @@ export class Player {
     // Augenhoehe weich nachfuehren
     this.peekUp += (this.peekUpTarget - this.peekUp) * (1 - Math.exp(-7 * dt));
     const targetEye = (this.dead ? 0.25 : this.sliding ? STANCE.slide.eye : STANCE[this.stance].eye) + this.peekUp * 0.36;
-    this.eyeH += (targetEye - this.eyeH) * (1 - Math.exp(-(this.stance === 'prone' ? 5 : 9) * dt));
+    // Rutschstart: Kamera geht schnell nach unten, am Ende der Rutschfahrt etwas gemuetlicher wieder hoch
+    this.eyeH += (targetEye - this.eyeH) * (1 - Math.exp(-(this.stance === 'prone' ? 5 : this.sliding ? 15 : targetEye < this.eyeH ? 12 : 9) * dt));
 
     this.stepOff = (this.stepOff || 0) * Math.exp(-16 * dt);
 
     // Lehnen (mit Wandpruefung)
     {
-      const k = 190, c = 2 * 0.85 * Math.sqrt(k), n = Math.max(1, Math.ceil(dt / 0.016)), e = dt / n;
+      const k = 190, c = 2 * 1.0 * Math.sqrt(k), n = Math.max(1, Math.ceil(dt / 0.016)), e = dt / n;
       for (let i = 0; i < n; i++) { this.leanV += (-k * (this.lean - this.leanTarget) - c * this.leanV) * e; this.lean += this.leanV * e; }
       this.lean = THREE.MathUtils.clamp(this.lean, -1.08, 1.08);
     }
@@ -564,27 +645,29 @@ export class Player {
       const target = Math.round(this.phase / Math.PI) * Math.PI;
       this.phase += (target - this.phase) * Math.min(1, dt * 6);
     }
-    const amp = !moving ? 0 : this.stance === 'prone' ? 0.03 : this.sprinting ? 0.034 : this.stance === 'crouch' ? 0.012 : this.sneaking ? 0.008 : 0.014;
+    const amp = !moving ? 0 : this.stance === 'prone' ? 0.03 : this.sprinting ? 0.024 : this.stance === 'crouch' ? 0.01 : this.sneaking ? 0.007 : 0.011;
     const s = Math.sin(this.phase);
-    this.bob.set(Math.cos(this.phase * 0.5) * amp * 0.55, -Math.abs(s) * amp + amp * 0.5, 0);
-    this.bobRoll = Math.cos(this.phase * 0.5) * (this.sprinting ? 0.9 : 0.35) * DEG * (amp > 0 ? 1 : 0);
+    // seitliches Wippen fast null, Rollen aus dem Gehen null (nur ein ganz kleines Auf und Ab bleibt)
+    this.bob.set(Math.cos(this.phase * 0.5) * amp * 0.04, -Math.abs(s) * amp * 0.8 + amp * 0.4, 0);
+    this.bobRoll = 0;
     // Atmen im Stand (sehr leicht)
     const t = performance.now() / 1000;
     const breathAmp = 0.0025 + (1 - this.stamina / M.stamina) * 0.006;
     this.bob.y += Math.sin(t * (1.3 + (1 - this.stamina / 100) * 1.5)) * breathAmp;
 
     // Federn
-    const dipY = this.dip.update(dt) * 0.06;
+    const dipY = this.dip.update(dt) * 0.06 + this.landDip.update(dt) * 0.09;
     const pp = this.punchP.update(dt), py = this.punchY.update(dt), pr = this.punchR.update(dt);
-    // Rueckstoss langsam zurueckholen
-    const rec = Math.exp(-5.5 * dt);
+    // Rueckstoss schnell zurueckholen (Erholung je Waffe, recoilRecover); der Teil, der im Ziel bleibt (this.pitch), muss gegengehalten werden
+    const rec = Math.exp(-(this.recoilRate || 8) * dt);
     this.recoilPitch *= rec; this.recoilYaw *= rec;
     // Erschuetterung
     this.shake = Math.max(0, this.shake - dt * 1.6);
     this.shakeT += dt * 32;
     const sh = this.shake * this.shake;
-    const shx = (Math.sin(this.shakeT * 1.1) + Math.sin(this.shakeT * 2.3) * 0.5) * sh * 1.6 * DEG;
-    const shy = (Math.sin(this.shakeT * 1.37 + 1) + Math.sin(this.shakeT * 2.9) * 0.5) * sh * 1.6 * DEG;
+    // Erschuetterung dreht den Blick nicht mehr (frueher bis 1,6 Grad Zittern): sie bleibt Sache von Bild und Ton
+    const shx = 0, shy = 0;
+    void sh;
 
     // Kamera setzen
     const cam = this.camera;
@@ -597,20 +680,30 @@ export class Player {
     // Lehnen senkt den Kopf etwas
     cam.position.y -= Math.abs(leanAmt) * 0.075;
     // beim Drehen kippt die Koerperkamera leicht in die Kurve (Bodycam-Gefuehl)
-    this.yawVel = (this.yawVel || 0) * Math.exp(-10 * dt);
-    this.turnRoll += (THREE.MathUtils.clamp(-this.yawVel * 2.2, -0.035, 0.035) - this.turnRoll) * Math.min(1, dt * 8);
-    let roll = -leanAmt * M.leanAngleDeg * DEG + this.bobRoll + pr * DEG + (this.sliding ? 4 * DEG : 0) + this.turnRoll;
+    // Drehrollen in der Kurve: hoechstens 0,3 Grad, aus der Drehgeschwindigkeit (rad/s), damit es bei 25 und 144 Bildern gleich ist
+    {
+      const dy = this.yaw - (this._lastYaw ?? this.yaw); this._lastYaw = this.yaw;
+      const rate = dt > 0 ? dy / dt : 0;
+      this.yawRate = (this.yawRate || 0) + (rate - (this.yawRate || 0)) * (1 - Math.exp(-14 * dt));
+      this.turnRoll += (THREE.MathUtils.clamp(-this.yawRate * 0.0009, -0.3 * DEG, 0.3 * DEG) - this.turnRoll) * (1 - Math.exp(-8 * dt));
+    }
+    // Rutschen: Kamera kippt weich zur Seite (stärker in der Kurve); Rollen ist nur Optik, der Blick (yaw/pitch) bleibt bei der Maus
+    this.slideRoll += ((this.sliding ? (0.2 - this.moveInput.x * 0.1) * DEG : 0) - this.slideRoll) * (1 - Math.exp(-(this.sliding ? 11 : 7) * dt));
+    // alle Effekt-Rollungen zusammen hoechstens 0,3 Grad; nur das Lehnen (Q/E, vom Spieler gewollt) neigt mehr
+    const fxRoll = THREE.MathUtils.clamp(this.bobRoll + pr * DEG * 0.3 + this.slideRoll + this.turnRoll, -0.3 * DEG, 0.3 * DEG);
+    let roll = -leanAmt * M.leanAngleDeg * DEG + fxRoll;
     // Medizin: Blick senkt/hebt sich mit der Animation; Schmerz: leichtes Zittern
     this.medPitchS = (this.medPitchS || 0) + ((this.medPitch || 0) - (this.medPitchS || 0)) * Math.min(1, dt * 6);
     const tr = g.medical ? g.medical.tremor : 0;
     const trx = tr * (Math.sin(t * 9.1) * 0.6 + Math.sin(t * 17.3) * 0.4) * 0.35 * DEG;
     const trY = tr * (Math.sin(t * 7.7 + 2) * 0.6 + Math.sin(t * 13.9) * 0.4) * 0.3 * DEG;
-    let pitch = this.pitch + this.recoilPitch + pp * DEG + shx + this.medPitchS + trx - (this.reloadLook || 0) * 3.5 * DEG;
-    let yaw = this.yaw + this.recoilYaw + py * DEG + shy + trY;
+    // Blick = Maus + Rueckstoss. Alles andere (Stoss, Zittern, Nachladeblick) ist auf Bruchteile eines Grades gedeckelt
+    const cap = 0.35 * DEG;
+    let pitch = this.pitch + this.recoilPitch + THREE.MathUtils.clamp(pp * DEG + shx + this.medPitchS + trx - (this.reloadLook || 0) * 0.5 * DEG, -cap, cap);
+    let yaw = this.yaw + this.recoilYaw + THREE.MathUtils.clamp(py * DEG * 0.3 + shy + trY, -cap, cap);
     if (this.mantle) {
       const k = Math.sin(Math.min(1, this.mantle.t / this.mantle.dur) * Math.PI);
-      pitch -= k * 9 * DEG;
-      roll += k * 5 * DEG;
+      pitch -= k * 0.3 * DEG;
     }
     if (this.dead) {
       this.deadT += dt;
@@ -624,10 +717,29 @@ export class Player {
     yaw += this.camFollow.x; pitch += this.camFollow.y;
     _e.set(pitch, yaw, roll, 'YXZ');
     cam.quaternion.setFromEuler(_e);
-    g.engine.fovMult = this.fovMult;
+    // Bild wird mit dem Tempo etwas weiter (nur ohne Zielen), Rutschen am meisten
+    {
+      const spd = this.mantle ? 0 : this.speedH;
+      const want = M.sprintFov * THREE.MathUtils.clamp((spd - M.walkSpeed) / (M.sprintSpeed - M.walkSpeed), 0, 1)
+        + (M.slideFov - M.sprintFov) * THREE.MathUtils.clamp((spd - M.sprintSpeed) / (M.slideMaxSpeed - M.sprintSpeed), 0, 1);
+      this.speedFov += (want - this.speedFov) * (1 - Math.exp(-(want > this.speedFov ? 9 : 4.5) * dt));
+      const hip = THREE.MathUtils.clamp((this.fovMult - 0.8) / 0.2, 0, 1);
+      g.engine.fovMult = this.fovMult * (1 + this.speedFov * hip);
+    }
+    // Rutschen: etwas Staub und Schleifgeraeusch, solange es laeuft
+    if (this.sliding && this.grounded && g.fx && g.fx.dust) {
+      this.slideDust -= dt;
+      if (this.slideDust <= 0) {
+        this.slideDust = 0.045;
+        const sd = this.sliding.dir, k = Math.min(1, this.sliding.speed / 8);
+        _v.copy(this.renderFeet).addScaledVector(sd, -0.15); _v.y += 0.05;
+        _v2.set(-sd.x * 0.8 + (Math.random() - 0.5) * 0.9, 0.3 + Math.random() * 0.5, -sd.z * 0.8 + (Math.random() - 0.5) * 0.9);
+        g.fx.dust.emit(_v, _v2, { life: 0.5 + Math.random() * 0.5, size0: 0.05, size1: 0.3 + 0.15 * k, color: [0.5, 0.45, 0.38], alpha: 0.2 * k + 0.05 });
+      }
+    }
 
     // Ausruestung und Atmen hoerbar
-    const gearVol = Math.min(0.32, this.speedH * 0.06) * (this.sneaking ? 0.4 : 1) * (this.grounded ? 1 : 0.3);
+    const gearVol = Math.min(this.sliding ? 0.6 : 0.32, this.speedH * (this.sliding ? 0.09 : 0.06)) * (this.sneaking ? 0.4 : 1) * (this.grounded ? 1 : 0.3);
     this.audio.setLoopVolume('gear', gearVol);
     const breath = Math.max(0, (65 - this.stamina) / 65) * 0.55 + (this.health < 35 ? 0.25 : 0);
     this.audio.setLoopVolume('breath', breath);
@@ -686,13 +798,15 @@ export class Player {
   }
 
   // ------------------------------------------------------------ Kampf
-  addRecoil(pitchDeg, yawDeg) {
+  addRecoil(pitchDeg, yawDeg, recover = 0) {
     this.recoilPitch += pitchDeg * DEG * 0.55;
     this.recoilYaw += yawDeg * DEG * 0.55;
+    if (recover > 0) this.recoilRate = recover * 1.1;
     // ein Teil bleibt im Ziel (der Spieler muss gegenhalten)
     this.pitch += pitchDeg * DEG * 0.45;
     this.yaw += yawDeg * DEG * 0.45;
-    this.punchP.v += pitchDeg * 9;
+    // kleiner Bildstoss: federt schnell zurueck
+    this.punchP.v += pitchDeg * 11;
     this.punchR.v += (Math.random() - 0.5) * pitchDeg * 6;
   }
   addPunch(p, y, r) { this.punchP.v += p; this.punchY.v += y; this.punchR.v += r; }

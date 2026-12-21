@@ -2,6 +2,8 @@
 // Tagesaufträge und Statistik. Liegt in localStorage, fehlerfest (kaputte Daten -> Standardwerte).
 // Läuft auch in Node (ohne Browser): dann ohne Speichern oder mit eigenem Speicher (new Progress({ storage })).
 import WD from '../data/weapons.json' with { type: 'json' };
+import { GEAR, GEAR_THROW, GEAR_TAC, GEAR_OFFER, DEFAULT_GEAR, gearUnlocked } from '../shared/gear.js';
+import { FINISHES, OUTFIT_LEN, SLOTS, defaultOutfit, sanitizeOutfit, encodeOutfit, isDefaultCode, unlockLevel, clampToLevel, randomOutfit, GUN_SLOTS, gunUnlockLevel, defaultVis, sanitizeVis, sanitizeEngrave } from '../shared/cosmetics.js';
 
 const KEY = 'unredacted.progress.v1';
 export const MAX_LEVEL = 60;
@@ -58,14 +60,8 @@ export const ATTACHMENTS = [
   { id: 'sup', bit: 2, lvl: 4, name: 'Schalldämpfer', desc: 'Schüsse sind leiser und tauchen nicht auf der Mini-Karte auf.', ok: () => true },
   { id: 'mag', bit: 8, lvl: 5, name: 'Großes Magazin', desc: 'Mehr Schuss, bevor du nachladen musst.', ok: () => true },
 ];
-export const CAMOS = [
-  { id: 'none', name: 'Keine', lvl: 1, col: '#2a2c29' },
-  { id: 'sand', name: 'Sand', lvl: 6, col: '#b09a6a' },
-  { id: 'wald', name: 'Wald', lvl: 7, col: '#4d5a3a' },
-  { id: 'nacht', name: 'Nacht', lvl: 8, col: '#23303f' },
-  { id: 'rost', name: 'Rost', lvl: 9, col: '#8a4a2b' },
-  { id: 'gold', name: 'Gold', lvl: 10, col: '#c6a23a' },
-];
+// Waffen-Lacke und Tarnungen: die ersten sechs wie bisher, dazu viele neue (Liste in shared/cosmetics.js)
+export const CAMOS = FINISHES.map(({ id, name, lvl, col }) => ({ id, name, lvl, col }));
 export const attachmentsFor = (id) => (WD[id] && WD[id].cls ? ATTACHMENTS.filter((a) => a.ok(WD[id])) : []);
 
 // ---------------------------------------------------------------- Tagesaufträge
@@ -106,6 +102,7 @@ export const orderText = (o) => (ORDER_TYPES.find((t) => t.kind === o.kind) || O
 
 // ---------------------------------------------------------------- Aufbau
 const num = (v, lo, hi, d) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+const blankCos = () => ({ outfit: defaultOutfit(), saved: [null, null, null, null, null], vis: {}, engr: {} });
 const blankStats = () => ({ kills: 0, deaths: 0, head: 0, bestStreak: 0, time: 0, wins: 0, matches: 0 });
 // Schlüssel, die Waffen-XP bringen (kein Waffenbezug bei Zielen, Sieg, Serie ...)
 const WEAPON_XP_KEYS = new Set(['kill', 'head', 'assist', 'first', 'revenge', 'double', 'multi', 'long', 'stop']);
@@ -118,13 +115,15 @@ export class Progress {
     this.xp = 0;
     this.wxp = {};
     this.stats = blankStats();
-    this.loadout = { primary: 'ak74m', secondary: 'g17', att: {}, camo: {} };
+    this.loadout = { primary: 'ak74m', secondary: 'g17', att: {}, camo: {}, gear: { ...DEFAULT_GEAR } };
+    this.cos = blankCos();     // Cosmetics: Outfit, 5 Outfit-Plaetze, Waffen-Optik, Gravur
     this.day = '';
     this.orders = [];
     this._dirty = false;
     this._saveT = 0;
     this._load();
     this._sanitizeLoadout();
+    this.cos.outfit = clampToLevel(this.cos.outfit, this.level);
     this._rollOrders();
   }
 
@@ -142,6 +141,17 @@ export class Progress {
       if (typeof lo.secondary === 'string') this.loadout.secondary = lo.secondary;
       if (lo.att && typeof lo.att === 'object') for (const id of GUN_IDS) this.loadout.att[id] = Math.floor(num(lo.att[id], 0, 15, 0));
       if (lo.camo && typeof lo.camo === 'object') for (const id of GUN_IDS) if (typeof lo.camo[id] === 'string') this.loadout.camo[id] = lo.camo[id];
+      if (lo.gear && typeof lo.gear === 'object') {         // Zusatz-Gegenstaende (aeltere Spielstaende haben das nicht: dann Standard)
+        if (typeof lo.gear.throw === 'string') this.loadout.gear.throw = lo.gear.throw;
+        if (typeof lo.gear.tac === 'string') this.loadout.gear.tac = lo.gear.tac;
+      }
+    }
+    const co = s.cos;                       // aeltere Spielstaende haben das nicht
+    if (co && typeof co === 'object') {
+      this.cos.outfit = sanitizeOutfit(co.outfit);
+      if (Array.isArray(co.saved)) for (let i = 0; i < 5; i++) this.cos.saved[i] = co.saved[i] ? sanitizeOutfit(co.saved[i]) : null;
+      if (co.vis && typeof co.vis === 'object') for (const id of GUN_IDS) if (co.vis[id]) this.cos.vis[id] = sanitizeVis(co.vis[id]);
+      if (co.engr && typeof co.engr === 'object') for (const id of GUN_IDS) if (typeof co.engr[id] === 'string') this.cos.engr[id] = sanitizeEngrave(co.engr[id]);
     }
     if (typeof s.day === 'string' && Array.isArray(s.orders)) {
       this.day = s.day;
@@ -153,12 +163,12 @@ export class Progress {
     this._dirty = false;
     try {
       if (!this._storage) return;
-      this._storage.setItem(KEY, JSON.stringify({ v: 1, xp: this.xp, wxp: this.wxp, stats: this.stats, loadout: this.loadout, day: this.day, orders: this.orders }));
+      this._storage.setItem(KEY, JSON.stringify({ v: 1, xp: this.xp, wxp: this.wxp, stats: this.stats, loadout: this.loadout, cos: this.cos, day: this.day, orders: this.orders }));
     } catch (e) { /* Speicher voll oder gesperrt: egal */ }
   }
   // nicht bei jedem Treffer schreiben, sondern gebündelt
   _touch() { this._dirty = true; if (!this._saveT) this._saveT = setTimeout(() => { this._saveT = 0; if (this._dirty) this.save(); }, 1500); }
-  reset() { this.xp = 0; this.wxp = {}; this.stats = blankStats(); this.loadout = { primary: 'ak74m', secondary: 'g17', att: {}, camo: {} }; this.day = ''; this._rollOrders(); this.save(); this._emit('reset', {}); }
+  reset() { this.xp = 0; this.wxp = {}; this.stats = blankStats(); this.loadout = { primary: 'ak74m', secondary: 'g17', att: {}, camo: {}, gear: { ...DEFAULT_GEAR } }; this.cos = blankCos(); this.day = ''; this._rollOrders(); this.save(); this._emit('reset', {}); }
 
   // ---- Ereignisse
   on(fn) { this._fn.push(fn); return () => { this._fn = this._fn.filter((f) => f !== fn); }; }
@@ -205,6 +215,7 @@ export class Progress {
       const items = [];
       for (let l = before + 1; l <= after; l++) {
         for (const id of WEAPON_IDS) if (WD[id] && WD[id].unlock === l && l > 1) items.push({ kind: 'weapon', id, label: weaponName(id) });
+        for (const k of GEAR_OFFER) if (GEAR[k].level === l && l > 1) items.push({ kind: 'gear', id: k, label: GEAR[k].name });
         if (l % 6 === 1 && l > 1) items.push({ kind: 'rank', id: rankOf(l).name, label: `Rang ${rankOf(l).name}` });
       }
       for (const it of items) { unlocked.push(it); if (it.kind === 'weapon') this._emit('unlock', it); }
@@ -265,6 +276,9 @@ export class Progress {
   // Aufsätze, die (noch) nicht frei sind, fliegen raus; Haupt-/Zweitwaffe müssen frei und passend sein
   _sanitizeLoadout() {
     const L = this.loadout;
+    if (!L.gear || typeof L.gear !== 'object') L.gear = { ...DEFAULT_GEAR };
+    if (!GEAR_THROW.includes(L.gear.throw) || !GEAR_OFFER.includes(L.gear.throw) || !gearUnlocked(L.gear.throw, this.level)) L.gear.throw = 'm67';
+    if (L.gear.tac !== 'none' && (!GEAR_TAC.includes(L.gear.tac) || !GEAR_OFFER.includes(L.gear.tac) || !gearUnlocked(L.gear.tac, this.level))) L.gear.tac = DEFAULT_GEAR.tac;
     if (!PRIMARY_IDS.includes(L.primary) || !this.isUnlocked(L.primary)) L.primary = 'ak74m';
     if (!SECONDARY_IDS.includes(L.secondary) || !this.isUnlocked(L.secondary)) L.secondary = 'g17';
     for (const id of GUN_IDS) {
@@ -273,6 +287,14 @@ export class Progress {
       L.att[id] = bits;
       if (!L.camo[id] || !this.isCamoUnlocked(id, L.camo[id])) L.camo[id] = 'none';
     }
+  }
+  // Zusatz-Gegenstaende: slot 'throw' (Wurf) oder 'tac' (Taktisch, auch 'none')
+  isGearUnlocked(id) { return gearUnlocked(id, this.level); }
+  setGear(slot, id) {
+    if (slot === 'throw' ? !GEAR_THROW.includes(id) : !(id === 'none' || GEAR_TAC.includes(id))) return false;
+    if (id !== 'none' && !GEAR_OFFER.includes(id)) return false;
+    if (id !== 'none' && !this.isGearUnlocked(id)) return false;
+    this.loadout.gear[slot] = id; this._changed(); return true;
   }
   setPrimary(id) { if (!PRIMARY_IDS.includes(id) || !this.isUnlocked(id)) return false; this.loadout.primary = id; this._changed(); return true; }
   setSecondary(id) { if (!SECONDARY_IDS.includes(id) || !this.isUnlocked(id)) return false; this.loadout.secondary = id; this._changed(); return true; }
@@ -285,6 +307,36 @@ export class Progress {
   hasAtt(id, attId) { const a = ATTACHMENTS.find((x) => x.id === attId); return !!a && ((this.loadout.att[id] | 0) & a.bit) !== 0; }
   setCamo(id, camo) { if (!WD[id] || !WD[id].cls || !this.isCamoUnlocked(id, camo)) return false; this.loadout.camo[id] = camo; this._changed(); return true; }
   _changed() { this.save(); this._emit('loadout', this.loadout); }
+
+  // ---- Cosmetics (Charakter und Waffen-Optik)
+  // Outfit als kurzer Text fuer das Netz; leer = Originalaussehen
+  get outfitCode() { const c = encodeOutfit(this.cos.outfit); return isDefaultCode(c) ? '' : c; }
+  get outfit() { return this.cos.outfit.slice(); }
+  isOutfitUnlocked(slot, opt) { return unlockLevel(slot, opt) <= this.level; }
+  _outfitChanged() { this._touch(); this._emit('outfit', this.outfit); }
+  setOutfitSlot(slot, opt) {
+    if (!Number.isInteger(slot) || slot < 0 || slot >= OUTFIT_LEN || !Number.isInteger(opt) || opt < 0 || opt >= SLOTS[slot].opts.length || !this.isOutfitUnlocked(slot, opt)) return false;
+    if (this.cos.outfit[slot] === opt) return true;
+    this.cos.outfit[slot] = opt; this._outfitChanged(); return true;
+  }
+  setOutfit(arr) { this.cos.outfit = clampToLevel(arr, this.level); this._outfitChanged(); }
+  resetOutfit() { this.cos.outfit = defaultOutfit(); this._outfitChanged(); }
+  randomizeOutfit(rnd = Math.random) { this.cos.outfit = randomOutfit(rnd, this.level, 0.8); this._outfitChanged(); }
+  saveOutfitSlot(i) { if (!(i >= 0 && i < 5)) return false; this.cos.saved[i] = this.cos.outfit.slice(); this._touch(); this._emit('outfitsaved', i); return true; }
+  loadOutfitSlot(i) { const o = this.cos.saved[i]; if (!o) return false; this.setOutfit(o); return true; }
+  savedOutfit(i) { const o = this.cos.saved[i]; return o ? o.slice() : null; }
+  // Waffen-Optik (Plaetze siehe GUN_SLOTS), Anbauteil-Lack steht als Nummer in vis[partsF]
+  gunVis(id) { return (this.cos.vis[id] || defaultVis()).slice(); }
+  isGunVisUnlocked(id, slot, opt) { return gunUnlockLevel(slot, opt) <= this.weaponLevel(id); }
+  setGunVis(id, slot, opt) {
+    if (!WD[id] || !WD[id].cls || !GUN_SLOTS[slot] || !Number.isInteger(opt) || opt < 0 || opt >= GUN_SLOTS[slot].opts.length || !this.isGunVisUnlocked(id, slot, opt)) return false;
+    const v = this.cos.vis[id] || (this.cos.vis[id] = defaultVis());
+    v[slot] = opt; this._changed(); this._touch(); return true;
+  }
+  engraving(id) { return this.cos.engr[id] || ''; }
+  setEngraving(id, text) { if (!WD[id] || !WD[id].cls) return false; this.cos.engr[id] = sanitizeEngrave(text); this._changed(); return true; }
+  // Waffen-Optik, die zu den Aufsaetzen/Waffenstufe passt (schon freigeschaltet)
+  cleanGunVis(id) { const v = sanitizeVis(this.cos.vis[id]); for (let i = 0; i < v.length; i++) if (!this.isGunVisUnlocked(id, i, v[i])) v[i] = 0; return v; }
 
   // ---- Vorschau: was wird als Nächstes frei?
   // Liste [{ at: Level, kind, label, id }] ab dem aktuellen Level, nach Level sortiert

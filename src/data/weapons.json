@@ -11,7 +11,7 @@
     "damage": 34,
     "headMult": 5,
     "limbMult": 0.65,
-    "armorMult": 0.45,
+    "armorMult": 0.6,
     "range": 120,
     "muzzleVelocity": 375,
     "hipSpreadDeg": 1.6,
@@ -19,12 +19,12 @@
     "moveSpreadDeg": 2.2,
     "recoilPitchDeg": 3,
     "recoilYawDeg": 1,
-    "recoilRecover": 9,
+    "recoilRecover": 11,
     "kickBack": 0.055,
     "adsFov": 0.78,
     "adsTime": 0.13,
     "adsDistance": 0.34,
-    "drawTime": 0.42,
+    "drawTime": 0.16,
     "moveSpeedMult": 1,
     "sounds": {
       "shot": "g17_shot",
@@ -85,7 +85,7 @@
       0.6
     ],
     "desc": "Zuverlässige Dienstpistole. Schnell zur Hand.",
-    "sprintToFire": 0.14,
+    "sprintToFire": 0.09,
     "pattern": "pistol",
     "bigMag": 6,
     "switchOut": 0.18
@@ -109,12 +109,12 @@
     "moveSpreadDeg": 3,
     "recoilPitchDeg": 2.15,
     "recoilYawDeg": 1.1,
-    "recoilRecover": 6,
+    "recoilRecover": 8.5,
     "kickBack": 0.05,
     "adsFov": 0.72,
     "adsTime": 0.2,
     "adsDistance": 0.31,
-    "drawTime": 0.6,
+    "drawTime": 0.25,
     "moveSpeedMult": 0.93,
     "sounds": {
       "shot": "ak_shot",
@@ -168,7 +168,7 @@
       0.7
     ],
     "desc": "Ausgewogenes Sturmgewehr mit viel Wumms.",
-    "sprintToFire": 0.24,
+    "sprintToFire": 0.16,
     "pattern": "ak",
     "bigMag": 15
   },
@@ -218,12 +218,12 @@
     "moveSpreadDeg": 1.9,
     "recoilPitchDeg": 1.35,
     "recoilYawDeg": 0.8,
-    "recoilRecover": 8,
+    "recoilRecover": 10,
     "kickBack": 0.032,
     "adsFov": 0.78,
     "adsTime": 0.15,
     "adsDistance": 0.31,
-    "drawTime": 0.45,
+    "drawTime": 0.2,
     "moveSpeedMult": 1,
     "sounds": {
       "shot": "g17_shot",
@@ -325,7 +325,7 @@
       0.55
     ],
     "desc": "Leicht und flink. Stark auf kurze Distanz.",
-    "sprintToFire": 0.18,
+    "sprintToFire": 0.12,
     "pattern": "smg",
     "bigMag": 10
   },
@@ -348,12 +348,12 @@
     "moveSpreadDeg": 2.8,
     "recoilPitchDeg": 6,
     "recoilYawDeg": 1.6,
-    "recoilRecover": 6.5,
+    "recoilRecover": 8.5,
     "kickBack": 0.09,
     "adsFov": 0.78,
     "adsTime": 0.17,
     "adsDistance": 0.34,
-    "drawTime": 0.52,
+    "drawTime": 0.22,
     "moveSpeedMult": 0.97,
     "sounds": {
       "shot": "g17_shot",
@@ -457,7 +457,7 @@
       0.6
     ],
     "desc": "Wuchtig und laut. Zwei Treffer reichen.",
-    "sprintToFire": 0.16,
+    "sprintToFire": 0.11,
     "pattern": "heavy",
     "bigMag": 2
   },
@@ -480,12 +480,12 @@
     "moveSpreadDeg": 1.2,
     "recoilPitchDeg": 4.8,
     "recoilYawDeg": 1.6,
-    "recoilRecover": 6,
+    "recoilRecover": 8,
     "kickBack": 0.085,
     "adsFov": 0.82,
     "adsTime": 0.2,
     "adsDistance": 0.31,
-    "drawTime": 0.6,
+    "drawTime": 0.28,
     "moveSpeedMult": 0.95,
     "sounds": {
       "shot": "ak_shot",
@@ -619,7 +619,7 @@
     "desc": "Halbautomatik-Flinte. Räumt Flure leer.",
     "pellets": 9,
     "pelletSpreadDeg": 2.6,
-    "sprintToFire": 0.28,
+    "sprintToFire": 0.17,
     "pattern": "shotgun",
     "bigMag": 4
   },
@@ -642,12 +642,12 @@
     "moveSpreadDeg": 2.7,
     "recoilPitchDeg": 1.6,
     "recoilYawDeg": 0.7,
-    "recoilRecover": 7.5,
+    "recoilRecover": 9.5,
     "kickBack": 0.036,
     "adsFov": 0.72,
     "adsTime": 0.18,
     "adsDistance": 0.31,
-    "drawTime": 0.55,
+    "drawTime": 0.24,
     "moveSpeedMult": 0.95,
     "sounds": {
       "shot": "ak_shot",
@@ -740,7 +740,7 @@
       0.75
     ],
     "desc": "Präzise und schnell. Wenig Rückstoß.",
-    "sprintToFire": 0.22,
+    "sprintToFire": 0.15,
     "pattern": "ar",
     "bigMag": 10
   },
@@ -763,12 +763,12 @@
     "moveSpreadDeg": 4.2,
     "recoilPitchDeg": 1.9,
     "recoilYawDeg": 1.2,
-    "recoilRecover": 5.5,
+    "recoilRecover": 7.5,
     "kickBack": 0.042,
     "adsFov": 0.72,
-    "adsTime": 0.28,
+    "adsTime": 0.25,
     "adsDistance": 0.31,
-    "drawTime": 0.85,
+    "drawTime": 0.36,
     "moveSpeedMult": 0.86,
     "sounds": {
       "shot": "ak_shot",
@@ -893,7 +893,7 @@
       0.8
     ],
     "desc": "Großes Magazin, schwer. Hält ganze Straßen dicht.",
-    "sprintToFire": 0.34,
+    "sprintToFire": 0.22,
     "pattern": "lmg",
     "bigMag": 25
   },
@@ -916,12 +916,12 @@
     "moveSpreadDeg": 5,
     "recoilPitchDeg": 5.5,
     "recoilYawDeg": 1.2,
-    "recoilRecover": 5,
+    "recoilRecover": 6.5,
     "kickBack": 0.1,
     "adsFov": 0.25,
     "adsTime": 0.26,
     "adsDistance": 0.31,
-    "drawTime": 0.8,
+    "drawTime": 0.34,
     "moveSpeedMult": 0.9,
     "sounds": {
       "shot": "ak_shot",
@@ -1039,7 +1039,7 @@
     "desc": "Repetiergewehr mit Zielfernrohr. Ein Treffer in die Brust reicht.",
     "bolt": true,
     "scope": 4,
-    "sprintToFire": 0.34,
+    "sprintToFire": 0.24,
     "pattern": "sniper",
     "bigMag": 4
   }

@@ -101,7 +101,11 @@ export class Firearm {
   onEquip() {
     this.trigger = false;
     this.buf = 0;
-    if (this.anims.draw && this.vm.anim.has(this.anims.draw)) this.vm.anim.playOnce(this.anims.draw, { fadeIn: 0.0, fadeOut: 0.15 });
+    if (this.anims.draw && this.vm.anim.has(this.anims.draw)) {
+      const o = this.vm.anim.playOnce(this.anims.draw, { fadeIn: 0.0, fadeOut: 0.1 });
+      // schnelles Ziehen: der Clip laeuft so schnell, dass er mit der Ziehzeit (drawTime) fertig ist
+      if (o && o.action) { const dur = o.action.getClip().duration; const want = Math.max(0.12, (this.data.drawTime || 0.3) * 1.1); o.action.timeScale = Math.max(1, dur / want); }
+    }
   }
   // Waffe wegstecken: Abzug, Zielen, Nachladen, Repetieren sofort beenden (nichts bleibt haengen)
   onHolster() {
@@ -209,23 +213,27 @@ export class Firearm {
   tryFire() {
     const t = performance.now() / 1000;
     const p = this.game.player;
-    if (this.mgr.lowered()) { this.buf = t + BUF; return; }
+    const hold = p.fireHoldTime || 0.28;
+    if (this.mgr.lowered()) { this.buf = t + BUF; return false; }
     // Sprint: Schiessen beendet den Sprint, nach einer kurzen Zeit (je Waffe) geht der erste Schuss
-    if (p.sprinting || this.sprintT > 0) { p.fireHold = 0.4; this.buf = t + Math.max(BUF, this.sprintT + 0.15); return; }
-    if (this.reloading) { this.buf = t + 0.12; return; }
-    if (this.cycle || t < this.nextShot) { this.buf = t + BUF; return; }
+    if (p.sprinting || this.sprintT > 0) { p.fireHold = hold; this.buf = t + Math.max(BUF, this.sprintT + 0.15); return false; }
+    if (this.reloading) { this.buf = t + 0.12; return false; }
+    if (this.cycle || t < this.nextShot) { this.buf = t + BUF; return false; }
     this.buf = 0;
     if (this.mag <= 0) {
       this.game.audio.play(this.data.sounds.dry, { volume: 0.6, reverb: 0.05 });
       this.trigger = false;
       this.nextShot = t + 0.25;
-      return;
+      return false;
     }
-    this.nextShot = t + 60 / this.data.rpm;
+    // Schussabstand aufsummieren statt ab jetzt neu zu zaehlen: bei wenig Bildern pro Sekunde bleibt die Feuerrate (U/min) richtig
+    const iv = 60 / this.data.rpm;
+    this.nextShot = t - this.nextShot < iv * 0.9 && this.nextShot > 0 ? this.nextShot + iv : t + iv;
     this.mag--;
-    p.fireHold = 0.4;
+    p.fireHold = hold;
     this.shoot();
     this.mgr.showHud();
+    return true;
   }
 
   shoot() {
@@ -240,14 +248,19 @@ export class Firearm {
     // Rueckstoss nach festem Muster (je Waffe): Hochschlag + Seitenweg, dazu ein kleines Zittern. Beim Zielen etwas weniger.
     const adsK = 1 - this.adsT * 0.2;
     const now = performance.now() / 1000;
+    // erster Schuss einer Salve: exakt (kein Zufall bei Streuung und Rueckstoss), solange man ruhig steht oder zielt
+    const first = this.patI < 0.5 && this.heat < 0.15 && now - (this.lastShotT || 0) > 0.3;
+    const still = this.adsT > 0.5 || (p.speedH < 1.5 && p.grounded);
+    const exact = first && still;
     this.lastShotT = now;
     const pt = pat(d.pattern, Math.floor(this.patI));
     this.patI += 1;
-    const jit = () => (Math.random() * 2 - 1);
+    const jit = () => (exact ? 0 : Math.random() * 2 - 1);
     const pitchDeg = d.recoilPitchDeg * pt.p * M.recoil * adsK * (1 + this.heat * 0.1) * (1 + jit() * 0.07);
     const yawKick = (pt.y * d.recoilYawDeg + jit() * d.recoilYawDeg * 0.12) * M.yaw * adsK;
-    p.addRecoil(pitchDeg, yawKick);
-    this.vm.kick(d.kickBack * M.kick * (0.92 + Math.random() * 0.16), d.recoilPitchDeg * 0.035 * (1 - this.adsT * 0.4), yawKick * 0.007);
+    p.addRecoil(pitchDeg, yawKick, d.recoilRecover);
+    // Waffe springt sichtbar nach hinten und federt zurueck (Feder in Viewmodel.js)
+    this.vm.kick(d.kickBack * 1.45 * M.kick * (0.94 + Math.random() * 0.12), d.recoilPitchDeg * 0.045 * (1 - this.adsT * 0.4), yawKick * 0.008);
     p.addPunch(0, 0, jit() * d.recoilPitchDeg * 6 * M.recoil);   // Kamera rollt kurz
     const heavy = this.id === 'ak74m' || d.cls === 'lmg' || d.cls === 'sniper' || d.cls === 'shotgun' || this.id === 'deagle';
     p.addShake((heavy ? 0.34 : 0.26) * (this.suppressed ? 0.8 : 1));
@@ -258,14 +271,14 @@ export class Firearm {
     // Muendungsfeuer + Rauch + Huelse
     const muzzle = new THREE.Vector3(), mdir = new THREE.Vector3();
     this.vm.socketWorld('muzzle', muzzle, mdir);
-    g.fx.muzzleFlash(muzzle, mdir, this.vm, (heavy ? 1.25 : 1.0) * M.flash);
+    g.fx.muzzleFlash(muzzle, mdir, this.vm, (heavy ? 1.6 : 1.3) * M.flash);
     const ej = new THREE.Vector3(), ejDir = new THREE.Vector3();
     this.vm.socketWorld('eject', ej, ejDir);
     const right = new THREE.Vector3().setFromMatrixColumn(g.engine.camera.matrixWorld, 0);
     const up = new THREE.Vector3().setFromMatrixColumn(g.engine.camera.matrixWorld, 1);
     // Repetierer: Huelse kommt erst beim Durchladen
     if (!d.bolt) {
-      const vel = right.multiplyScalar(1.6 + Math.random() * 1.2).addScaledVector(up, 1.0 + Math.random() * 0.8).add(p.vel.clone().multiplyScalar(0.9));
+      const vel = right.multiplyScalar(2.2 + Math.random() * 1.6).addScaledVector(up, 1.5 + Math.random() * 1.0).add(p.vel.clone().multiplyScalar(0.9));
       g.fx.casing(ej, vel, d.casing);
     } else this.cycle = { t: 0, dur: Math.min(1.15, 60 / d.rpm * 0.88), anim: false, snd: false, casing: false };
 
@@ -279,9 +292,10 @@ export class Firearm {
       const cf = p.camFollow || { x: 0, y: 0 };
       _d.applyAxisAngle(upv, p.aimOff.x - cf.x).applyAxisAngle(rt, p.aimOff.y - cf.y);
     }
-    const moveSpread = Math.min(1, p.speedH / 4) * d.moveSpreadDeg;
+    const moveSpread = Math.min(1, p.speedH / 4) * d.moveSpreadDeg * (p.sliding ? 0.55 : 1);     // im Rutschen liegt die Waffe ruhiger
     const base = (THREE.MathUtils.lerp(d.hipSpreadDeg, d.adsSpreadDeg, this.adsT) + moveSpread * (1 - this.adsT * 0.6) + this.heat * 0.25 + (p.grounded ? 0 : 3)) * M.spread;
-    const spread = base * DEG * Math.sqrt(Math.random());
+    const sf = exact ? (this.adsT > 0.5 ? 0 : 0.25) : first ? 0.6 : 1;     // erster Schuss: beim Zielen gerade, aus der Huefte fast gerade
+    const spread = base * DEG * Math.sqrt(Math.random()) * sf;
     const ang = Math.random() * Math.PI * 2;
     const ax = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
     const ay = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
@@ -328,7 +342,7 @@ export class Firearm {
     const canAim = this.aimHeld && !this.reloading && !p.sprinting && !this.mgr.lowered() && !cycBlock && !this.checking;
     // schneller rein, noch schneller raus
     this.adsT = THREE.MathUtils.clamp(this.adsT + (canAim ? 1 : -1.35) * dt / (d.adsTime || 0.2), 0, 1);
-    const k = this.adsT * this.adsT * (3 - 2 * this.adsT);
+    const k = 1 - (1 - this.adsT) * (1 - this.adsT);       // kommt schnell hin und bremst am Ende (Anlegen wirkt direkter als bei Smoothstep)
     this.vm.ads = k;
     p.aiming = this.adsT > 0.5;
     this.mgr.fov = 1 - (1 - (d.adsFov || 0.8)) * k;
@@ -340,7 +354,7 @@ export class Firearm {
       if (t > this.buf) this.buf = 0;
       else if (!this.reloading) this.tryFire();
     }
-    if (this.trigger && this.auto) this.tryFire();
+    if (this.trigger && this.auto) { for (let n = 0; n < 3 && this.trigger && this.tryFire() && t >= this.nextShot; n++); }
     // Nachladen: Tonmarken + Munition
     if (this.reloading) {
       const hv = this.rlVar;
@@ -419,7 +433,7 @@ export class Firearm {
     if (!this.vm.anim.busy) {
       let name = this.anims.idle, rate = 1;
       if (p.sprinting && this.anims.run) { name = this.anims.run; rate = 1.0; }
-      else if (p.speedH > 0.4 && p.grounded && this.adsT < 0.5) { name = this.anims.walk; rate = THREE.MathUtils.clamp(p.speedH / 2.4, 0.5, 1.6); }
+      else if (p.speedH > 0.4 && p.grounded && this.adsT < 0.5 && !p.sliding) { name = this.anims.walk; rate = THREE.MathUtils.clamp(p.speedH / 2.4, 0.5, 1.6); }
       this.vm.anim.setLoop(name, { fade: 0.25, rate });
     }
     // Pistole beim Sprinten seitlich wegnehmen (das Rig hat keinen Renn-Clip)

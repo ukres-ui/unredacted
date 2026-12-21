@@ -91,6 +91,7 @@ export class Menu {
     this.show('menu');
     this._clock();
     setInterval(() => this._clock(), 1000);
+    setInterval(() => { if (this.ready_ && this.mode === 'menu' && !document.hidden && !this.root.classList.contains('hidden')) this.refresh(true); }, 8000);
   }
 
   get progressData() { return this.game.progress || (this.game.progress = new Progress()); }
@@ -223,7 +224,7 @@ export class Menu {
     if (this.mode === 'pause') { c.className = 'conn on'; c.textContent = `${this.game.serverName || ''}, ${this.game.mode ? this.game.mode.name : ''}`; return; }
     if (!this.ready_) { c.className = 'conn'; c.textContent = ''; return; }
     c.className = 'conn ' + (this.online ? 'on' : 'off');
-    c.textContent = this.online ? `${this.list.length} Server online` : 'Offline';
+    c.textContent = this.online ? `${this.list.reduce((a, s) => a + (s.players || 0), 0)} Spieler online` : 'Offline';
   }
   _card() {
     const p = this.progressData, rk = p.rank;
@@ -303,21 +304,30 @@ export class Menu {
   hideAll() { this.root.classList.add('hidden'); }
 
   // ------------------------------------------------------------------ Spielen: Serverliste
-  async refresh() {
+  // quiet: laeuft alle 8 s von selbst, solange das Menue offen ist (ohne Meldung und ohne Flackern)
+  async refresh(quiet = false) {
     const my = ++this.refreshing;
     const rb = $('btn-refresh');
-    if (rb) rb.disabled = true;
-    this._show('Suche Server …');
+    if (rb && !quiet) rb.disabled = true;
+    if (!quiet) this._show('Suche Server …');
     const r = await fetchRooms();
     if (my !== this.refreshing) return;
+    if (quiet) {
+      if (!r.online && this.online && (this.missed = (this.missed || 0) + 1) < 3) return;   // ein einzelner Aussetzer aendert nichts
+      this.missed = 0;
+      const k = r.online + JSON.stringify(r.list.map((x) => [x.id, x.players, x.bots, x.names]));
+      if (k === this.listKey) return;
+      this.listKey = k;
+    }
     this.online = r.online;
     this.list = r.list;
     if (!this.list.find((s) => s.id === this.sel)) this.sel = (this.list.find((s) => s.players < s.max) || this.list[0] || {}).id || null;
     this.base = r.online ? ''
       : 'Der Online-Server ist gerade nicht erreichbar. Du kannst trotzdem gegen Bots spielen: gleiche Regeln, gleiche Karten.';
     this._conn();
-    this._serverArea(); this._cards();
-    this._show(this.base, false);
+    this._serverArea(); this._cards(); this._live();
+    if (!quiet || !r.online !== !!this.wasOff) this._show(this.base, false);
+    this.wasOff = !r.online;
     this._invite();
   }
   _serverBots(s) { const d = SERVERS.find((x) => x.id === s.id); return !(d && d.bots === false); }
@@ -333,7 +343,8 @@ export class Menu {
         ${row('train', 'Training', 'Du gegen Bots, ohne Internet. Karte und Modus wählst du selbst.')}
       </div>
       <p class="mdesc" id="mdesc"></p>
-      <div id="lobby-status" role="status"></div>`;
+      <div id="lobby-status" role="status"></div>
+      <section id="live" aria-label="Server"></section>`;
     const rows = [...el.querySelectorAll('.mrow')];
     const pick = (b) => { this.pickMode = b.dataset.m; rows.forEach((r) => r.classList.toggle('sel', r === b)); $('mdesc').textContent = b.dataset.sub; this._art(b.dataset.m); };
     rows.forEach((b, i) => {
@@ -342,7 +353,7 @@ export class Menu {
       b.onclick = () => { const m = b.dataset.m; if (m === 'quick') this.quick(); else if (m === 'train') this.open('train'); else this.playMode(m); };
     });
     pick(rows.find((r) => r.dataset.m === this.pickMode) || rows[0]);
-    this._cards();
+    this._cards(); this._live();
     if (this.lastMsg) this._show(this.lastMsg.t, this.lastMsg.warn); else this._show(this.base || 'Suche Server …');
     this._invite();
   }
@@ -353,6 +364,22 @@ export class Menu {
       const n = l.reduce((a, s) => a + (s.players || 0), 0);
       e.textContent = this.online && m !== 'train' && n ? `${n} online` : '';
     });
+  }
+  // Startseite rechts: wie viele echte Spieler online sind, auf welchem Server, ein Klick tritt bei
+  _live() {
+    const box = $('live');
+    if (!box) return;
+    const n = this.list.reduce((a, s) => a + (s.players || 0), 0), had = document.activeElement?.dataset?.join, top = box.querySelector('.lv-list')?.scrollTop || 0;
+    const L = [...this.list].sort((a, b) => (b.players > 0) - (a.players > 0) || b.players - a.players || 0);
+    box.innerHTML = `<header><b>${this.online ? n : '–'}</b><span>${!this.online ? 'Online-Server nicht erreichbar' : n === 1 ? 'echter Spieler online' : 'echte Spieler online'}</span></header>
+      <div class="lv-list">${L.map((s) => {
+        const full = s.players >= s.max, who = (s.names || []).map(esc).join(', ');
+        return `<button data-join="${esc(s.id)}" class="${s.players ? 'live' : ''}" ${full || !this.online ? 'disabled' : ''}>
+          <i>${this.online ? s.players : '–'}</i><span><b>${esc(s.name)}</b><small>${esc(s.modeName || modeName(s.mode))}, ${esc(getMap(s.map).NAME)}${this._serverBots(s) ? '' : ', ohne Bots'}</small>${who ? `<em>${who}</em>` : ''}</span>
+          <u>${full ? 'Voll' : 'Beitreten'}</u></button>`;
+      }).join('')}</div>`;
+    box.querySelector('.lv-list').scrollTop = top;
+    box.querySelectorAll('[data-join]').forEach((b) => { b.onclick = () => { this.sel = b.dataset.join; this._joinSel(); }; if (b.dataset.join === had) b.focus(); });
   }
   playMode(m) {
     if (!this.online) return this.join(`offline:${m}:${this.game.level ? this.game.level.mapId : 'ruine'}`);
@@ -385,7 +412,7 @@ export class Menu {
   }
   _viewServers(el) {
     el.innerHTML = `
-      <div class="vh"><div><h2>Server</h2><p class="lead">Alle offenen Server. „Ohne Bots“ heißt: nur echte Spieler.</p></div>
+      <div class="vh"><div><h2>Server</h2><p class="lead">Ein Klick tritt sofort bei. Gezählt werden nur echte Spieler, die Liste erneuert sich von selbst.</p></div>
         <button class="btn small" id="btn-refresh">Aktualisieren</button></div>
       <div id="invite" class="hidden"></div>
       <div id="lobby-status" role="status"></div>
@@ -412,17 +439,19 @@ export class Menu {
       const pl = this.online ? `${s.players}<small>${full ? 'voll' : `von ${s.max}`}</small>` : `–<small>Offline</small>`;
       return `<button class="srv" role="option" data-id="${esc(s.id)}" aria-selected="${s.id === this.sel}" ${full ? 'disabled' : ''}>
         <span class="th${this.noImg.has(s.map) ? ' noimg' : ''}" data-map="${esc(s.map || 'ruine')}" style="--img:url('${asset('maps/' + (s.map || 'ruine') + '.png')}')"><span class="nm">${esc(mapName)}</span></span>
-        <span><span class="n">${esc(s.name)} ${nb ? '<span class="tag nb">ohne Bots</span>' : ''}</span><span class="m">${esc(s.modeName || modeName(s.mode))}, ${esc(mapName)}</span></span>
+        <span><span class="n">${esc(s.name)} ${nb ? '<span class="tag nb">ohne Bots</span>' : ''}</span><span class="m">${esc(s.modeName || modeName(s.mode))}, ${esc(mapName)}${(s.names || []).length ? `: ${s.names.map(esc).join(', ')}` : ''}</span></span>
         <span class="pl">${pl}</span></button>`;
     }).join('') || '<p class="note">Keine Server gefunden.</p>';
     box.querySelectorAll('.srv').forEach((b) => {
-      b.onclick = () => { if (this.sel === b.dataset.id) this._joinSel(); else { this.sel = b.dataset.id; box.querySelectorAll('.srv').forEach((x) => x.setAttribute('aria-selected', x === b)); this._brief(); } };
-      b.ondblclick = () => this._joinSel();
+      // Zeigen waehlt aus, ein Klick tritt sofort bei
+      const pick = () => { if (this.sel === b.dataset.id) return; this.sel = b.dataset.id; box.querySelectorAll('.srv').forEach((x) => x.setAttribute('aria-selected', x === b)); this._brief(); };
+      b.onpointerenter = pick; b.onfocus = pick;
+      b.onclick = () => { pick(); this._joinSel(); };
       b.onkeydown = (e) => {
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
         e.preventDefault();
         const l = [...box.querySelectorAll('.srv:not(:disabled)')], i = l.indexOf(b) + (e.key === 'ArrowDown' ? 1 : -1);
-        if (l[i]) { l[i].focus(); l[i].click(); }
+        if (l[i]) l[i].focus();
       };
     });
     const rb = $('btn-refresh'); if (rb) rb.disabled = false;
@@ -472,7 +501,7 @@ export class Menu {
     this.note = '';
     const nm = $('name').value.trim().slice(0, 16) || 'Spieler';
     localStorage.setItem('unredacted.name', nm);
-    const lock = (v) => document.querySelectorAll('#servers .srv, #btn-offline, #btn-join, .mlist .mrow').forEach((b) => { b.disabled = v; });
+    const lock = (v) => document.querySelectorAll('#servers .srv, #live button, #btn-offline, #btn-join, .mlist .mrow').forEach((b) => { b.disabled = v; });
     lock(true);
     try { await this.game.join(server, nm); } finally {
       this.joining = false;
@@ -516,7 +545,7 @@ export class Menu {
     el.innerHTML = `<h2>${this.mode === 'pause' ? 'Steuerung' : 'Anleitung'}</h2>
       <p class="lead">Alle Tasten auf einen Blick. Im Spiel zeigt <kbd>H</kbd> diese Liste ein und aus.</p>
       <div class="keytable">${CONTROLS.map(([k, v]) => `<div><span><kbd>${esc(k)}</kbd></span><span>${esc(v)}</span></div>`).join('')}</div>
-      <p class="note">Überklettern klappt, wenn du auf ein Hindernis bis etwa 1,35 m Höhe zuläufst und die Leertaste drückst. Rutschen: sprinten und dann <kbd>C</kbd>.</p>
+      <p class="note">Überklettern klappt, wenn du auf ein Hindernis bis etwa 1,35 m Höhe zuläufst und die Leertaste drückst. Rutschen: sprinten und dann <kbd>Strg</kbd> (oder <kbd>C</kbd>); im Stand und beim Gehen ducken die Tasten nur.</p>
       <div class="btn-row"><button class="btn primary" id="btn-guide">Ausführliche Anleitung öffnen</button></div>`;
     $('btn-guide').onclick = () => window.open('anleitung.html', '_blank');
   }
@@ -563,6 +592,7 @@ export class Menu {
         ['adsToggle', 'Zielen umschalten statt halten', 'check', null, null, 'Rechte Maustaste einmal drücken zum Zielen, noch einmal zum Beenden.'],
         ['invertY', 'Maus Y umkehren', 'check'],
         ['freeAim', 'Freies Zielen', 'check', null, null, 'Die Waffe schwenkt etwas vor der Kamera.'],
+        ['fullscreenLock', 'Vollbild mit Tastensperre', 'check', null, null, 'Rutschen liegt auf Strg: Strg+W würde sonst den Tab schließen. Im Vollbild gehen die Tasten ans Spiel (nicht Esc: kurz drücken = Pause). Ohne Vollbild fragt der Browser vor dem Schließen nach.'],
       ]],
       ['TON', [['volume', 'Lautstärke', 'range', [0, 1, 0.01], (v) => `${Math.round(v * 100)} %`]]],
       ['ANZEIGE', [

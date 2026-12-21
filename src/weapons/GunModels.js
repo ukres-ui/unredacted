@@ -178,7 +178,7 @@ export function addGunSockets(vm, sockets, M, bones, frame, opts = {}) {
 export function gunModelFromScene(gscene, ud) {
   gscene.updateMatrixWorld(true);
   const meshes = [];
-  gscene.traverse((o) => { if (o.isMesh) meshes.push({ geometry: o.geometry, material: o.material, matrix: o.matrixWorld.clone() }); });
+  gscene.traverse((o) => { if (o.isMesh) meshes.push({ geometry: o.geometry, material: o.material, matrix: o.matrixWorld.clone(), role: roleOf(o) }); });
   const s = ud.sockets || {};
   return {
     meshes,

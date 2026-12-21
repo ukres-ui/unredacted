@@ -44,10 +44,14 @@ export class RoomDO {
   }
 }
 
+// Serverliste kurz merken: viele offene Menues fragen sonst staendig alle Raeume ab
+let rooms = null, roomsT = 0;
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === '/api/rooms') {
+      if (rooms && Date.now() - roomsT < 3000) return Response.json(rooms, { headers: CORS });
       const list = await Promise.all(SERVERS.map(async (s) => {
         try {
           const stub = env.ROOMS.get(env.ROOMS.idFromName(s.id));
@@ -55,6 +59,7 @@ export default {
           return { ...s, modeName: MODES[s.mode].name, ...(await r.json()) };
         } catch (e) { return { ...s, modeName: MODES[s.mode].name, players: 0, bots: 0, max: MODES[s.mode].max, error: true }; }
       }));
+      rooms = list; roomsT = Date.now();
       return Response.json(list, { headers: CORS });
     }
     // Privater Raum unter Freunden: /ws/p-<code>?mode=rounds&map=hof&bots=0  (Status: /api/room/<code>?...)

@@ -7,6 +7,8 @@ import { pistolFrame, project, centroid, meshPoints, mainAxis } from '../core/ge
 import { FigureAnim } from '../core/FigureAnim.js';
 import { traceBullet } from '../weapons/Ballistics.js';
 import { WEAPON_IDS, PLAYER_COLORS } from '../shared/Room.js';
+import { Outfit } from './Outfit.js';
+import { sanitizeOutfit, isDefaultCode, SLOT_INDEX, BAND_COL } from '../shared/cosmetics.js';
 
 // Andere Spieler und Bots: animierte Figuren, gesteuert von den Server-Bildern (100 ms interpoliert, zusaetzlich weich nachgefuehrt).
 // Treffer werden hier am Skelett geprueft und als "hit" an den Server gemeldet (der prueft nach).
@@ -145,8 +147,29 @@ export class Avatar {
     if (!this.loMeshes.length) return;
     if (this.lod === low && this._lodSet) return;
     this.lod = low; this._lodSet = true;
-    for (const m of this.hiMeshes) m.visible = !low;
-    for (const m of this.loMeshes) m.visible = low;
+    for (const m of this.hiMeshes) m.visible = !low && !m.userData.hide;
+    for (const m of this.loMeshes) m.visible = low && !m.userData.hide;
+  }
+  isLow() { return !!this.lod && !!this._lodSet; }
+
+  // Cosmetics: Outfit-Code (Text) anwenden; ohne Outfit kostet die Figur nichts extra
+  setOutfit(code) {
+    try { this._setOutfit(code); } catch (e) { console.warn('[Outfit]', e); if (this.outfit) { try { this.outfit.dispose(); } catch (e2) { /* egal */ } this.outfit = null; } this._ofArr = null; }
+  }
+  _setOutfit(code) {
+    code = code || '';
+    if (code === this._ofCode) return;
+    this._ofCode = code;
+    this._ofArr = code && !isDefaultCode(code) ? sanitizeOutfit(code) : null;
+    if (!this._ofArr && !this.outfit) { this._bandColor(); return; }
+    if (!this.outfit) this.outfit = new Outfit(this, { merge: this.mgr.lite });
+    this.outfit.set(this._ofArr || code || '', { team: this._ofArr ? this.team : null, force: true });
+    this._bandColor();
+  }
+  _bandColor() {
+    const bi = this._ofArr ? this._ofArr[SLOT_INDEX.binde] : 0;
+    const c = bi > 0 && BAND_COL[bi] && BAND_COL[bi].c ? BAND_COL[bi].c : PLAYER_COLORS[this.colorIdx];
+    this.bandMat.color.set(c).multiplyScalar(0.42);
   }
 
   _sleeve(side, bone, child, q) {
@@ -201,10 +224,11 @@ export class Avatar {
     this.name = name; this.bot = bot;
     if (colorIdx !== undefined && colorIdx !== null) {
       this.colorIdx = colorIdx % PLAYER_COLORS.length;
-      this.bandMat.color.set(PLAYER_COLORS[this.colorIdx]).multiplyScalar(0.42);
+      this._bandColor();
     }
     if (this.team === team && this.tint !== null) return;
     this.team = team;
+    if (this.outfit && this._ofArr) this.outfit.setTeam(team);
     // Team B (Bande): dunklere, braeunliche Kleidung, falls es kein eigenes Modell gibt; Team A (SEK): Originalfarben
     const c = team === 'B' && !this.mgr.kits.B.own ? new THREE.Color(0.62, 0.52, 0.42) : new THREE.Color(1, 1, 1);
     const tint = (o) => { if (o.material.color) { if (!o.userData.baseColor) o.userData.baseColor = o.material.color.clone(); o.material.color.copy(o.userData.baseColor).multiply(c); } };
@@ -461,6 +485,7 @@ export class Avatar {
   }
 
   dispose() {
+    if (this.outfit) { this.outfit.dispose(); this.outfit = null; }
     this.hide();
     for (const g of this.guns.values()) g.grp.removeFromParent();
     this.game.engine.scene.remove(this.root);
@@ -548,13 +573,14 @@ export class Avatar {
     const cam = g.engine.camera;
     const dist = cam.position.distanceTo(this.pos);
     _sphere.center.set(this.pos.x, this.pos.y + 0.9, this.pos.z);
-    const inView = g.engine.frustum ? g.engine.frustum.intersectsSphere(_sphere) : true;
+    const inView = (g.engine.frustum ? g.engine.frustum.intersectsSphere(_sphere) : true) && !this.occluded;   // hinter Waenden: src/render/Occlusion.js
     this.model.visible = (inView || dist < 3) && !this.hiddenForSpectate;
     if (inView && !this.wasIn) this.needPose = true;
     this.wasIn = inView;
     this.dist = dist;
     // Detailstufe: leichte Fassung in der Ferne (Hysterese), Schatten nur nah
-    if (this.loMeshes.length) this._setLod(dist > (this.lod ? 14 : 17));
+    if (this.loMeshes.length) this._setLod(mgr.lite ? dist > (this.lod ? 7.5 : 8.5) : dist > (this.lod ? 14 : 17));
+    if (this.outfit) this.outfit.setDist(dist);
     const shadowNear = !mgr.turbo && dist < (this._shadowOn ? 26 : 22);
     if (shadowNear !== this._shadowOn) { this._shadowOn = shadowNear; for (const m of this.hiMeshes) m.castShadow = shadowNear; }
     // Pose: weit entfernte oder unsichtbare Figuren seltener rechnen
@@ -593,6 +619,7 @@ export class Avatars {
     this.info = new Map();   // id -> { name, team, bot, color }
     this.lights = [];
     this.turbo = !!game.settings.get('turbo');
+    this.lite = ['turbo', 'low'].includes(game.settings.get('preset')) || this.turbo;     // schwache Grafik: leichte Figur ab 8 m, Zusatzteile in einem Zeichenaufruf
     this.gunCache = new Map();
     this.ragdolls = [];
     this.maxRagdolls = 4;
@@ -653,7 +680,8 @@ export class Avatars {
       a.anim.reset();
       this.map.set(id, a);
       const inf = this.info.get(id);
-      if (inf) a.setInfo(inf.name, inf.team, inf.bot, inf.color);
+      if (inf) { a.setInfo(inf.name, inf.team, inf.bot, inf.color); a.setOutfit(inf.of); }
+      else a.setOutfit('');
     }
     return a;
   }
@@ -661,13 +689,14 @@ export class Avatars {
   remove(id) { const a = this.map.get(id); if (!a) return; this.map.delete(id); this._pool(a); }
   clear() { for (const id of [...this.map.keys()]) this.remove(id); this.info.clear(); }
 
-  setRoster(list, myId) {
+  setRoster(list, myId, ofs) {
     const ids = new Set();
     for (const row of list) {
       const [id, name, team, bot] = row;
       const color = Number.isInteger(row[11]) ? row[11] : Math.abs(id) % PLAYER_COLORS.length;   // fehlt die Farbe noch: aus der id
       ids.add(id);
-      this.info.set(id, { name, team, bot: !!bot, color });
+      const of = ofs && typeof ofs[id] === 'string' ? ofs[id] : '';
+      this.info.set(id, { name, team, bot: !!bot, color, of });
       const a = this.map.get(id);
       if (a && a.kit !== this.kitFor(id) && this.kits.B.own) {
         // Teamwechsel: anderes Modell noetig
@@ -675,7 +704,7 @@ export class Avatars {
         this.remove(id);
         const n = this.get(id);
         if (was) n.spawn(p, y);
-      } else if (a) a.setInfo(name, team, !!bot, color);
+      } else if (a) { a.setInfo(name, team, !!bot, color); a.setOutfit(of); }
     }
     for (const id of [...this.map.keys()]) if (!ids.has(id) && id !== myId) this.remove(id);
   }

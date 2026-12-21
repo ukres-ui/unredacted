@@ -32,7 +32,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 {
   const net = new Net({ progress: { level: 17 } });
   const w = await net.connect('offline:tdm:hof', 'Tester');
-  check('Offline: welcome mit Protokoll 4', w.proto === 4 && net.myId > 0);
+  check('Offline: welcome mit Protokoll 5', w.proto === 5 && net.myId > 0);
   let last = -1, back = 0, frames = 0;
   const t0 = performance.now();
   while (performance.now() - t0 < 2500) {
@@ -56,8 +56,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const p = net.connect('server-1', 'Zitter');
   await sleep(20);
   const ws = sockets[sockets.length - 1];
-  check('WS: hello mit Name, Stufe und Protokoll', ws.sent[0] && ws.sent[0].t === 'hello' && ws.sent[0].name === 'Zitter' && ws.sent[0].proto === 4 && ws.sent[0].lvl >= 1, JSON.stringify(ws.sent[0]));
-  ws.push({ t: 'welcome', id: 5, room: 'server-1', mode: 'tdm', map: 'hof', proto: 4, T: 0 });
+  check('WS: hello mit Name, Stufe und Protokoll', ws.sent[0] && ws.sent[0].t === 'hello' && ws.sent[0].name === 'Zitter' && ws.sent[0].proto === 5 && ws.sent[0].lvl >= 1, JSON.stringify(ws.sent[0]));
+  ws.push({ t: 'welcome', id: 5, room: 'server-1', mode: 'tdm', map: 'hof', proto: 5, T: 0 });
   await p;
   let T = 100, last = -1, back = 0, maxJump = 0;
   for (let i = 0; i < 400; i++) {
@@ -90,7 +90,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await sleep(900);
   check('Abbruch: neuer Versuch gestartet', sockets.length === n0 + 1);
   const ws2 = sockets[sockets.length - 1];
-  ws2.push({ t: 'welcome', id: 9, room: 'server-1', mode: 'tdm', map: 'hof', proto: 4, T: 50 });
+  ws2.push({ t: 'welcome', id: 9, room: 'server-1', mode: 'tdm', map: 'hof', proto: 5, T: 50 });
   await sleep(10);
   check('Wiederverbunden: online mit neuer Kennung, Meldung', status.includes('online') && net.myId === 9 && net.connected, status.join(','));
   check('Wiederverbunden: Ausruestung wurde neu gesendet', ws2.sent.some((m) => m.t === 'lo' && m.p === 6));

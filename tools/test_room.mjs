@@ -140,7 +140,7 @@ const lastHp = (sim) => sim.ent.hp;
 // ------------------------------------------------------------------ 1. Daten und Grundlagen
 globalThis.DBGC = !!process.env.DBGC;
 console.log(`Test-Raum  SEED=${SEED}${QUICK ? '  (QUICK)' : ''}`);
-check('PROTOCOL = 4', PROTOCOL === 4);
+check('PROTOCOL = 5', PROTOCOL === 5);
 check('10 Waffen in WEAPON_IDS', WEAPON_IDS.length === 10 && WEAPON_IDS.every((id) => WD[id]));
 check('5 Modi', ['rounds', 'tdm', 'ffa', 'dom', 'gun'].every((m) => MODES[m] && MODES[m].name && MODES[m].short));
 check('PLAYER_COLORS: 12 verschiedene', PLAYER_COLORS.length === 12 && new Set(PLAYER_COLORS).size === 12 && PLAYER_COLORS.every((c) => /^#[0-9a-f]{6}$/i.test(c)));
@@ -438,7 +438,8 @@ console.log('Einzelfaelle:');
   place(a, pa);
   bot.pos = [...pb]; bot.alive = true; bot.alertT = 0; bot.target = null; bot.lastKnown = null;
   a.sendState({ w: W('pp19'), f: 32 });
-  a.send({ t: 'shot', w: W('pp19'), o: [pa[0], 1.5, pa[2]], e: [pb[0], 1.3, pb[2]] });
+  // Schuss vom Bot weg (endet die Kugel am Bot, hoert er den Einschlag vor seinen Fuessen: das ist gewollt, siehe bots.js)
+  a.send({ t: 'shot', w: W('pp19'), o: [pa[0], 1.5, pa[2]], e: [pa[0] - (pb[0] - pa[0]), 1.3, pa[2] - (pb[2] - pa[2])] });
   check('Schalldaempfer: Bot in 20 m hoert nichts', bot.alertT === 0, `alert ${bot.alertT}`);
   tick(room, [], 1);
   const sh = a.events('shot').filter((e) => e[1] === a.id).slice(-1)[0];

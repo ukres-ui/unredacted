@@ -45,11 +45,12 @@ body.mapopen #hud > *:not(#mapui) { visibility: hidden; }
 #hitmark i { position: absolute; left: -1px; top: calc(-1 * var(--r) - var(--l)); width: 2.5px; height: var(--l); background: var(--c); transform-origin: 50% calc(var(--r) + var(--l)); box-shadow: 0 0 3px rgba(0,0,0,0.9); }
 #hitmark i:nth-child(1) { transform: rotate(45deg); } #hitmark i:nth-child(2) { transform: rotate(135deg); }
 #hitmark i:nth-child(3) { transform: rotate(225deg); } #hitmark i:nth-child(4) { transform: rotate(315deg); }
-#hitmark.head { --c: #ffc861; --r: calc(var(--u) * 11); --l: calc(var(--u) * 13); }
+#hitmark.head { --c: #ffc861; --r: calc(var(--u) * 11); --l: calc(var(--u) * 14); }
+#hitmark.head i { width: 3.5px; filter: drop-shadow(0 0 4px rgba(255,200,97,0.8)); }
 #hitmark.kill { --c: #ff4a38; --r: calc(var(--u) * 12); --l: calc(var(--u) * 18); }
-#hitmark.show { animation: hitm 0.3s ease-out; }
+#hitmark.show { animation: hitm 0.24s cubic-bezier(.1,.8,.2,1); }
 #hitmark.kill.show { animation: hitk 0.7s ease-out; }
-@keyframes hitm { 0% { opacity: 1; transform: scale(1.35); } 100% { opacity: 0; transform: scale(0.9); } }
+@keyframes hitm { 0% { opacity: 1; transform: scale(1.75); } 35% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(0.85); } }
 @keyframes hitk { 0% { opacity: 1; transform: scale(1.7) rotate(0); } 20% { transform: scale(1) rotate(0); } 70% { opacity: 1; } 100% { opacity: 0; transform: scale(1); } }
 
 /* Trefferrichtung */

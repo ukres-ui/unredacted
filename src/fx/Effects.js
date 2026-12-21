@@ -368,12 +368,12 @@ export class Effects {
         sp.material.rotation = Math.random() * Math.PI * 2;
         sp.material.opacity = 1;
         sp.visible = true;
-        sp.userData.t = 0.045 + Math.random() * 0.02;
+        sp.userData.t = 0.062 + Math.random() * 0.03;       // etwas laenger sichtbar: auch bei 60 Bildern sieht man den Blitz sicher
       }
     }
     this.muzzleLight.position.copy(pos).addScaledVector(dir, 0.1);
     this.muzzleLight.intensity = 140 * scale;
-    this.muzzleT = 0.05;
+    this.muzzleT = 0.065;
     // Rauch aus der Muendung: schneller Druckwellen-Puff nach vorn/zur Seite + langsamer Schleier, der stehen bleibt
     for (let i = 0; i < 3; i++) {
       this.smoke.emit(pos, dir.clone().multiplyScalar(0.6 + Math.random() * 0.8).add(new THREE.Vector3(0, 0.25, 0)), { life: 1.2 + Math.random(), size0: 0.03, size1: 0.35, color: [0.75, 0.75, 0.75], alpha: 0.18 });
@@ -672,7 +672,7 @@ export class Effects {
     for (const sp of this.flashSprites) {
       if (!sp.visible) continue;
       sp.userData.t -= dt;
-      sp.material.opacity = Math.max(0, sp.userData.t / 0.05);
+      sp.material.opacity = Math.min(1, Math.max(0, sp.userData.t / 0.05));
       if (sp.userData.t <= 0) { sp.visible = false; sp.removeFromParent(); }
     }
     if (this.worldFlash) {

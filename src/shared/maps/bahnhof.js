@@ -4,6 +4,7 @@
 //
 // Planmass: px nach Osten 0..84, py nach Norden 0..64. Welt: x = px - 42, z = 32 - py.
 import { makeBuilder } from './builder.js';
+import { debris, paper, cable, onTop } from './dress.js';
 
 export const ID = 'bahnhof';
 export const NAME = 'Der Güterbahnhof';
@@ -72,8 +73,13 @@ for (const t of [37, 41, 53]) {
   for (const s of [-0.75, 0.68]) for (const [a, b] of [[8, 32], [32, 56]]) pbox(t + s, a, t + s + 0.07, b, 0.05, 0.16, 'metal', 'deco');
   for (let y = 8.2; y < 55.8; y += 1.3) pbox(t - 1.25, y, t + 1.25, y + 0.24, 0, 0.07, 'wood', 'deco');
 }
+// Drehgestelle: zwei Bloecke je Fahrzeug (Boden bis Unterkante Fahrgestell), damit das Fahrgestell nicht in der Luft haengt
+function bogies(t, y0, y1, hw = 1.0) {
+  for (const k of [y0 + 0.55, y1 - 1.95]) pbox(t - hw, k, t + hw, k + 1.4, 0, 0.12, 'metal', 'prop');
+}
 // geschlossener Waggon: Fahrgestell + Kasten mit Rippen
 function wagon(t, y0, y1, mat = 'iron') {
+  bogies(t, y0, y1);
   pbox(t - 1.1, y0 + 0.3, t + 1.1, y1 - 0.3, 0.12, DECK, 'metal', 'prop');
   pbox(t - 1.4, y0, t + 1.4, y1, DECK, 3.5, mat, 'wall');
   pbox(t - 1.45, y0 - 0.05, t + 1.45, y1 + 0.05, 3.5, 3.62, 'metal', 'deco');
@@ -82,6 +88,7 @@ function wagon(t, y0, y1, mat = 'iron') {
 // offener Waggon: man kann hineinspringen (Tueren an beiden Seiten in der Mitte), Holzwaende sind durchschiessbar
 function openWagon(t, y0, y1) {
   const m = (y0 + y1) / 2;
+  bogies(t, y0, y1);
   pbox(t - 1.1, y0 + 0.3, t + 1.1, y1 - 0.3, 0.12, DECK - 0.1, 'metal', 'prop');
   pbox(t - 1.4, y0, t + 1.4, y1, DECK - 0.1, DECK, 'planks', 'floor');
   for (const s of [-1.4, 1.3]) {
@@ -98,9 +105,11 @@ openWagon(41, 21.6, 30);
 wagon(53, 15, 26);
 wagon(53, 38, 49);
 // Rangierlok (Norden) und Flachwagen mit Container (Sueden) auf dem mittleren Gleis
+bogies(41, 44, 54, 0.95);
 pbox(39.8, 44, 42.2, 54, 0.12, 1.1, 'metal', 'prop');
 pbox(39.9, 44.2, 42.1, 50.4, 1.1, 2.5, 'iron', 'wall');
 pbox(39.6, 50.4, 42.4, 53.6, 1.1, 3.7, 'iron', 'wall');
+bogies(41, 10, 19, 0.95);
 pbox(39.8, 10, 42.2, 19, 0.12, DECK, 'metal', 'prop');
 prop('container', 39.8, 11.4, 42.2, 17.6, DECK, 2.6, 'prop', 'iron');
 // Mauern: keine freie Sicht von Startbereich zu Startbereich
@@ -149,7 +158,7 @@ wall('x', 20, 60, 78, 0, TOP, EXT, 'brick', { holes: FRONT, seed: 311 });
 wall('x', 44, 60, 78, 0, TOP, EXT, 'brick', { holes: FRONT, seed: 312 });
 wall('y', 60, 20, 44, 0, TOP, EXT, 'brick', { holes: [door(33.4, 35.2, 2.4), win(38), win(41), door(31.2, 32.8, 2.25, FLOOR2), win(36.4, 1.4, FLOOR2), win(40.4, 1.4, FLOOR2)], seed: 313 });
 wall('y', 78, 20, 44, 0, TOP, EXT, 'brick', { holes: [door(30.4, 32), win(23), win(39), win(24, 1.4, FLOOR2), door(36.2, 37.6, 2.25, FLOOR2)], seed: 314 });
-stairs(60.6, 22, 62.2, 30, 0, FLOOR2, 12, 'y+', 'concrete', true);
+stairs(60.6, 22, 62.2, 30, 0, FLOOR2, 12, 'y+', 'concrete', true, { rails: [false, true] });
 pbox(62.34, 22, 62.4, 30, FLOOR2, FLOOR2 + 1.0, 'metal', 'rail');
 pbox(60.2, 21.94, 62.4, 22, FLOOR2, FLOOR2 + 1.0, 'metal', 'rail');
 // Erdgeschoss: Wartesaal West, drei Raeume Ost
@@ -175,13 +184,14 @@ prop('crate', 65.6, 27, 66.8, 28.2, FLOOR2, 1.1);
 prop('shelf', 73.4, 33.9, 77, 34.6, FLOOR2, 2.2);
 prop(null, 64, 37, 66.2, 37.6, FLOOR2, 1.05, 'ghostwood', 'plywood');
 // Feuertreppe Ost
-stairs(78.2, 26, 79.7, 35.6, 0, FLOOR2, 12, 'y+', 'metal', false);
+stairs(78.2, 26, 79.7, 35.6, 0, FLOOR2, 12, 'y+', 'metal', false, { rails: [false, true] });
 pbox(78.2, 35.6, 79.7, 38.2, CEIL, FLOOR2, 'metal', 'floor');
 pbox(79.64, 35.6, 79.7, 38.2, FLOOR2, FLOOR2 + 1.0, 'metal', 'rail');
 pbox(78.2, 38.14, 79.7, 38.2, FLOOR2, FLOOR2 + 1.0, 'metal', 'rail');
 
 // ===================================================================== Containerplaetze und Vorplaetze
-const box = (x, y, rot = 0, y0 = 0) => (rot ? prop('container', x, y, x + 2.4, y + 6, y0, 2.6, 'prop', 'iron') : prop('container', x, y, x + 6, y + 2.4, y0, 2.6, 'prop', 'iron'));
+const CONT = [];
+const box = (x, y, rot = 0, y0 = 0) => { const b = rot ? prop('container', x, y, x + 2.4, y + 6, y0, 2.6, 'prop', 'iron') : prop('container', x, y, x + 6, y + 2.4, y0, 2.6, 'prop', 'iron'); CONT.push(b); return b; };
 box(3, 9); box(3, 9, 0, 2.6); box(13.6, 11.2); box(22.4, 8.4, 1); box(27.2, 13.2);          // Suedwest
 box(3, 52.6); box(3, 52.6, 0, 2.6); box(13.6, 50.4); box(22.2, 49.6, 1); box(27.2, 48.6);   // Nordwest
 box(60, 50.6); box(68.6, 48.2, 1); box(73.6, 52.2); box(73.6, 52.2, 0, 2.6);                // Nordost
@@ -196,6 +206,84 @@ const TREES = [[3, 14], [2.6, 48], [81.4, 14], [81.6, 56]];
 for (const [x, y] of TREES) pbox(x - 0.25, y - 0.25, x + 0.25, y + 0.25, 0, 4, null, 'ghost');
 const BUSHES = [[2.5, 6, 1.8], [2.4, 20, 1.7], [2.6, 43, 1.8], [2.5, 59, 1.8], [81.6, 6, 1.8], [82, 28, 1.5], [82, 40, 1.4], [77, 61.6, 1.7], [32.6, 45, 1.2], [57.6, 18.4, 1.3], [32.8, 19.6, 1.2], [57.6, 45, 1.3]];
 for (const [x, y, r] of BUSHES) pbox(x - r * 0.75, y - r * 0.75, x + r * 0.75, y + r * 0.75, 0, 1.6, null, 'bush');
+
+const X0 = BOXES.length, P0 = PROPS.length;                      // ab hier: neue Einrichtung (auf Detail 0 nur als einfache Quader, ohne Kleinkram)
+// ===================================================================== Einrichtung 2 (Dezember 2026): Vorplaetze, Halle, Bahnsteig, Gleise
+// Gruppen statt Einzelstuecke; Zerschiessbares (LX) steht nur auf Quadern der Karte (tools/check_float.mjs prueft Auflage, Wege, Schweben).
+const XD = [], LX = [];
+const dec = (model, px, py, y, size, axis = 'y', rot, tilt) => XD.push([model, px, py, y, size, axis, false, rot, tilt, true]);   // 10. Eintrag: neu (Detail 0 laesst es weg)
+const PI2 = Math.PI / 2;
+const sacks = (x, y, z0 = 0) => { for (const [dx, dy, dz, r] of [[0.0, 0.0, 0, 0.3], [0.4, 0.15, 0, 1.7], [0.15, 0.1, 0.17, 2.9]]) dec('ph_cement_bag', x + dx, y + dy, z0 + dz, 0.7, 'maxXZ', r); };
+const pallet = (x, y, y0 = 0) => prop(null, x, y, x + 1.2, y + 0.9, y0, 0.15, 'ghostwood', 'plywood');
+const tyres = (x, y, y0 = 0, r = 0.5) => { dec('ph_old_tyre', x, y, y0, 0.7, 'maxXZ', r, PI2); dec('ph_old_tyre', x + 0.02, y + 0.02, y0 + 0.19, 0.7, 'maxXZ', r + 1.2, PI2); };
+
+// ---- Vorplaetze (vier Ecken, gespiegelt aber nicht gleich): Paletten mit Saecken, Fasser, Kistenstapel, Muell, Reifen, Schutt
+// Suedwest
+pallet(9.6, 4.0); sacks(10.2, 4.4, 0.15); prop('barrel', 15.0, 2.6, 15.6, 3.2, 0, 0.9); prop('barrel', 15.7, 2.9, 16.3, 3.5, 0, 0.9);
+prop('crate', 20.0, 2.4, 21.2, 3.6, 0, 1.1); prop('crate', 21.3, 2.5, 22.5, 3.7, 0, 1.1); prop('crate', 20.6, 2.5, 21.8, 3.7, 1.1, 1.1);
+tyres(7.0, 6.0); dec('ph_trashbag', 12.6, 10.4, 0, 0.5, 'y', 0.5); dec('ph_cardboard_box_01', 13.0, 9.9, 0, 0.45, 'y', 1.0); dec('ph_cardboard_box_01', 12.4, 9.5, 0, 0.45, 'y', 0.2);
+debris(pbox, 401, 5.0, 1.0, 12.0, 3.4, 6, 0); debris(pbox, 402, 24.0, 8.0, 31.0, 12.0, 8, 0); paper(pbox, 403, 14.0, 5.0, 18.0, 8.0, 5, 0);
+// Nordwest
+pallet(9.6, 59.2); sacks(10.2, 59.6, 0.15); prop('barrel', 15.0, 60.8, 15.6, 61.4, 0, 0.9); prop('barrel', 15.7, 60.5, 16.3, 61.1, 0, 0.9);
+prop('crate', 20.0, 60.4, 21.2, 61.6, 0, 1.1); prop('crate', 21.3, 60.3, 22.5, 61.5, 0, 1.1); prop('crate', 20.6, 60.4, 21.8, 61.6, 1.1, 1.1);
+tyres(7.0, 57.4); dec('ph_trashbag', 12.6, 54.2, 0, 0.5, 'y', 0.9); dec('ph_cardboard_box_01', 13.0, 55.0, 0, 0.45, 'y', 1.6);
+debris(pbox, 404, 5.0, 60.4, 12.0, 62.6, 6, 0); debris(pbox, 405, 24.0, 52.5, 31.0, 57.0, 8, 0); paper(pbox, 406, 14.0, 56.5, 18.0, 59.0, 5, 0);
+// Nordost
+pallet(70.0, 60.0); sacks(70.6, 60.4, 0.15); prop('barrel', 66.0, 61.0, 66.6, 61.6, 0, 0.9); prop('barrel', 66.7, 60.7, 67.3, 61.3, 0, 0.9);
+prop('crate', 60.4, 60.4, 61.6, 61.6, 0, 1.1); prop('crate', 61.7, 60.3, 62.9, 61.5, 0, 1.1); dec('ph_wooden_crate_02', 62.6, 56.4, 0, 0.7, 'maxXZ', 0.2); dec('ph_wooden_crate_02', 63.5, 56.6, 0, 0.7, 'maxXZ', 1.1);
+tyres(78.8, 58.6); dec('ph_trashbag', 73.2, 57.4, 0, 0.5, 'y', 0.4); dec('ph_cardboard_box_01', 74.9, 58.0, 0, 0.45, 'y', 1.5);
+debris(pbox, 407, 58.0, 53.0, 64.0, 56.0, 7, 0); debris(pbox, 408, 76.0, 60.0, 82.0, 63.0, 6, 0); paper(pbox, 409, 66.0, 57.0, 71.0, 59.0, 5, 0);
+// Suedost
+pallet(70.0, 4.0); sacks(70.6, 4.4, 0.15); prop('barrel', 66.0, 2.6, 66.6, 3.2, 0, 0.9); prop('barrel', 66.7, 2.9, 67.3, 3.5, 0, 0.9);
+prop('crate', 77.2, 2.4, 78.4, 3.6, 0, 1.1); prop('crate', 78.5, 2.5, 79.7, 3.7, 0, 1.1); prop('crate', 77.8, 2.5, 79.0, 3.7, 1.1, 1.1);
+tyres(60.6, 7.0); dec('ph_trashbag', 72.0, 16.4, 0, 0.5, 'y', 0.7); dec('ph_cardboard_box_01', 72.5, 16.0, 0, 0.45, 'y', 0.3);
+debris(pbox, 410, 58.0, 1.0, 66.0, 4.0, 7, 0); debris(pbox, 411, 74.0, 17.0, 80.0, 21.0, 6, 0); paper(pbox, 412, 60.0, 14.0, 64.0, 16.0, 5, 0);
+// Sitzecke vor dem Dienstgebaeude (Ost) und Rampe der Halle (West)
+dec('ph_painted_wooden_bench', 82.7, 35.2, 0, 1.5, 'maxXZ', PI2); dec('ph_metal_trash_can', 82.7, 33.8, 0, 0.75, 'y', 0.4);
+dec('ph_painted_wooden_bench', 1.2, 33.4, 0, 1.5, 'maxXZ', PI2); dec('ph_metal_trash_can', 1.2, 35.6, 0, 0.75, 'y', 1.4);
+
+// ---- Halle: Paletten, Saecke, Fasser, Reifen, Kartons an den Waenden; Schutt; Kabel
+pallet(8.2, 29.2); sacks(8.8, 29.6, 0.15); dec('ph_cardboard_box_01', 11.6, 29.4, 0.03, 0.45, 'y', 2.0);
+prop('barrel', 8.0, 31.6, 8.6, 32.2, 0, 0.9); prop('barrel', 8.7, 31.8, 9.3, 32.4, 0, 0.9); prop('barrel', 8.35, 32.5, 8.95, 33.1, 0, 0.9);
+tyres(24.6, 24.6, 0.03); dec('ph_cardboard_box_01', 26.0, 23.9, 0.03, 0.45, 'y', 0.3); dec('ph_cardboard_box_01', 26.6, 24.2, 0.03, 0.45, 'y', 1.5);
+prop('crate', 28.2, 30.6, 29.4, 31.8, 0, 1.1); dec('ph_plastic_crate_02', 28.6, 29.6, 0.03, 0.4, 'y', 0.5); dec('ph_trashbag', 28.0, 32.4, 0.03, 0.5, 'y', 1.0);
+dec('ph_wooden_crate_02', 13.5, 31.0, 0.03, 0.7, 'maxXZ', 0.3); dec('ph_wooden_crate_02', 14.4, 31.3, 0.03, 0.7, 'maxXZ', 1.0);
+debris(pbox, 413, 8.0, 19.0, 16.0, 21.0, 7, 0.03); debris(pbox, 414, 20.0, 29.6, 28.0, 33.6, 9, 0.03); debris(pbox, 415, 8.0, 35.0, 14.0, 38.0, 6, 0.03);
+paper(pbox, 416, 16.0, 29.0, 22.0, 31.0, 6, 0.03); paper(pbox, 417, 24.0, 18.2, 27.0, 21.0, 5, 0.78);
+cable(pbox, 7.0, 33.0, 27.0, 33.0, 0.03, 0.05, 'iron'); cable(pbox, 20.0, 33.0, 20.0, 29.6, 0.03, 0.05, 'iron');
+
+// ---- Bahnsteig: Baenke, Kisten, Zeitungen, Fass, Schutt
+dec('ph_painted_wooden_bench', 45.8, 34.4, DECK, 1.5, 'maxXZ', PI2); dec('ph_painted_wooden_bench', 45.8, 46.0, DECK, 1.5, 'maxXZ', PI2); dec('ph_painted_wooden_bench', 48.2, 17.6, DECK, 1.5, 'maxXZ', PI2);
+dec('ph_potted_plant_04', 48.5, 35.2, DECK, 0.7, 'y'); dec('ph_wetfloorsign_01', 47.5, 36.4, DECK, 0.6, 'y', 0.3);
+dec('ph_trashbag', 48.4, 46.5, DECK, 0.5, 'y', 0.2); dec('ph_cardboard_box_01', 48.0, 47.2, DECK, 0.45, 'y', 1.1);
+dec('ph_wooden_stool_01', 48.3, 38.0, DECK, 0.45, 'y', 0.5);
+paper(pbox, 418, 45.2, 15.0, 48.8, 21.0, 7, DECK); paper(pbox, 419, 45.2, 40.8, 48.8, 47.0, 7, DECK); debris(pbox, 420, 45.4, 24.0, 46.0, 30.8, 3, DECK, ['concrete'], 0.08);
+
+// ---- Gleise: Schwellenstapel, Kisten, Fass, Kabeltrommel-Ersatz, Schotterhaufen zwischen den Gleisen
+dec('ph_wooden_crate_02', 38.9, 46.4, 0, 0.7, 'maxXZ', 0.3); dec('ph_wooden_crate_02', 39.8, 46.6, 0, 0.7, 'maxXZ', 1.2);
+dec('ph_wooden_crate_02', 58.2, 24.0, 0, 0.7, 'maxXZ', 0.6); dec('ph_plastic_crate_02', 58.6, 24.9, 0, 0.4, 'y', 0.3);
+prop('barrel', 58.2, 19.0, 58.8, 19.6, 0, 0.9); dec('ph_cardboard_box_01', 58.4, 20.1, 0, 0.45, 'y', 0.6); tyres(58.4, 26.4);
+dec('ph_metal_jerrycan', 36.0, 22.8, 0, 0.47, 'y', 0.3); dec('ph_oil_tin', 36.7, 22.6, 0, 0.25, 'y');
+debris(pbox, 421, 34.0, 38.0, 38.4, 42.0, 8, 0, ['concrete', 'rubble', 'rubble']); debris(pbox, 422, 50.0, 40.0, 56.0, 46.0, 8, 0, ['concrete', 'rubble', 'rubble']);
+debris(pbox, 423, 34.0, 18.0, 38.0, 24.0, 7, 0, ['concrete', 'rubble', 'rubble']); debris(pbox, 424, 52.0, 10.0, 56.0, 14.0, 6, 0, ['concrete', 'rubble', 'rubble']);
+// Dienstgebaeude Wartesaal und Buero: Baenke, Papier
+dec('ph_painted_wooden_bench', 62.8, 29.8, 0, 1.5, 'maxXZ', PI2); dec('ph_wooden_stool_01', 64.8, 31.0, 0, 0.45, 'y', 0.5);
+paper(pbox, 425, 63.0, 22.0, 67.5, 27.0, 8, 0.03); paper(pbox, 426, 69.0, 22.0, 77.0, 28.0, 8, 0.03); paper(pbox, 427, 69.0, 36.0, 77.0, 43.0, 6, 0.03);
+
+// ---- Zerschiessbares: alles, was die Karte an passenden Flaechen hat (Quader-Oberseiten, geprueft mit tools/check_float.mjs)
+for (const b of BOXES) {
+  if (b.mat === 'slab' && b.kind === 'prop') LX.push(...onTop(b, ['bottle', 'can', 'bottle2', 'can', 'glass'], Math.min(5, Math.max(2, Math.floor((Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) - 0.3) / 0.7))), 0.18, 0));
+}
+for (const b of CONT) if (b.max[1] < 2.7 && b.min[1] < 0.1) LX.push(...onTop(b, ['bottle3', 'can', 'bottle', 'can'], 3, 0.8, 0));
+let ci = 0;
+for (const p of PROPS) {
+  if (p.id === 'shelf' && p.box.max[1] < 2.3) LX.push(...onTop(p.box, ['jar', 'bottle3', 'can'], 3, 0.25));
+  if (p.id === 'crate' && p.box.max[1] < 1.2 && (ci++ % 2 === 0)) LX.push(...onTop(p.box, ['can', 'bottle'], 1, 0.4, 0));
+}
+for (const b of BOXES) if (b.kind === 'wall' && b.mat === 'brick' && Math.abs(b.max[1] - 0.95) < 0.01 && Math.max(b.max[0] - b.min[0], b.max[2] - b.min[2]) > 0.9) LX.push(...onTop(b, ['bottle', 'can'], 2, 0.2, 0));
+
+for (let i = X0; i < BOXES.length; i++) BOXES[i].x = true;
+for (let i = P0; i < PROPS.length; i++) PROPS[i].x = true;
 
 export const BOX_LIST = BOXES;
 export const WALL_LIST = WALLS;
@@ -262,10 +350,11 @@ export const DECOR = [
   ['ph_barrel_01', 31.6, 20.8, 0, 0.9, 'y'], ['ph_barrel_01', 58.8, 23.4, 0, 0.9, 'y'], ['ph_barrel_03', 31.4, 43.4, 0, 0.9, 'y'],
   ['ph_old_tyre', 12, 7.8, 0, 0.7, 'maxXZ', true], ['ph_old_tyre', 70, 56.4, 0, 0.7, 'maxXZ', true],
   ['ph_cardboard_box_01', 18, 28.6, 0.03, 0.45, 'y', true], ['ph_cardboard_box_01', 27, 44.6, 0.03, 0.45, 'y', true],
-  ['ph_hand_truck', 28.8, 44.4, 0.03, 1.2, 'y'], ['ph_metal_trash_can', 45.4, 22.6, DECK, 0.75, 'y'], ['ph_metal_trash_can', 48.6, 37, DECK, 0.75, 'y'],
+  ['ph_wooden_crate_02', 28.8, 44.4, 0.03, 0.7, 'maxXZ'], ['ph_metal_trash_can', 45.4, 22.6, DECK, 0.75, 'y'], ['ph_metal_trash_can', 48.6, 37, DECK, 0.75, 'y'],
   ['ph_plastic_monobloc_chair_01', 66.6, 34.8, 0.03, 0.85, 'y', true], ['ph_metal_jerrycan', 15.2, 20, 0.03, 0.47, 'y', true],
   ['ph_portable_generator', 31.4, 27.4, 0, 0.62, 'maxXZ'],
 ];
+DECOR.push(...XD);
 export const FENCES = [];
 export function isIndoor(x, y, z) {
   const px = x + 42, py = 32 - z;
@@ -353,6 +442,7 @@ export const LIFE = {
     ['bottle', W(64.2), 1.05, Z(36.7)], ['bottle2', W(64.7), 1.05, Z(36.6)], ['glass', W(65.4), 1.05, Z(36.8)], ['bottle', W(66), 1.05, Z(36.6)],
     ['bottle2', W(10), 1.0, Z(35.6)], ['bottle', W(10.5), 1.0, Z(35.8)], ['glass', W(33.2), 1.05, Z(28)], ['bottle', W(33.8), 1.05, Z(36.4)],
     ['pumpkin', W(45.9), DECK + 1.1, Z(17.6)], ['melon', W(48.2), DECK + 1.1, Z(45)],
+    ...LX,
   ],
   // Geheimnisse: goldener Kuerbis im offenen Waggon (Ecke), Quietscheente auf dem Schreibtisch im Obergeschoss
   eggs: [['golden', W(40.1), DECK, Z(29.4)], ['duck', W(73.4), FLOOR2 + 0.78, Z(21.2)]],

@@ -16,7 +16,12 @@ export const SHRINK = 0.12;
 
 class Spring {
   constructor(k, z) { this.x = 0; this.v = 0; this.k = k; this.c = 2 * z * Math.sqrt(k); }
-  update(dt, t = 0) { this.v += (-this.k * (this.x - t) - this.c * this.v) * dt; this.x += this.v * dt; return this.x; }
+  // in kleinen Schritten (hoechstens 4 ms): bei 20, 60 und 144 Bildern je Sekunde schwingt die Feder gleich
+  update(dt, t = 0) {
+    const n = Math.max(1, Math.ceil(dt / 0.004)), e = dt / n;
+    for (let i = 0; i < n; i++) { this.v += (-this.k * (this.x - t) - this.c * this.v) * e; this.x += this.v * e; }
+    return this.x;
+  }
 }
 
 export class Viewmodel {
@@ -48,9 +53,9 @@ export class Viewmodel {
     this.anim = new AnimBlend(this.root, gltf.animations, { rename });
     this.sockets = {};
     this.sway = { x: new Spring(90, 0.6), y: new Spring(90, 0.6) };
-    this.kickZ = new Spring(260, 0.45);
-    this.kickP = new Spring(230, 0.42);
-    this.kickY = new Spring(200, 0.5);
+    this.kickZ = new Spring(330, 0.5);      // Waffe springt nach hinten und federt sofort zurueck
+    this.kickP = new Spring(280, 0.46);
+    this.kickY = new Spring(240, 0.52);
     this.ads = 0;
     this.lower = 0;
     this.lowerTarget = 0;
@@ -179,7 +184,7 @@ export class Viewmodel {
 
     // prozedurale Bewegung
     // auf ein 60stel Sekunde umgerechnet: sonst schlaegt die Waffe bei wenig Bildern viel staerker aus
-    const lk = Math.min(1, 1 / 60 / Math.max(dt, 1e-3)), ld = ctx.lookDelta || { x: 0, y: 0 };
+    const lk = Math.min(4, 1 / 60 / Math.max(dt, 1e-3)), ld = ctx.lookDelta || { x: 0, y: 0 };
     const look = { x: ld.x * lk, y: ld.y * lk };
     const swayAmt = 1 - this.ads * 0.8;
     const sx = this.sway.x.update(dt, THREE.MathUtils.clamp(-look.x * 0.0013, -0.085, 0.085) * swayAmt);
@@ -191,9 +196,9 @@ export class Viewmodel {
     this.mvF = (this.mvF || 0) + (tgtF - (this.mvF || 0)) * (1 - Math.exp(-7 * dt));
     const mvK = 1 - this.ads * 0.9;
     const kz = this.kickZ.update(dt), kp = this.kickP.update(dt), ky = this.kickY.update(dt);
-    this.lower += (this.lowerTarget - this.lower) * (1 - Math.exp(-9 * dt));
+    this.lower += (this.lowerTarget - this.lower) * (1 - Math.exp(-(this.lowerTarget > this.lower ? 11 : 15) * dt));   // Waffe geht schnell runter (Sprint), kommt noch schneller hoch
     const bob = ctx.bob || new THREE.Vector3();
-    const e = 1 - this.equipT;
+    const e = (1 - this.equipT) ** 1.7;        // Ziehen: schnell hoch, bremst am Ende
     const pos = new THREE.Vector3(
       sx * 0.12 + bob.x * 0.5 * (1 - this.ads * 0.85) + this.lower * 0.06 + this.extraPos.x - this.mvS * 0.014 * mvK,
       sy * 0.1 + bob.y * 0.6 * (1 - this.ads * 0.85) - this.lower * 0.1 - e * 0.32 + this.extraPos.y - Math.abs(this.mvS) * 0.004 * mvK,

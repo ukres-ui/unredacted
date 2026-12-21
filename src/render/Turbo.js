@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { weakGpu } from '../core/Quality.js';
 import { G } from '../core/Physics.js';
 
 // Turbo-Grafik fuer PCs ohne echte Grafikkarte. Statt 20 Lampen pro Bildpunkt zu rechnen, wird das Licht der Karte beim
@@ -121,6 +122,14 @@ const FRAG_Q = /* glsl */ `
   #else
     float off = 0.12;
   #endif
+#ifdef TURBO_LITE
+  // sparsam: ein Griff ins Lichtraster statt vier. Verschoben entlang der Relief-Normalen, so bleiben Fugen und Kanten sichtbar
+  vec3 c0 = (vTW + gN * off * 0.6 + N * 0.5 - uVMin) * uVInv;
+  vec4 v = texture(tVol, c0);
+  vec3 E = v.rgb * v.rgb * ${MAXE.toFixed(1)};
+  vec3 kd = normalize(gN * 0.8 + vec3(0.25, 0.75, 0.15));
+  float nl = dot(N, kd) * 0.5 + 0.5; nl *= nl;
+#else
   vec3 c0 = (vTW + gN * off - uVMin) * uVInv;
   vec4 v = texture(tVol, c0);
   vec3 e = uVInv * 0.8;
@@ -128,6 +137,7 @@ const FRAG_Q = /* glsl */ `
   vec3 gd = vec3(texture(tVol, c0 + vec3(e.x, 0.0, 0.0)).g - v.g, 0.0, texture(tVol, c0 + vec3(0.0, 0.0, e.z)).g - v.g);
   vec3 kd = normalize(gd * 4.0 + vec3(0.0, 0.34, 0.0) + gN * 0.12);
   float nl = dot(N, kd) * 0.5 + 0.5; nl *= nl;
+#endif
   vec3 sky = vec3(0.075, 0.095, 0.15) * v.a, base = vec3(0.035, 0.042, 0.058);
   vec3 dif = E * (nl * 1.2 + 0.14) + (sky + base) * (N.y * 0.35 + 0.7);
   float gl = exp2(9.0 * (1.0 - rough) + 1.0);
@@ -136,10 +146,17 @@ const FRAG_Q = /* glsl */ `
   vec3 F = F0 + (1.0 - rough) * fr * 0.5;
   float sp = pow(max(dot(N, normalize(kd + V)), 0.0), gl) * (gl * 0.05 + 0.12);
   // Spiegelung grob: Helligkeit dort, wohin der Blick abprallt
-  vec3 rd = reflect(-V, N); vec4 rv = texture(tVol, (vTW + rd * 2.6 - uVMin) * uVInv);
+  vec3 rd = reflect(-V, N); vec3 refl = vec3(0.0);
+  #ifdef TURBO_LITE
+  refl = E * 0.35 + vec3(0.075, 0.095, 0.15) * v.a * max(rd.y, 0.0);
+  if (pud > 0.05)
+  #endif
+  {
+  vec4 rv = texture(tVol, (vTW + rd * 2.6 - uVMin) * uVInv);
   // Der Blick prallt 2,6 m weit ab und landet drinnen leicht hinter der Wand oder ueber dem Dach: Himmel zaehlt nur, wenn die Stelle selbst Himmel sieht,
   // und Lampenlicht von dort hoechstens so hell wie die Umgebung (sonst helle graublaue Flecken auf Waffen)
-  vec3 refl = min(rv.rgb * rv.rgb * ${MAXE.toFixed(1)}, E * 2.5 + 0.03) * 0.5 + vec3(0.075, 0.095, 0.15) * min(rv.a, v.a) * max(rd.y, 0.0);
+  refl = min(rv.rgb * rv.rgb * ${MAXE.toFixed(1)}, E * 2.5 + 0.03) * 0.5 + vec3(0.075, 0.095, 0.15) * min(rv.a, v.a) * max(rd.y, 0.0);
+  }
   vec3 spec = E * sp + refl * (1.0 - rough * 0.75);
   if (uMz > 0.0) { vec3 mz = uMzP - vTW; float m2 = dot(mz, mz) + 0.3; dif += vec3(1.0, 0.72, 0.42) * (uMz * max(0.08, dot(mz, N) * inversesqrt(m2)) / m2); }
   if (uFl > 0.0) {
@@ -170,7 +187,7 @@ function patchQ(m, dyn, x, pre) {
     Object.assign(sh.uniforms, U, { emissive: { value: new THREE.Color() }, uTGain: { value: 1 }, tNor: { value: x.nor }, tArm: { value: x.arm }, tEmi: { value: x.emi }, uHasE: { value: x.emi ? 1 : 0 },
       uHasN: { value: x.nor ? 1 : 0 }, uHasA: { value: x.arm ? 1 : 0 }, uRough: { value: x.rough }, uMetal: { value: x.metal }, uWet: { value: x.wet } });
     if (pre) pre.f.call(m, sh);        // eigene Zusaetze (Tarnung, Einschussloecher, Graffiti) zuerst
-    const D = dyn ? '#define TURBO_DYN\n' : '';
+    const D = (dyn ? '#define TURBO_DYN\n' : '') + (weakGpu() ? '#define TURBO_LITE\n' : '');
     // Eckpunkte: nur Lage und Normale weitergeben, gerechnet wird je Bildpunkt
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_HEAD).replace('#include <project_vertex>', VERT);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + D + FRAG_HEAD.replace('#ifdef TURBO_DYN\nvarying vec4 vTF;\n#endif', '') + FRAG_Q_HEAD)

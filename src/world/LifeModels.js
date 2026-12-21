@@ -217,10 +217,43 @@ export function creatureMesh(geometry, material, count) {
 
 // ------------------------------------------------------------------ Dinge zum Zerschiessen
 // Flasche (Drehkoerper), Glas, Kuerbis, Melone: kleine Geometrien mit Vertexfarben (Attribut "color"), werden je Art instanziert
-export function bottleGeometry(color = [0.1, 0.28, 0.14]) {
-  const pts = [[0, 0], [0.034, 0], [0.036, 0.02], [0.036, 0.15], [0.03, 0.19], [0.014, 0.23], [0.013, 0.285], [0.016, 0.29], [0.016, 0.3], [0, 0.3]].map(([x, y]) => new THREE.Vector2(x, y));
+export function bottleGeometry(color = [0.1, 0.28, 0.14], h = 1, w = 1) {
+  const pts = [[0, 0], [0.034, 0], [0.036, 0.02], [0.036, 0.15], [0.03, 0.19], [0.014, 0.23], [0.013, 0.285], [0.016, 0.29], [0.016, 0.3], [0, 0.3]].map(([x, y]) => new THREE.Vector2(x * w, y * h));
   const g = new THREE.LatheGeometry(pts, 8);
   return paint(g, color);
+}
+// Getraenkedose (Aluminium, Bauch mit Farbband; Farbe je Instanz ueber setColorAt), Einmachglas, Eimer, Tasse
+export function canGeometry() {
+  const pts = [[0, 0], [0.027, 0], [0.033, 0.008], [0.033, 0.112], [0.027, 0.12], [0.027, 0.124], [0, 0.124]].map(([x, y]) => new THREE.Vector2(x, y));
+  const g = new THREE.LatheGeometry(pts, 10);
+  const p = g.attributes.position, c = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i), band = y > 0.012 && y < 0.108 ? 1 : 0;          // Boden und Deckel bleiben silbern, der Bauch traegt die Farbe
+    const k = band ? 1.0 : 0.78;
+    c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = k;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  return g;
+}
+export function jarGeometry() {
+  const pts = [[0, 0.004], [0.04, 0.004], [0.046, 0.012], [0.046, 0.11], [0.038, 0.122], [0.038, 0.13], [0.042, 0.132], [0.042, 0.148], [0, 0.148]].map(([x, y]) => new THREE.Vector2(x, y));
+  const g = new THREE.LatheGeometry(pts, 9);
+  const p = g.attributes.position, c = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) { const lid = p.getY(i) > 0.126; c[i * 3] = lid ? 0.75 : 0.62; c[i * 3 + 1] = lid ? 0.6 : 0.74; c[i * 3 + 2] = lid ? 0.2 : 0.7; }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  return g;
+}
+export function bucketGeometry() {
+  const pts = [[0, 0], [0.085, 0], [0.112, 0.24], [0.104, 0.24], [0.08, 0.012], [0, 0.012]].map(([x, y]) => new THREE.Vector2(x, y));
+  const g = new THREE.LatheGeometry(pts, 10);
+  return paint(g, [0.36, 0.4, 0.42]);
+}
+export function mugGeometry() {
+  const pts = [[0, 0], [0.032, 0], [0.04, 0.01], [0.04, 0.09], [0.036, 0.09], [0.03, 0.014], [0, 0.014]].map(([x, y]) => new THREE.Vector2(x, y));
+  const g = paint(new THREE.LatheGeometry(pts, 9), [0.92, 0.9, 0.85]);
+  const h = new THREE.TorusGeometry(0.02, 0.006, 5, 8, Math.PI); h.rotateZ(-Math.PI / 2); h.translate(0.04, 0.05, 0);
+  paint(h, [0.92, 0.9, 0.85]);
+  return merge([g, h]);
 }
 export function glassGeometry() {
   const pts = [[0, 0.004], [0.026, 0.004], [0.034, 0.1], [0.032, 0.1], [0.024, 0.012], [0, 0.012]].map(([x, y]) => new THREE.Vector2(x, y));

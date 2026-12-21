@@ -6,7 +6,7 @@ export const BINDINGS = {
   sprint: ['ShiftLeft'], sneak: ['AltLeft'], jump: ['Space'],
   crouch: ['KeyC'], crouchHold: ['ControlLeft'], prone: ['KeyX'],
   leanLeft: ['KeyQ'], leanRight: ['KeyE'],
-  reload: ['KeyR'], flashlight: ['KeyF'], fireMode: ['KeyB'], grenade: ['KeyG'], melee: ['KeyV'],
+  reload: ['KeyR'], flashlight: ['KeyF'], fireMode: ['KeyB'], grenade: ['KeyG'], melee: ['KeyV'], tactical: ['KeyZ'],
   w1: ['Digit1'], w2: ['Digit2'], w3: ['Digit3'], w4: ['Digit4'],
   w5: ['Digit5'], w6: ['Digit6'], w7: ['Digit7'], w8: ['Digit8'], inventory: ['Tab'],
   help: ['KeyH'], resetEnemies: ['KeyN'], use: ['KeyT'], map: ['KeyM'], drone: ['KeyJ'],

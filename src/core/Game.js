@@ -3,6 +3,7 @@ import { PRESET_ORDER, PRESET_NAME } from './Quality.js';
 import { Settings } from './Settings.js';
 import { Engine } from './Engine.js';
 import { Input } from './Input.js';
+import { KeyGuard } from './KeyGuard.js';
 import { Assets } from './Assets.js';
 import { Physics } from './Physics.js';
 import { AudioSystem } from '../audio/AudioSystem.js';
@@ -20,10 +21,12 @@ import { MenuScene } from '../ui/MenuScene.js';
 import { KillCam } from '../net/KillCam.js';
 import { MapView } from '../ui/MapView.js';
 import { AirDust } from '../fx/AirDust.js';
+import { Occlusion } from '../render/Occlusion.js';
 import { Turbo } from '../render/Turbo.js';
 import { Progress } from './Progress.js';
 import { NameTags } from '../ui/NameTags.js';
 import { DroneSystem } from '../weapons/Drone.js';
+import { GearSystem } from '../weapons/GearSystem.js';
 import { DRONE_FLAG } from '../shared/drones.js';
 import { Net } from '../net/Net.js';
 import { Avatars } from '../net/Avatars.js';
@@ -68,6 +71,7 @@ export class Game {
       if (ev === 'unlock') ups.push(d);
       if (ev === 'level') { const l = d && d.level ? d.level : this.progress.level; const u = ups; ups = []; this.hud.levelUp?.(l, u); }
       if (ev === 'loadout') this._loadoutDirty = true;
+      if (ev === 'outfit') this.net?.send({ t: 'of', o: this.progress.outfitCode });     // Cosmetics: Outfit geaendert -> andere sehen es
     });
     this._netHandlers();
     // Menue-Klaenge: der Browser erlaubt Ton erst nach der ersten Eingabe
@@ -108,6 +112,9 @@ export class Game {
       this.menu.progress(0.5, 'Ausrüstung wird geladen …');
       await Promise.all([this.body.load(), this.weapons.load()]);
       if (this.weapons.setLoadout) await this.weapons.setLoadout(this.progress.loadout);
+      this.gear?.clear();
+      this.gear = new GearSystem(this);          // Zusatz-Gegenstaende (Wurf- und Taktisch-Platz)
+      this.gear.install(this.weapons);
       this.avatars = new Avatars(this);
       this.enemies = this.avatars;     // Waffen fragen "enemies.raycast"
       this.ai = null;
@@ -148,6 +155,7 @@ export class Game {
       if (this.fx.pools) this.fx.pools.length = 0;
       this.menuScene = new MenuScene(this);
       this.killcam = new KillCam(this);
+      if (this.settings.get('turbo')) this.occlusion = new Occlusion(this);
       this.state = 'menu';
       this.menu.ready();
       this.engine.renderer.setAnimationLoop(() => this.frame());
@@ -205,6 +213,7 @@ export class Game {
     d.className = 'recover';
     d.textContent = 'Grafikspeicher voll – das Spiel startet gleich mit geringerer Texturqualität neu …';
     document.body.appendChild(d);
+    KeyGuard.allowUnload();
     setTimeout(() => location.reload(), 1800);
   }
 
@@ -257,6 +266,7 @@ export class Game {
     this.hud.show(true);
     if (this.state === 'menu') this.state = 'dead';
     this.input.lock();                                   // sofort, solange der Klick noch frisch ist
+    KeyGuard.start(this);                                // Vollbild + Tastensperre (Strg+W) bzw. Rueckfrage beim Schliessen
     try { await this.audio.ctx.resume(); } catch (e) { /* egal */ }
     await this._applyLoadout(true);
     this.weapons.refill();
@@ -278,12 +288,14 @@ export class Game {
     this.avatars.clear();
     this.grenades.clear();
     this.drone.clear();
+    this.gear?.clear();
     if (this.tags) this.tags.clear();
     if (this.crates) { for (const c of this.crates.values()) c.removeFromParent(); this.crates.clear(); }
     this.spec = null;
     this.player.dead = true;
     this.state = 'menu';
     this.hud.show(false);
+    KeyGuard.stop();
     this.input.unlock();
     this.menu.show('menu');
     this.menu.refresh();
@@ -301,6 +313,7 @@ export class Game {
     this.audio.resume();
     this.menu.hideAll();
     this.input.lock();
+    KeyGuard.start(this);
   }
 
   // ---------------------------------------------------------------- Ausruestung
@@ -314,6 +327,7 @@ export class Game {
   }
   _sendLoadout() {
     const L = this.progress.loadout, n = (id) => Math.max(0, WEAPON_IDS.indexOf(id));
+    this.gear?.sendLoadout();
     this.net.send({ t: 'lo', p: n(L.primary), s: n(L.secondary), a: ((L.att && L.att[L.primary]) | 0) | (((L.att && L.att[L.secondary]) | 0) & 2), lvl: this.progress.level });
   }
 
@@ -336,7 +350,7 @@ export class Game {
   _netHandlers() {
     const n = this.net;
     n.on('meta', (m) => {
-      this.avatars?.setRoster(m.list, n.myId);
+      this.avatars?.setRoster(m.list, n.myId, m.of);
       const me = m.list.find((x) => x[0] === n.myId);
       if (me) this.myTeam = me[2];
       this.hud.meta(m);
@@ -345,6 +359,8 @@ export class Game {
     });
     n.on('closed', () => { if (this.state !== 'menu') { this.leave(); this.menu.status('Verbindung zum Server verloren.'); } });
     n.on('event', (ev) => this._event(ev));
+    n.on('gear', (m) => this.gear && this.gear.onMsg(m));
+    n.on('welcome', () => this.gear && this.gear.sendLoadout());       // nach Wiederverbindung die Auswahl neu melden
     // Leben kommt vom Server (auch das langsame Erholen)
     n.on('snap', () => {
       const me = n.latest(n.myId), p = this.player;
@@ -355,6 +371,7 @@ export class Game {
   _event(ev) {
     const n = this.net, k = ev[0];
     if (this.drone && this.drone.event(ev)) return;
+    if (this.gear && this.gear.event(ev)) return;
     const name = (id) => (id === n.myId ? 'DU' : this.avatars.info.get(id)?.name || '?');
     if (k === 'spawn') {
       const [, id, sp, x, y, z, yaw] = ev;
@@ -560,6 +577,7 @@ export class Game {
     if (this.input.is('use') && !this.paused) f |= 16;
     if (w && w.suppressed) f |= 32;
     if (!p.grounded && p.airTime > 0.12) f |= 64;      // in der Luft (Sprungpose bei den anderen)
+    if (p.sliding) f |= 128;                           // rutscht (st ist dabei 1 = geduckt; Bit fuer feinere Anzeige bei den anderen)
     const s = p.stance === 'prone' ? 2 : p.stance === 'crouch' || p.sliding ? 1 : 0;
     this.net.send({ t: 'st', sp: this.mySp, p: [p.feet.x, p.feet.y, p.feet.z].map((v) => +v.toFixed(3)), y: +p.yaw.toFixed(3), pi: +p.pitch.toFixed(3),
       s, l: +(p.lean * p.leanLimit).toFixed(2), w: this.weapons.netId, f });
@@ -637,6 +655,7 @@ export class Game {
       this.avatars.update(dt);
       if (this.tags) this.tags.update(real);
       this.grenades.update(dt);
+      if (this.gear) this.gear.update(dt);
       this.fx.update(dt);
       if (this.dust) this.dust.update(real);
       this.level.update(dt, this.time);
@@ -662,6 +681,7 @@ export class Game {
       this.flashlight.update(real);
     }
     if (this.state === 'play') this.engine.adaptResolution(sim);
+    if (this.occlusion) this.occlusion.update();
     if (this.turbo) this.turbo.update(real);
     this._bench(real0);
     if (this.mapView && this.mapView.open && (this.state === 'play' || this.state === 'dead')) {

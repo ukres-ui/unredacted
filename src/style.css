@@ -3,6 +3,7 @@
    Schriften lokal (Quantico = Titel und Zahlen, Saira Semi Condensed = Text, beide SIL Open Font License 1.1), keine Verbindung ins Netz. */
 @import './ui/menu.css';
 @import './ui/hud.css';
+@import './ui/gear.css';
 
 @font-face { font-family: 'Quantico'; src: url('/assets/ui/fonts/quantico-400.woff2') format('woff2'); font-weight: 100 500; font-display: swap; }
 @font-face { font-family: 'Quantico'; src: url('/assets/ui/fonts/quantico-700.woff2') format('woff2'); font-weight: 600 900; font-display: swap; }

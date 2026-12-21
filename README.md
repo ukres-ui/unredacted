@@ -33,7 +33,7 @@ Realistischer Bodycam-Shooter, erster spielbarer Prototyp im Browser (three.js +
 | Umschalt | Sprinten (Ausdauer) |
 | Alt halten | Schleichen |
 | C | Ducken an/aus – **im Sprint: Rutschen** |
-| Strg halten | Ducken halten |
+| Strg halten | Ducken halten – **im Sprint: Rutschen** (Abklingzeit kurz; Sprung bricht ab und nimmt Schwung mit) |
 | X | Hinlegen / Kriechen |
 | Leertaste | Springen, **vor Hindernissen bis 1,35 m: Überklettern** |
 | Q / E | Um die Ecke lehnen |

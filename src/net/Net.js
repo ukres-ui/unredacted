@@ -93,7 +93,8 @@ export class Net {
   _hello() {
     const g = this.game;
     const lvl = g && g.progress && g.progress.level ? g.progress.level : this.level;
-    return { t: 'hello', name: this.name, lvl, proto: PROTOCOL };
+    const of = g && g.progress && g.progress.outfitCode;      // Cosmetics: Outfit-Code (nur senden, wenn es einen gibt)
+    return of ? { t: 'hello', name: this.name, lvl, proto: PROTOCOL, of } : { t: 'hello', name: this.name, lvl, proto: PROTOCOL };
   }
 
   _reset() {
@@ -232,6 +233,7 @@ export class Net {
       else this._status('online', {});
       return;
     }
+    if (m.t === 'g') { this._emit('gear', m); return; }       // private Nachricht der Zusatz-Gegenstaende (src/weapons/GearSystem.js)
     if (m.t === 'm') { this.meta = m; if (this.handlers.meta) this.handlers.meta(m); return; }
     if (m.t === 'pong') {
       const raw = Math.max(0, this.localT - m.c);

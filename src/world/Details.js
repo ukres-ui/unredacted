@@ -64,7 +64,7 @@ export const CATALOG = {
     ['ph_worn_metal_rack', 1.9, 'y', 'wall', 0, 1, true], ['ph_cardboard_box_01', 0.5, 'y', 'edge', 2, 5, false], ['ph_plastic_crate_02', 0.35, 'y', 'edge', 1, 3, false],
     ['ph_wooden_crate_02', 0.6, 'y', 'edge', 1, 2, true], ['ph_compost_bags', 0.6, 'maxXZ', 'edge', 0, 1, false], ['ph_industrial_pastic_container', 0.7, 'y', 'edge', 0, 1, true],
     ['ph_propane_tank', 0.6, 'y', 'edge', 0, 1, false], ['ph_multi_cleaner_5_litre', 0.3, 'y', 'edge', 0, 2, false], ['ph_trashbag', 0.6, 'y', 'edge', 1, 2, false],
-    ['ph_hand_truck', 1.2, 'y', 'wall', 0, 1, false], ['ph_can_rusted', 0.12, 'y', 'floor', 1, 3, false],
+    ['ph_wooden_crate_02', 0.6, 'maxXZ', 'wall', 0, 1, false], ['ph_can_rusted', 0.12, 'y', 'floor', 1, 3, false],
   ],
   wasch: [
     ['ph_plastic_container', 0.45, 'maxXZ', 'edge', 1, 2, false], ['ph_wicker_basket_01', 0.45, 'maxXZ', 'edge', 1, 2, false], ['ph_bleach_bottle', 0.3, 'y', 'edge', 1, 2, false],
@@ -74,7 +74,7 @@ export const CATALOG = {
   werkstatt: [
     ['ph_metal_toolbox', 0.45, 'maxXZ', 'edge', 1, 2, false], ['ph_propane_tank', 0.6, 'y', 'edge', 1, 2, false], ['ph_oil_tin', 0.25, 'y', 'floor', 1, 3, false],
     ['ph_small_oil_can_01', 0.2, 'maxXZ', 'floor', 1, 2, false], ['ph_sledgehammer_01', 0.8, 'maxXZ', 'floor', 0, 1, false], ['ph_crowbar_01', 0.7, 'maxXZ', 'floor', 0, 1, false],
-    ['ph_hand_truck', 1.2, 'y', 'wall', 0, 1, false], ['ph_worn_metal_rack', 1.9, 'y', 'wall', 1, 2, true], ['ph_plastic_crate_03', 0.35, 'y', 'edge', 1, 3, false],
+    ['ph_wooden_crate_02', 0.6, 'maxXZ', 'wall', 0, 1, false], ['ph_worn_metal_rack', 1.9, 'y', 'wall', 1, 2, true], ['ph_plastic_crate_03', 0.35, 'y', 'edge', 1, 3, false],
     ['ph_industrial_pastic_container', 0.7, 'y', 'edge', 1, 2, true], ['ph_compost_bags', 0.6, 'maxXZ', 'edge', 0, 2, false], ['ph_multi_cleaner_5_litre', 0.3, 'y', 'edge', 1, 2, false],
     ['ph_cardboard_box_01', 0.5, 'y', 'edge', 1, 3, false], ['ph_trashbag', 0.6, 'y', 'edge', 1, 2, false], ['ph_old_gas_mask', 0.25, 'maxXZ', 'floor', 0, 1, false],
   ],
@@ -454,7 +454,10 @@ export class Details {
     const M = this.M, L = this.L;
     if (!M.ROOMS) return;
     const occ = [];      // belegte Flaechen [x0, z0, x1, z1, y0, y1]
-    for (const b of M.BOX_LIST) if (b.col && b.kind !== 'bound' && b.kind !== 'floor') occ.push([b.min[0], b.min[2], b.max[0], b.max[2], b.min[1], b.max[1]]);
+    // belegte Flaechen: alles Feste ausser dem flachen Boden selbst. Stufen, Podeste und Empore (Quader der Art 'floor', die ueber den Boden ragen)
+    // zaehlen mit, sonst standen Kisten mitten in Treppen.
+    for (const b of M.BOX_LIST) if (b.col && b.kind !== 'bound' && (b.kind !== 'floor' || b.max[1] > 0.12)) occ.push([b.min[0], b.min[2], b.max[0], b.max[2], b.min[1], b.max[1]]);
+    for (const b of L.decorBB || []) occ.push(b);                // feste Kleinkram-Modelle aus den Kartendaten (DECOR): Sofa, Tisch, Schrank ...
     const wps = M.WAYPOINTS.map((w) => [M.W(w[0]), w[2] || 0, M.Z(w[1])]);
     const hitsOcc = (x0, z0, x1, z1, y0, y1, list) => list.some((o) => x1 > o[0] && x0 < o[2] && z1 > o[1] && z0 < o[3] && y1 > o[4] && y0 < o[5]);
     const v = new THREE.Vector3(), dir = new THREE.Vector3();
@@ -479,7 +482,7 @@ export class Details {
         for (let k = 0; k < n; k++) {
           for (let attempt = 0; attempt < 14; attempt++) {
             const px = p0 + 0.35 + r() * (p1 - p0 - 0.7), py = q0 + 0.35 + r() * (q1 - q0 - 0.7);
-            let x = M.W(px), z = M.Z(py), y = fl + (fl > 0 ? 0.02 : 0.05);
+            let x = M.W(px), z = M.Z(py), y = fl + (fl > 0 ? 0.02 : outdoor ? 0 : 0.03);   // Hof und Gasse: Boden liegt genau auf 0, drinnen auf 0.03
             let rotY = r() * Math.PI * 2;
             let hangY = 0;
             if (where !== 'floor') {

@@ -16,6 +16,7 @@ export const DEFAULTS = {
   freeAim: false,        // Waffe schwenkt vor der Kamera (Bodycam-Gefuehl)
   adsSensitivity: 1.0,
   adsToggle: false,
+  fullscreenLock: true,  // Runde im Vollbild mit Tastensperre: Strg+W schliesst beim Rutschen nicht den Tab
   crosshair: true,
   minimap: true,
   nameTags: true,

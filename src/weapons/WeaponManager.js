@@ -63,6 +63,7 @@ export class WeaponManager {
     this.g17G = g17G;
     this.akHQ = akHQ;
     this.m67G = m67G;
+    this.knifeG = knifeG;          // Arm-Rig fuer die Zusatz-Gegenstaende (GearSystem.install)
     this.rigs = { pistol: { g: pistolG, used: false }, rifle: { g: akG, used: false } };
     // Das Messer-Rig hat keinen Kamera-Knochen: Augenpunkt ueber den Schultern (Rig in cm, Arme zeigen nach +Z)
     const KNIFE_CAM = { pos: [1, 25, -35], fwd: [0, -0.06, 1], scale: 0.01 };
@@ -98,7 +99,8 @@ export class WeaponManager {
     const sec = okId(lo.secondary, true) ? lo.secondary : 'g17';
     const [p, s] = [await this.getFirearm(prim), await this.getFirearm(sec)];
     const att = lo.att || {}, camo = lo.camo || {};
-    for (const [f, id] of [[p, prim], [s, sec]]) f.setAttachments(att[id] | 0, camo[id] || 'none');
+    const PR = this.game.progress;      // Cosmetics: Waffen-Optik und Gravur (rein optisch)
+    for (const [f, id] of [[p, prim], [s, sec]]) { try { if (f.kit && PR && PR.cleanGunVis) f.kit.setVisual(PR.cleanGunVis(id), PR.engraving(id)); } catch (e) { console.warn('[Waffen-Optik]', e); } f.setAttachments(att[id] | 0, camo[id] || 'none'); }
     // aktuelle Waffe wird ersetzt: sauber wegstecken, damit Game die neue wieder zieht
     const old = [this.list[0], this.list[1]];
     if (this.current && (this.current === old[0] || this.current === old[1]) && this.current !== s && this.current !== p) {
@@ -583,8 +585,12 @@ export class WeaponManager {
 
   // ---------------------------------------------------------------- Wechseln
   switchTo(i) {
+    const gear = this.game.gear;
+    if (i === 3 && gear && gear.usesGear()) i = this.list.indexOf(gear.throwItem);      // Wurf-Platz: gewaehlter Gegenstand statt Splittergranate
     if (i < 0 || i >= this.list.length || i === this.index || !this.list[i]) return;
-    if (this.list[i] instanceof Grenade && this.list[i].count <= 0) return;
+    if (this.current && this.current.busy) return;                                      // Zusatz-Gegenstand wird gerade benutzt
+    if ((this.list[i] instanceof Grenade || this.list[i].isGear) && this.list[i].count <= 0) return;
+    if (this.list[i].isGear && this.list[i].slot === 'tac' && !(this.current instanceof MedItem) && !(this.current && this.current.isGear && this.current.slot === 'tac')) this.medBack = this.index;
     if (this.list[i] instanceof MedItem) {
       if (this.list[i].count <= 0) { this.showHud(); return; }
       if (this.current instanceof MedItem && this.current.using) return;
@@ -598,12 +604,22 @@ export class WeaponManager {
   }
 
   quickGrenade() {
-    const gi = this.list.findIndex((w) => w instanceof Grenade);
+    const gear = this.game.gear;
+    const gi = gear && gear.usesGear() ? this.list.indexOf(gear.throwItem) : this.list.findIndex((w) => w instanceof Grenade);
     const g = this.list[gi];
     if (!g || g.count <= 0 || this.current === g) return;
     this.quick = { back: this.index, stage: 'equip' };
     this.switchTo(gi);
   }
+
+  // Taktischer Gegenstand (Taste Z/Y): ziehen, sofort benutzen, danach zur Waffe zurueck
+  quickTactical() {
+    const gear = this.game.gear, t = gear && gear.tacItem;
+    if (!t || !t.kind || t.count <= 0 || this.current === t) return;
+    if (!gear.canUse(t.kind)) { if (t.count > 0) gear.denied(t.kind, 'zeit'); return; }
+    this.switchTo(this.list.indexOf(t));
+  }
+  gearBack() { this.afterMed(); }
 
   quickMelee() {
     const ki = this.list.findIndex((w) => w instanceof Knife);
@@ -649,21 +665,24 @@ export class WeaponManager {
       if (i.hit('w2')) this.switchTo(1);
       if (i.hit('w3')) this.switchTo(2);
       if (i.hit('w4')) this.switchTo(3);
-      if (i.hit('w5')) this.switchTo(4);
-      if (i.hit('w6')) this.switchTo(5);
-      if (i.hit('w7')) this.switchTo(6);
-      if (i.hit('w8')) this.switchTo(7);
+      if (i.hit('w5') && (this.weaponCount || this.list.length) > 4) this.switchTo(4);       // Plaetze ab 5 gehoeren den Zusatz-Gegenstaenden (eigene Tasten)
+      if (i.hit('w6') && (this.weaponCount || this.list.length) > 5) this.switchTo(5);
+      if (i.hit('w7') && (this.weaponCount || this.list.length) > 6) this.switchTo(6);
+      if (i.hit('w8') && (this.weaponCount || this.list.length) > 7) this.switchTo(7);
       if (i.mouse.wheel) {
         let n = this.index;
         const nW = this.weaponCount || this.list.length;
-        if (n >= nW) n = 0;
+        if (n >= nW) n = this.list[n] && this.list[n].slot === 'throw' ? 3 : 0;
+        const gear = g.gear;
         for (let k = 0; k < nW; k++) {
           n = (n + Math.sign(i.mouse.wheel) + nW) % nW;
-          if (!(this.list[n] instanceof Grenade) || this.list[n].count > 0) break;
+          const w3 = n === 3 && gear && gear.usesGear() ? gear.throwItem : this.list[n];
+          if (!(w3 instanceof Grenade || (w3 && w3.isGear)) || w3.count > 0) break;
         }
         this.switchTo(n);
       }
       if (i.hit('grenade')) this.quickGrenade();
+      if (i.hit('tactical')) this.quickTactical();
       if (i.hit('melee')) this.quickMelee();
       // Klick waehrend des Wechselns: merken, nach dem Ziehen feuern
       if (i.mouse.leftPressed && this.switching) this.clickBuf = now + 0.45;
@@ -696,8 +715,8 @@ export class WeaponManager {
     if (s) {
       s.t += dt;
       if (s.phase === 'down') {
-        if (this.current) this.current.vm.equipT = Math.max(0, 1 - s.t / 0.2);
-        if (s.t >= 0.2) {
+        if (this.current) this.current.vm.equipT = Math.max(0, 1 - s.t / 0.1);      // alte Waffe geht in 0,1 s weg (Wechsel flott)
+        if (s.t >= 0.1) {
           if (this.current) this.current.vm.setVisible(false);
           s.phase = 'up'; s.t = 0;
         }
@@ -710,7 +729,7 @@ export class WeaponManager {
           this.current.onEquip();
           this.showHud();
         }
-        const dur = this.current.data.drawTime || 0.4;
+        const dur = this.current.data.drawTime || 0.26;
         this.current.vm.equipT = Math.min(1, s.t / dur);
         if (s.t >= dur) {
           this.switching = null;
@@ -721,7 +740,7 @@ export class WeaponManager {
       }
     }
     // Rueckkehr nach Schnellwurf
-    if (this.quick && this.quick.stage === 'throw' && this.current instanceof Grenade && this.current.state === 'ready') {
+    if (this.quick && this.quick.stage === 'throw' && (this.current instanceof Grenade || (this.current && this.current.isGear)) && this.current.state === 'ready') {
       const back = this.quick.back; this.quick = null; this.switchTo(back);
     }
 
@@ -729,7 +748,7 @@ export class WeaponManager {
     this.fov = this.current && !this.switching ? this.fov : 1;
     if (!(this.current instanceof Firearm)) p.aiming = false;
     p.fovMult = this.fov;
-    p.speedMult = this.current ? this.current.speedMult : 1;
+    p.speedMult = (this.current ? this.current.speedMult : 1) * (g.gear ? g.gear.moveMult() : 1);
     // Bewegung relativ zur Blickrichtung (fuer Waffenschwung)
     const cam = g.engine.camera, mv = this._mv;
     cam.matrixWorld.extractBasis(this._v1, this._v2, this._v3 || (this._v3 = new THREE.Vector3()));
@@ -895,6 +914,7 @@ export class WeaponManager {
       if (w instanceof MedItem && w.type === 'bandage' && w.count < 1) w.count = 1;
     }
     this.showHud();
+    if (this.game.gear) this.game.gear.syncGrenade();
   }
 
   refill() {
@@ -904,5 +924,6 @@ export class WeaponManager {
       if (w instanceof Grenade) { w.count = w.data.count; w.state = 'ready'; w.inHand.visible = true; }
       if (w instanceof MedItem) { w.count = w.def.count; w.using = null; }
     }
+    if (this.game.gear) this.game.gear.onRefill();
   }
 }

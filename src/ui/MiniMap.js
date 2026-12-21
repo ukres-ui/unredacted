@@ -123,6 +123,7 @@ export class MiniMap {
       const loud = pg !== undefined && t - pg < 2.2;
       if (uav || loud) dot(a, '#ff5a45', 'foe');
     }
+    if (g.gear) g.gear.drawMini(ctx, px, pz, S, rot, lim, t);       // Zusatz-Gegenstaende: Melder-Meldungen und Markierte
     // ich selbst (Spitze zeigt nach oben)
     ctx.restore();
     ctx.save(); ctx.translate(S / 2, S / 2);

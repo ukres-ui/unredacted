@@ -14,7 +14,7 @@ import * as LM from './LifeModels.js';
 //   level.onHit(info, point, dir)       Treffer auf info.kind === 'panel' (info.panel.life): gibt true zurueck, wenn das Objekt zerstoert wurde
 //   level.panelHole(panel, point)       alte Schnittstelle, ruft dasselbe auf
 
-const _v = new THREE.Vector3(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+const _v = new THREE.Vector3(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 const clamp = THREE.MathUtils.clamp;
@@ -1085,58 +1085,80 @@ export class Life {
   }
   _alarm(L) { L.alarm = L.alarm <= 0 ? 16 : Math.max(L.alarm, 10); }
 
-  // ================================================================= Dinge zum Zerschiessen (Flaschen, Glaeser, Kuerbisse, Melonen, Entchen ...)
+  // ================================================================= Dinge zum Zerschiessen (Flaschen, Glaeser, Dosen, Eimer, Kuerbisse, Melonen, Entchen ...)
+  // Daten: LIFE.items = [Art, x, y, z] (y = Oberkante der Auflage, Weltmeter), optional [.., yaw]. Eine InstancedMesh je Art = ein Zeichenaufruf je Art.
+  //   glas     zerspringt (Splitter + Klirren)            bottle bottle2 bottle3 glass jar
+  //   keramik  zerspringt, heller Scherben                mug
+  //   dose     fliegt vom Treffer weg und scheppert       can (Farbe je Instanz), bucket (Eimer: schwerer, dumpfer)
+  //   frucht   platzt (Saft + Brocken)                    pumpkin melon
   _items() {
     const items = (this.cfg.items || []).concat(this.cfg.eggs || []);
     if (!items.length) return null;
+    // half = Treffer-Kollisionskoerper (etwas dicker als das Ding, damit man es auch trifft), cy = Mitte ueber der Auflage
     const defs = {
-      bottle: { geo: () => LM.bottleGeometry([0.08, 0.3, 0.14]), half: [0.04, 0.15, 0.04], cy: 0.15, kind: 'glas', rgb: [0.35, 0.8, 0.5] },
-      bottle2: { geo: () => LM.bottleGeometry([0.32, 0.17, 0.06]), half: [0.04, 0.15, 0.04], cy: 0.15, kind: 'glas', rgb: [0.7, 0.45, 0.2] },
-      glass: { geo: () => LM.glassGeometry(), half: [0.035, 0.05, 0.035], cy: 0.05, kind: 'glas', rgb: [0.75, 0.85, 0.9] },
+      bottle: { geo: () => LM.bottleGeometry([0.08, 0.3, 0.14]), half: [0.05, 0.155, 0.05], cy: 0.15, kind: 'glas', rgb: [0.35, 0.8, 0.5] },
+      bottle2: { geo: () => LM.bottleGeometry([0.32, 0.17, 0.06]), half: [0.05, 0.155, 0.05], cy: 0.15, kind: 'glas', rgb: [0.7, 0.45, 0.2] },
+      bottle3: { geo: () => LM.bottleGeometry([0.62, 0.74, 0.82], 1.12, 0.95), half: [0.05, 0.17, 0.05], cy: 0.168, kind: 'glas', rgb: [0.75, 0.88, 0.95] },
+      glass: { geo: () => LM.glassGeometry(), half: [0.045, 0.055, 0.045], cy: 0.05, kind: 'glas', rgb: [0.75, 0.85, 0.9] },
+      jar: { geo: () => LM.jarGeometry(), half: [0.055, 0.078, 0.055], cy: 0.075, kind: 'glas', rgb: [0.7, 0.85, 0.8] },
+      mug: { geo: () => LM.mugGeometry(), half: [0.055, 0.05, 0.05], cy: 0.045, kind: 'keramik', rgb: [0.93, 0.91, 0.86] },
+      can: { geo: () => LM.canGeometry(), half: [0.045, 0.066, 0.045], cy: 0.062, kind: 'dose', rgb: [0.8, 0.82, 0.85], tint: true, r: 0.034 },
+      bucket: { geo: () => LM.bucketGeometry(), half: [0.12, 0.125, 0.12], cy: 0.12, kind: 'eimer', rgb: [0.4, 0.44, 0.46], r: 0.11 },
       pumpkin: { geo: () => LM.pumpkinGeometry(), half: [0.17, 0.14, 0.17], cy: 0.14, kind: 'frucht', rgb: [0.9, 0.4, 0.05] },
       melon: { geo: () => LM.melonGeometry(), half: [0.15, 0.12, 0.19], cy: 0.12, kind: 'frucht', rgb: [0.85, 0.15, 0.2] },
       golden: { geo: () => LM.pumpkinGeometry([1.0, 0.72, 0.12], 8, 0.14, 0.8), half: [0.14, 0.12, 0.14], cy: 0.12, kind: 'gold', rgb: [1, 0.8, 0.2] },
       duck: { geo: () => duckGeo(), half: [0.05, 0.05, 0.06], cy: 0.05, kind: 'ente', rgb: [1, 0.85, 0.1] },
     };
+    const CAN_COLORS = [[1.0, 0.25, 0.2], [0.25, 0.5, 1.0], [0.9, 0.9, 0.92], [0.3, 0.85, 0.35], [1.0, 0.8, 0.15], [0.7, 0.3, 0.9]];
     const by = {};
     for (const it of items) { if (!defs[it[0]]) continue; (by[it[0]] = by[it[0]] || []).push(it); }
-    const mats = new Map();
     const all = [];
     for (const [type, list] of Object.entries(by)) {
       const def = defs[type];
-      const glossy = def.kind === 'glas';
-      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: glossy ? 0.12 : 0.6, metalness: glossy ? 0.35 : 0.0, envMapIntensity: glossy ? 1.6 : 0.5 });
-      mats.set(type, mat);
+      const glossy = def.kind === 'glas' || def.kind === 'keramik' || def.kind === 'dose' || def.kind === 'eimer';
+      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: def.kind === 'glas' ? 0.12 : glossy ? 0.35 : 0.6, metalness: def.kind === 'glas' || def.kind === 'dose' || def.kind === 'eimer' ? 0.35 : 0.0, envMapIntensity: glossy ? 1.6 : 0.5 });
       const mesh = new THREE.InstancedMesh(def.geo(), mat, list.length);
       mesh.castShadow = false; mesh.receiveShadow = true; mesh.name = 'ding_' + type;
-      mesh.frustumCulled = true;
+      mesh.frustumCulled = !(def.kind === 'dose' || def.kind === 'eimer');          // fliegende Dosen verlassen die Huelle
       this.group.add(mesh);
       list.forEach((it, i) => {
-        const x = it[1], y = it[2], z = it[3], yaw = rnd(0, TAU);
+        const x = it[1], y = it[2], z = it[3], yaw = typeof it[4] === 'number' ? it[4] : rnd(0, TAU);
         _q.setFromEuler(_e.set(0, yaw, 0)); _m.compose(_p.set(x, y, z), _q, _s.set(1, 1, 1));
         mesh.setMatrixAt(i, _m);
-        const L = { type, kind: def.kind, i, mesh, dead: false, x, y, z, rgb: def.rgb, hit: (self, pt) => this._itemHit(self, pt) };
-        this._addCol(new THREE.Vector3(x, y + def.cy, z), new THREE.Vector3(def.half[0], def.half[1], def.half[2]), L, def.kind === 'frucht' ? 'cardboard' : 'concrete');
+        if (def.tint) { const c = CAN_COLORS[(((i * 5 + Math.floor(x * 7 + z * 3)) % CAN_COLORS.length) + CAN_COLORS.length) % CAN_COLORS.length]; mesh.setColorAt(i, new THREE.Color(c[0], c[1], c[2])); }
+        const L = { type, kind: def.kind, def, i, mesh, dead: false, x, y, z, yaw, rgb: def.rgb, hit: (self, pt, dir) => this._itemHit(self, pt, dir) };
+        this._addCol(new THREE.Vector3(x, y + def.cy, z), new THREE.Vector3(def.half[0], def.half[1], def.half[2]), L, def.kind === 'frucht' ? 'cardboard' : def.kind === 'dose' || def.kind === 'eimer' ? 'metal' : 'concrete');
         all.push(L);
       });
-      mesh.instanceMatrix.needsUpdate = true; mesh.computeBoundingSphere();
+      mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.computeBoundingSphere();
     }
     this.itemList = all;
+    this.flying = [];
     return {
-      boom: (pos) => { for (const L of all) if (!L.dead && Math.hypot(L.x - pos.x, L.z - pos.z) < 9 && Math.abs(L.y - pos.y) < 6) this._itemHit(L, _v.set(L.x, L.y + 0.1, L.z)); },
+      update: (dt) => { if (this.flying.length) this._flyUpdate(dt); },
+      boom: (pos) => {
+        for (const L of all) if (!L.dead && Math.hypot(L.x - pos.x, L.z - pos.z) < 9 && Math.abs(L.y - pos.y) < 6) {
+          const dx = L.x - pos.x, dz = L.z - pos.z, d = Math.hypot(dx, dz) || 1;
+          this._itemHit(L, _v.set(L.x, L.y + 0.1, L.z), { x: dx / d, y: 0.4, z: dz / d, boom: true });
+        }
+      },
     };
   }
-  _itemHit(L, pt) {
+  _itemHit(L, pt, dir) {
     if (L.dead) return false;
     const floor = this._floorOf(L.x, L.y, L.z);
     const p = { x: L.x, y: L.y + 0.1, z: L.z };
     if (L.kind === 'ente') { this._snd('duck', p, 1, 30); return false; }       // Ente quietscht, bleibt heil
     L.dead = true;
-    L.mesh.setMatrixAt(L.i, ZERO); L.mesh.instanceMatrix.needsUpdate = true;
     this._delCol(L);
-    if (L.kind === 'glas') {
-      this._shards(p.x, p.y + 0.1, p.z, L.type === 'glass' ? 12 : 26, L.rgb, 2.6, floor);
-      this._snd(L.type === 'glass' ? 'glass' : 'bottle', p, 1, 45, { reverb: 0.3 });
+    if (L.kind === 'dose' || L.kind === 'eimer') { this._launch(L, dir); this.noise(_v.set(p.x, p.y, p.z), 10, 'item'); return true; }
+    L.mesh.setMatrixAt(L.i, ZERO); L.mesh.instanceMatrix.needsUpdate = true;
+    if (L.kind === 'glas' || L.kind === 'keramik') {
+      const big = L.type !== 'glass' && L.type !== 'mug';
+      this._shards(p.x, p.y + 0.1, p.z, big ? 26 : 12, L.rgb, 2.6, floor);
+      if (L.kind === 'keramik') this._snd('bottle', p, 0.9, 40, { rate: 1.35, reverb: 0.2 });
+      else this._snd(L.type === 'glass' ? 'glass' : 'bottle', p, 1, 45, { reverb: 0.3 });
     } else if (L.kind === 'gold') {
       this._shards(p.x, p.y + 0.1, p.z, 30, [1, 0.8, 0.2], 3, floor, 1);
       this._sparks(p.x, p.y + 0.1, p.z, 40);
@@ -1154,6 +1176,55 @@ export class Life {
     }
     this.noise(_v.set(p.x, p.y, p.z), 9, 'item');
     return true;
+  }
+
+  // Dose/Eimer: fliegt in Schussrichtung weg, hopst und scheppert, bleibt liegen (kein Kollisionskoerper mehr)
+  _launch(L, dir) {
+    const heavy = L.kind === 'eimer', cy = L.def.cy;
+    const sp = heavy ? rnd(2.2, 3.4) : rnd(4.2, 6.8);
+    let dx, dy, dz;
+    if (dir) { dx = dir.x; dy = dir.y; dz = dir.z; } else { const a = rnd(0, TAU); dx = Math.cos(a); dy = 0; dz = Math.sin(a); }
+    const hl = Math.hypot(dx, dz) || 1;
+    L.f = { x: L.x, y: L.y + cy, z: L.z, vx: dx / hl * sp * (dir && dir.boom ? 1.5 : 1) + rnd(-0.5, 0.5), vz: dz / hl * sp * (dir && dir.boom ? 1.5 : 1) + rnd(-0.5, 0.5),
+      vy: Math.max(0, dy) * sp * 0.4 + (heavy ? rnd(1.4, 2.2) : rnd(2.8, 4.4)) * (dir && dir.boom ? 1.6 : 1),
+      ax: rnd(0, TAU), az: rnd(0, TAU), wx: rnd(-16, 16) * (heavy ? 0.35 : 1), wz: rnd(-16, 16) * (heavy ? 0.35 : 1), yaw: L.yaw, bounces: 0, t: 0 };
+    this.flying.push(L);
+    this._clang(L, 1);
+    this._sparks(L.x, L.y + cy, L.z, 4);
+  }
+  _clang(L, v) {
+    const f = L.f;
+    this._snd('can', { x: f.x, y: f.y, z: f.z }, 0.55 * v + 0.3, 40, { rate: L.kind === 'eimer' ? rnd(0.5, 0.62) : rnd(0.92, 1.12), reverb: 0.22 });
+  }
+  _flyUpdate(dt) {
+    const g = 9.8;
+    for (let k = this.flying.length - 1; k >= 0; k--) {
+      const L = this.flying[k], f = L.f, def = L.def, cy = def.cy;
+      f.t += dt;
+      f.vy -= g * dt;
+      let nx = f.x + f.vx * dt, ny = f.y + f.vy * dt, nz = f.z + f.vz * dt;
+      const sp = Math.hypot(f.vx, f.vz);
+      if (sp > 0.3) {                                                    // gegen Waende pruefen
+        _v.set(f.x, f.y, f.z); _p.set(f.vx / sp, 0, f.vz / sp);
+        const h = this.level.physics.ray(_v, _p, sp * dt + def.r + 0.02, { filter: G.WORLD });
+        if (h) { const d = f.vx * h.normal.x + f.vz * h.normal.z; f.vx = (f.vx - 1.6 * d * h.normal.x) * 0.55; f.vz = (f.vz - 1.6 * d * h.normal.z) * 0.55; nx = f.x; nz = f.z; this._clang(L, 0.6); f.wx *= -0.6; f.wz *= -0.6; }
+      }
+      const fl = this._floorOf(nx, f.y + 0.4, nz);
+      let rest = false;
+      if (ny - def.r <= fl) {
+        ny = fl + def.r;
+        if (-f.vy > 1.3 && f.bounces < 4) { f.vy = -f.vy * 0.38; f.vx *= 0.62; f.vz *= 0.62; f.wx *= 0.5; f.wz *= 0.5; f.bounces++; this._clang(L, Math.min(1, -f.vy / 3 + 0.4)); }
+        else { f.vy = 0; f.vx *= Math.max(0, 1 - 5 * dt); f.vz *= Math.max(0, 1 - 5 * dt); f.wx *= 0.9; f.wz *= 0.9; if (Math.hypot(f.vx, f.vz) < 0.14) rest = true; }
+      }
+      f.x = nx; f.y = ny; f.z = nz; f.ax += f.wx * dt; f.az += f.wz * dt;
+      if (f.t > 6) { rest = true; f.y = Math.max(fl + def.r, f.y); }
+      if (rest) { f.ax = 0; f.az = Math.PI / 2; f.y = fl + def.r; }
+      // Matrix: Mittelpunkt f, Drehung (ax, yaw, az); die Geometrie hat ihren Ursprung am Boden, also um cy verschieben
+      _q.setFromEuler(_e.set(f.ax, f.yaw, f.az, 'YXZ')); _m.compose(_p.set(f.x, f.y, f.z), _q, _s.set(1, 1, 1));
+      _m.multiply(_m2.makeTranslation(0, -cy, 0));
+      L.mesh.setMatrixAt(L.i, _m); L.mesh.instanceMatrix.needsUpdate = true;
+      if (rest) { this.flying.splice(k, 1); L.f = null; }
+    }
   }
 
   // ================================================================= Fensterscheiben

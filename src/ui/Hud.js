@@ -21,10 +21,10 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export const CONTROLS = [
   ['W A S D', 'Gehen'], ['Umschalt', 'Sprinten'], ['Alt (halten)', 'Schleichen'], ['C', 'Ducken an/aus (im Sprint: Rutschen)'],
-  ['Strg (halten)', 'Ducken halten'], ['X', 'Hinlegen / Kriechen'], ['Leertaste', 'Springen / Überklettern'],
+  ['Strg (halten)', 'Ducken halten, im Sprint: Rutschen'], ['X', 'Hinlegen / Kriechen'], ['Leertaste', 'Springen / Überklettern'],
   ['Q / E', 'Um die Ecke spähen (peeken)'], ['Q + E (geduckt)', 'Über die Deckung spähen'],
   ['Linke Maus', 'Schießen / Zustechen / Granate'], ['Rechte Maus', 'Zielen / schwerer Stich / Granate rollen'],
-  ['R', 'Nachladen'], ['R (halten)', 'Magazin prüfen'], ['B', 'Feuermodus umschalten'], ['F', 'Taschenlampe'], ['G', 'Schnellwurf Granate'], ['V', 'Messer'],
+  ['R', 'Nachladen'], ['R (halten)', 'Magazin prüfen'], ['B', 'Feuermodus umschalten'], ['F', 'Taschenlampe'], ['G', 'Schnellwurf (Granate oder gewählter Wurf-Gegenstand)'], ['Z', 'Taktischer Gegenstand (Taste neben X, auf QWERTZ „Y“)'], ['V', 'Messer'],
   ['1 2 3 4', 'Zweitwaffe / Hauptwaffe / Messer / Granate'], ['5 / 6 / 7', 'Serienbelohnung: Aufklärer / Versorgung / Luftschlag'],
   ['T (halten)', 'Ziel sichern (Angreifer, Team-Runden)'], ['Tab (halten)', 'Punkte'], ['M', 'Taktische 3D-Karte (ohne Gegner)'],
   ['Linke Maus (tot)', 'Zuschauen: nächster Mitspieler'], ['J', 'FPV-Drohne starten (lädt etwa 70 s, Linksklick zündet)'], ['H', 'Hilfe ein/aus'], ['ESC', 'Pause, Ausrüstung, Team wechseln'],
@@ -194,14 +194,17 @@ export class Hud {
   hitConfirm(head) {
     this._mark(head ? 'head' : '');
     // jeder Treffer klingt anders: Körper = kurzes Ticken, Kopf = helles Metall-Ping
-    if (head) this._sound(['knife_metal', { volume: 0.32, rate: 2.3, reverb: 0, pitch: 0.02 }], ['cam_beep', { volume: 0.1, rate: 2.6, reverb: 0 }]);
-    else this._sound(['hit_tick', { volume: 0.4, reverb: 0 }]) || this._sound(['casing', { volume: 0.28, rate: 1.9, reverb: 0 }]);
+    // Koerper: kurzes, trockenes Ticken; Kopf: helles, lauteres Metall-Ping (klar zu unterscheiden)
+    if (head) this._sound(['knife_metal', { volume: 0.45, rate: 2.5, reverb: 0, pitch: 0.02 }], ['cam_beep', { volume: 0.2, rate: 3.0, reverb: 0 }]);
+    else this._sound(['casing', { volume: 0.34, rate: 2.3, reverb: 0, pitch: 0.04 }], ['cam_beep', { volume: 0.07, rate: 2.0, reverb: 0 }]);
   }
   killConfirm(head) {
     this._mark('kill');
     this.streak++;
     if (this.prog) this.prog.noteStreak(this.streak);
-    this._sound(['cam_beep', { volume: 0.5, rate: 0.85, reverb: 0 }], ['casing', { volume: 0.4, rate: 0.7, reverb: 0 }]);
+    // Ausschaltung: tiefer, laenger, dazu ein Metallschlag (Kopf heller)
+    this._sound(['cam_beep', { volume: 0.55, rate: head ? 1.0 : 0.72, reverb: 0 }], ['casing', { volume: 0.4, rate: 0.6, reverb: 0 }]);
+    setTimeout(() => this._sound(['knife_metal', { volume: head ? 0.3 : 0.2, rate: head ? 1.6 : 1.1, reverb: 0 }]), 70);
     this.feed(head ? 'Ausgeschaltet, Kopftreffer' : 'Ausgeschaltet');
   }
   // XP-Meldung: Summe in der Mitte, darunter die Gründe (gleiche Gründe werden zusammengezählt)
@@ -549,11 +552,12 @@ export class Hud {
     const show = now < w.hudUntil && !g.player.dead;
     this._cls(this.el.hotbar, 'show', show);
     if (!show) return;
-    const items = w.list.map((it, i) => {
-      const name = it.count !== undefined ? 'Granate' : (WD[it.id] && (WD[it.id].name || '').replace(/ Gen\d+/, '')) || 'Messer';
+    const items = w.list.slice(0, 4).map((it0, i) => {
+      const it = i === 3 && g.gear && g.gear.usesGear() && g.gear.throwItem ? g.gear.throwItem : it0;      // Platz 4 zeigt den gewaehlten Wurf-Gegenstand
+      const name = it.hotName ? it.hotName.charAt(0) + it.hotName.slice(1).toLowerCase() : it.count !== undefined ? 'Granate' : (WD[it.id] && (WD[it.id].name || '').replace(/ Gen\d+/, '')) || 'Messer';
       const cnt = it.mag !== undefined ? `${it.mag}/${it.reserve}` : it.count !== undefined ? `×${it.count}` : '';
       const empty = (it.count !== undefined && it.count <= 0) || (it.mag !== undefined && it.mag <= 0 && !(it.reserve > 0));
-      return { i, name, cnt, empty, on: i === w.index };
+      return { i, name, cnt, empty, on: i === w.index || (it !== it0 && w.list[w.index] === it) };
     });
     const key = JSON.stringify(items);
     if (key !== this.slotKey) {

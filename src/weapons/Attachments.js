@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { FINISHES, GUN_SLOT_INDEX, sanitizeVis } from '../shared/cosmetics.js';
+import { sightDecor, SIGHT_DIM, SIGHT_YC, makeMuzzle, SUPP_STYLES, makeGripStyle, makeLight, makeCharm, makeStockPad, makeMagLook, makeEngravePlate } from './GunCosmetics.js';
 
 // Aufsaetze und Tarnungen. Alles selbst modelliert (Code) bzw. selbst erzeugt (Shader), keine fremden Dateien.
 // Bits (Netz `lo.a`): 1 Rotpunkt, 2 Schalldaempfer, 4 Griff, 8 grosses Magazin.
@@ -18,27 +20,22 @@ export const ATT_MODS = {
   bigmag: { reloadSlow: 1.1 },
 };
 
-export const CAMOS = {
-  none: { name: 'Ohne', colors: ['#2a2a2a'] },
-  sand: { name: 'Wüste', colors: ['#a08455', '#745a33', '#4d3c22'] },
-  wald: { name: 'Wald', colors: ['#3f4a2a', '#5a4a2c', '#232b19', '#7a7048'] },
-  nacht: { name: 'Nacht', colors: ['#1d2330', '#10141c', '#2b3446'] },
-  rost: { name: 'Rost', colors: ['#7a3d1c', '#9a5a2a', '#3a2418'] },
-  gold: { name: 'Gold', colors: ['#d9a93a', '#f2cf6a', '#a57a1e'] },
-};
+// Lacke und Tarnungen: Liste in shared/cosmetics.js (die ersten sechs wie frueher). mode 1-5 = alte Muster, 11-15 = Musterfamilien, 20 = Lack
+export const CAMOS = Object.fromEntries(FINISHES.map((f) => [f.id, { name: f.name, colors: f.colors || (f.paint ? [f.paint[0]] : [f.col]) }]));
 
 const turbo = (game) => game && game.settings && game.settings.get('turbo') === true;
 
 // ------------------------------------------------------------------ Rotpunktvisier
 // Modell in Metern: Ursprung Mitte Unterseite, Lauf nach -Z, oben +Y. Der Punkt sitzt genau auf der Mittellinie (x = 0, y = yDot);
 // rear/front = Sichtlinie (parallel zum Lauf).
-export function makeRedDot(game) {
+export function makeRedDot(game, style = 0) {
   const g = new THREE.Group();
   g.name = 'att_redot';
   const metal = new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: 0.48, metalness: 0.6 });
   const metal2 = new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.4, metalness: 0.75 });
-  const W = 0.034, H = 0.032, Ln = 0.056, base = 0.010;
-  const yc = base + H / 2;
+  const D = SIGHT_DIM[style] || SIGHT_DIM[0];
+  const W = 0.034 * D[0], Ln = 0.056 * D[2], yc = SIGHT_YC;      // Punkt bleibt immer auf derselben Hoehe (Zielbild unveraendert)
+  const H = Math.min(0.032 * D[1], (yc - 0.004) * 2), base = yc - H / 2;
   // Fuss mit Klemmbacken
   const foot = new THREE.Mesh(new RoundedBoxGeometry(0.040, base, 0.066, 2, 0.0015), metal2);
   foot.position.set(0, base / 2, 0.0); g.add(foot);
@@ -75,6 +72,7 @@ export function makeRedDot(game) {
     const halo = new THREE.Mesh(new THREE.CircleGeometry(0.0032, 20), new THREE.MeshBasicMaterial({ color: 0xff3a22, toneMapped: false, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
     halo.position.copy(dot.position).z += 0.0001; halo.renderOrder = 4; g.add(halo);
   }
+  if (style) g.add(sightDecor(style, yc, Ln, W, H));
   return { group: g, rear: new THREE.Vector3(0, yc, Ln / 2), front: new THREE.Vector3(0, yc, -Ln / 2 + 0.01), yc, height: base + H, len: Ln, dot };
 }
 
@@ -103,18 +101,20 @@ export function makeRearSight(type, height) {
 
 // ------------------------------------------------------------------ Schalldaempfer
 // Ursprung = Mitte des hinteren Endes (Gewinde), Laenge nach -Z
-export function makeSuppressor(len = 0.17, r = 0.0165) {
+export function makeSuppressor(len = 0.17, r = 0.0165, taper = 1, ribs = 4) {
   const g = new THREE.Group();
   g.name = 'att_supp';
   const m = new THREE.MeshStandardMaterial({ color: 0x1a1b1d, roughness: 0.5, metalness: 0.7 });
   const m2 = new THREE.MeshStandardMaterial({ color: 0x2b2d31, roughness: 0.38, metalness: 0.85 });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.97, len * 0.86, 28, 1), m);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.97 * taper, len * 0.86, 28, 1), m);
   body.rotation.x = Math.PI / 2; body.position.z = -len * 0.5; g.add(body);
   // Ringe (Rillen) und Endkappe
-  for (let i = 0; i < 4; i++) {
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.035, r * 1.035, 0.0045, 28), m2);
-    ring.rotation.x = Math.PI / 2; ring.position.z = -len * (0.18 + i * 0.2); g.add(ring);
+  for (let i = 0; i < ribs; i++) {
+    const f = ribs > 4 ? 0.12 + i * (0.76 / (ribs - 1)) : 0.18 + i * 0.2, rr = r * (1.035 - (1 - taper) * f * 0.9);
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, 0.0045, 28), m2);
+    ring.rotation.x = Math.PI / 2; ring.position.z = -len * f; g.add(ring);
   }
+  for (const k of [body, ...g.children]) if (k.material) k.material.userData.paint = true;
   const cap = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.93, r * 1.02, len * 0.08, 28), m2);
   cap.rotation.x = Math.PI / 2; cap.position.z = -len * 0.96; g.add(cap);
   const mount = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.62, r * 0.62, len * 0.1, 20), m2);
@@ -131,6 +131,7 @@ export function makeForegrip() {
   g.name = 'att_grip';
   const rubber = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.85, metalness: 0.05 });
   const metal = new THREE.MeshStandardMaterial({ color: 0x1f2023, roughness: 0.45, metalness: 0.7 });
+  metal.userData.paint = true;
   const clamp = new THREE.Mesh(new RoundedBoxGeometry(0.032, 0.014, 0.050, 2, 0.002), metal);
   clamp.position.set(0, -0.007, 0); g.add(clamp);
   const pts = [[0.0, 0], [0.0125, 0], [0.0145, -0.012], [0.0165, -0.035], [0.0172, -0.06], [0.0152, -0.086], [0.0125, -0.094], [0.0, -0.096]]
@@ -146,7 +147,8 @@ export function makeForegrip() {
 }
 
 // ------------------------------------------------------------------ Tarnung (Shader, ohne Naehte: Muster im Objektraum)
-const CAMO_MODE = { sand: 1, wald: 2, nacht: 3, rost: 4, gold: 5 };
+const CAMO_MODE = Object.fromEntries(FINISHES.filter((f) => f.mode || f.f || f.paint).map((f) => [f.id, f.mode || (f.f ? 10 + f.f : 20)]));
+const FIN = Object.fromEntries(FINISHES.map((f) => [f.id, f]));
 const GLSL_NOISE = `
 varying vec3 vCamoP;
 float camoHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -165,24 +167,26 @@ export function camoMaterial(src, camoId, unitsPerMeter = 1) {
   const m = src.clone();
   const cols = CAMOS[camoId].colors.map((c) => new THREE.Color(c));
   while (cols.length < 4) cols.push(cols[cols.length - 1]);
-  const uni = { uK: { value: 1 / Math.max(1e-6, unitsPerMeter) }, uC0: { value: cols[0] }, uC1: { value: cols[1] }, uC2: { value: cols[2] }, uC3: { value: cols[3] } };
+  const fin = FIN[camoId], uPR = fin && fin.paint ? fin.paint[1] : 0.6, uPM = fin && fin.paint ? fin.paint[2] : 0.1;
+  const sc = (fin && fin.s) || 1;
+  const uni = { uPR: { value: uPR }, uPM: { value: uPM }, uS: { value: sc }, uK: { value: 1 / Math.max(1e-6, unitsPerMeter) }, uC0: { value: cols[0] }, uC1: { value: cols[1] }, uC2: { value: cols[2] }, uC3: { value: cols[3] } };
   m.userData.camo = camoId; m.userData.turboPre = 'camo' + mode;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uni);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCamoP;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCamoP = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uK; uniform vec3 uC0; uniform vec3 uC1; uniform vec3 uC2; uniform vec3 uC3;\n' + GLSL_NOISE)
+      .replace('#include <common>', '#include <common>\nuniform float uK, uPR, uPM, uS; uniform vec3 uC0; uniform vec3 uC1; uniform vec3 uC2; uniform vec3 uC3;\n' + GLSL_NOISE)
       .replace('#include <map_fragment>', `#include <map_fragment>
       float camoA = 1.0; vec3 camoCol = uC0;
       { vec3 cp = vCamoP * uK;
-        float n1 = camoFbm(cp * 26.0), n2 = camoFbm(cp * 26.0 + vec3(11.7, 3.1, 5.3)), n3 = camoFbm(cp * 90.0 + 2.0);
+        vec3 cq = cp / uS; float n1 = camoFbm(cq * 26.0), n2 = camoFbm(cq * 26.0 + vec3(11.7, 3.1, 5.3)), n3 = camoFbm(cq * 90.0 + 2.0);
         float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
         ${camoGlsl(mode)}
         diffuseColor.rgb = mix(diffuseColor.rgb, camoCol * (0.3 + 1.7 * lum), camoA);
       }`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${mode === 5 ? 'roughnessFactor = mix(roughnessFactor, 0.28, camoA);' : mode === 4 ? 'roughnessFactor = mix(roughnessFactor, 0.85, camoA * 0.7);' : 'roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.62), camoA);'}`)
-      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${mode === 5 ? 'metalnessFactor = mix(metalnessFactor, 1.0, camoA);' : 'metalnessFactor = mix(metalnessFactor, metalnessFactor * 0.35, camoA);'}`);
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${mode === 20 ? 'roughnessFactor = mix(roughnessFactor, uPR, camoA);' : mode === 5 ? 'roughnessFactor = mix(roughnessFactor, 0.28, camoA);' : mode === 4 ? 'roughnessFactor = mix(roughnessFactor, 0.85, camoA * 0.7);' : 'roughnessFactor = mix(roughnessFactor, max(roughnessFactor, 0.62), camoA);'}`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${mode === 20 ? 'metalnessFactor = mix(metalnessFactor, uPM, camoA);' : mode === 5 ? 'metalnessFactor = mix(metalnessFactor, 1.0, camoA);' : 'metalnessFactor = mix(metalnessFactor, metalnessFactor * 0.35, camoA);'}`);
   };
   m.customProgramCacheKey = () => 'camo' + mode;
   return m;
@@ -193,6 +197,12 @@ function camoGlsl(mode) {
     case 2: return `camoCol = uC0; camoCol = mix(camoCol, uC1, smoothstep(0.46, 0.52, n1)); camoCol = mix(camoCol, uC2, smoothstep(0.52, 0.58, n2)); camoCol = mix(camoCol, uC3, smoothstep(0.63, 0.68, n1 * 0.6 + n2 * 0.5)); camoCol *= 0.9 + 0.2 * n3; camoA = 0.95;`;
     case 3: return `camoCol = mix(uC0, uC1, smoothstep(0.45, 0.55, n1)); camoCol = mix(camoCol, uC2, smoothstep(0.66, 0.72, n2) * 0.8); camoCol *= 0.9 + 0.2 * n3; camoA = 0.9;`;
     case 4: return `float rst = smoothstep(0.42, 0.62, n1 + (n3 - 0.5) * 0.25); camoCol = mix(uC2, mix(uC0, uC1, n2), rst); camoA = 0.35 + 0.6 * rst;`;
+    case 11: return `camoCol = mix(uC0, uC1, smoothstep(0.47, 0.53, n1)); camoCol = mix(camoCol, uC2, smoothstep(0.55, 0.6, n2)); camoCol = mix(camoCol, uC3, smoothstep(0.64, 0.68, n1 * 0.6 + n2 * 0.5)); camoA = 0.95;`;
+    case 12: return `vec3 pq = floor(cp * 26.0 / uS * 0.9) * 0.37; float p1 = camoFbm(pq * 2.0), p2 = camoFbm(pq * 2.0 + vec3(7.3, 1.7, 4.1)); camoCol = mix(uC0, uC1, step(0.5, p1)); camoCol = mix(camoCol, uC2, step(0.58, p2)); camoCol = mix(camoCol, uC3, step(0.68, p1 * 0.55 + p2 * 0.55)); camoA = 0.95;`;
+    case 13: return `float sv = (cq.x + cq.y * 0.3) * 330.0 + n1 * 4.0 + cq.z * 60.0; float st = abs(fract(sv / 6.0) - 0.5) * 2.0; camoCol = mix(uC0, uC1, smoothstep(0.52, 0.6, st)); camoCol = mix(camoCol, uC2, smoothstep(0.55, 0.62, n2) * 0.8); camoCol = mix(camoCol, uC3, smoothstep(0.82, 0.9, st) * 0.5); camoA = 0.95;`;
+    case 14: return `vec2 sg = vec2(cq.x * 190.0 + cq.z * 70.0, cq.z * 190.0 - cq.x * 70.0); vec2 sid = floor(sg), sfr = fract(sg); float tri = step(sfr.x, sfr.y); float hh = fract(sin(dot(sid + tri * vec2(5.3, 2.1), vec2(12.9898, 78.233))) * 43758.5453); camoCol = hh < 0.28 ? uC0 : (hh < 0.55 ? uC1 : (hh < 0.8 ? uC2 : uC3)); camoA = 0.95;`;
+    case 15: return `camoCol = mix(uC0, uC1, smoothstep(0.45, 0.58, n1)); vec3 dq = cq * 560.0; vec3 did = floor(dq); float dh = camoHash(did); float rr = 0.18 + 0.2 * camoHash(did + 3.7); float inD = step(length(fract(dq) - 0.5), rr) * step(0.55, dh); camoCol = mix(camoCol, dh > 0.8 ? uC3 : uC2, inD); camoA = 0.95;`;
+    case 20: return `camoCol = uC0; camoA = 0.97;`;
     default: return `camoCol = mix(uC0, uC1, smoothstep(0.3, 0.75, n1)); camoCol = mix(camoCol, uC2, smoothstep(0.55, 0.8, n3) * 0.5); camoA = 0.96;`;
   }
 }
@@ -224,7 +234,9 @@ export class Kit {
     this.on = {};                      // aktive Aufsaetze: name -> Group
     this.base = { rear: vm.sockets.rear, front: vm.sockets.front, muzzle: vm.sockets.muzzle };
     this.bits = 0; this.camo = 'none';
+    this.vis = sanitizeVis(null); this.engr = ''; this.vkey = '';
     vm.root.updateMatrixWorld(true);
+    try { this._measure(); } catch (e) { this.gm = null; this.mm = null; console.warn('[Waffen-Mass]', e); }
     for (const m of cfg.gunMeshes || []) m.userData.camoSc = m.getWorldScale(new THREE.Vector3()).x || 1;   // Massstab Modell -> Rig (Pose der Kalibrierung)
     // Magazin: Ausgangslage (lokal zum Knochen) und Knochenlage der Kalibrierung merken
     this.mags = (cfg.magMeshes || []).map((m) => ({ m, base: m.matrix.clone(), boneW: m.parent.matrixWorld.clone() }));
@@ -256,14 +268,52 @@ export class Kit {
   }
   _remove(name) { const g = this.on[name]; if (g) { g.removeFromParent(); delete this.on[name]; } }
 
+  // Masse der Waffe im Rig (Mitte, hinteres Ende, Magazin) fuer die Zusatzteile
+  _measure() {
+    const inv = new THREE.Matrix4().copy(this.vm.root.matrixWorld).invert(), { L, U, R } = this.frame;
+    const box = (list) => {
+      const out = { min: new THREE.Vector3(1e9, 1e9, 1e9), max: new THREE.Vector3(-1e9, -1e9, -1e9), any: false }, v = new THREE.Vector3();
+      for (const m of list) {
+        const bb = new THREE.Box3().setFromObject(m);
+        if (bb.isEmpty()) continue;
+        for (const x of [bb.min.x, bb.max.x]) for (const y of [bb.min.y, bb.max.y]) for (const z of [bb.min.z, bb.max.z]) {
+          v.set(x, y, z).applyMatrix4(inv);
+          const a = [v.dot(L), v.dot(U), v.dot(R)];
+          for (let i = 0; i < 3; i++) { out.min.setComponent(i, Math.min(out.min.getComponent(i), a[i])); out.max.setComponent(i, Math.max(out.max.getComponent(i), a[i])); }
+          out.any = true;
+        }
+      }
+      return out;
+    };
+    const pt = (b, l, u, r) => new THREE.Vector3().addScaledVector(L, l).addScaledVector(U, u).addScaledVector(R, r);
+    const g = box(this.cfg.gunMeshes || []);
+    this.gm = g.any ? { rear: pt(g, g.min.x, (g.min.y + g.max.y) / 2, (g.min.z + g.max.z) / 2), top: g.max.y, bot: g.min.y, len: g.max.x - g.min.x } : null;
+    const mg = box((this.cfg.magMeshes || []).filter(Boolean));
+    this.mm = mg.any ? { c: pt(mg, (mg.min.x + mg.max.x) / 2, (mg.min.y + mg.max.y) / 2, (mg.min.z + mg.max.z) / 2), w: (mg.max.z - mg.min.z) / this.k, d: (mg.max.x - mg.min.x) / this.k, h: (mg.max.y - mg.min.y) / this.k } : null;
+  }
+  // Punkt p um (l vor, u oben, r rechts) Meter verschoben
+  _off(p, l, u, r) { const { L, U, R } = this.frame; return p.clone().addScaledVector(L, l * this.k).addScaledVector(U, u * this.k).addScaledVector(R, r * this.k); }
+
+  // rein optische Wahl: vis = Werte je Platz (GUN_SLOTS), engr = Gravur-Text
+  setVisual(vis, engr = '') {
+    this.vis = sanitizeVis(vis); this.engr = typeof engr === 'string' ? engr : '';
+    if (this.camoDone) this.apply(this.bits, this.camo);
+  }
+  _vis(id) { return this.vis[GUN_SLOT_INDEX[id]] | 0; }
+
   // bits: Aufsaetze, camo: Tarnung. Liefert {redot, supp, grip, bigmag}
   apply(bits, camo = 'none') {
     const c = this.cfg, vm = this.vm, game = this.game;
     const pistol = c.kind === 'pistol';
     const want = { redot: !!(bits & 1) && !!c.anchors.rail, supp: !!(bits & 2) && !!c.anchors.muzzle, grip: !pistol && !!(bits & 4) && !!c.anchors.under, bigmag: !!(bits & 8) && this.mags.length > 0 };
+    // Stil-Wechsel: alte Teile verwerfen
+    const sSight = this._vis('sight'), sSupp = this._vis('supp'), sGrip = this._vis('grip');
+    if (this.dotStyle !== sSight) { this._remove('redot'); this.dotObj = null; this.dotStyle = sSight; }
+    if (this.suppStyle !== sSupp) { this._remove('supp'); this.suppObj = null; this.suppStyle = sSupp; }
+    if (this.gripStyle !== sGrip) { this._remove('grip'); this.gripObj = null; this.gripStyle = sGrip; }
     // Rotpunkt
     if (want.redot && !this.on.redot) {
-      this.dotObj = this.dotObj || makeRedDot(game);
+      this.dotObj = this.dotObj || makeRedDot(game, sSight);
       const g = this.dotObj.group;
       this._place(g, c.anchors.rail, c.bones.rail);
       const mk = (name, p) => { const o = new THREE.Object3D(); o.name = 'socket_' + name; o.position.copy(p); g.add(o); o.updateMatrixWorld(true); return o; };
@@ -275,8 +325,9 @@ export class Kit {
     vm.sockets.front = want.redot ? this.dotSock.front : this.base.front;
     // Schalldaempfer
     if (want.supp && !this.on.supp) {
-      const len = c.suppLen || (pistol ? 0.15 : 0.2);
-      this.suppObj = this.suppObj || makeSuppressor(len, pistol ? 0.0148 : 0.0165);
+      const SS = SUPP_STYLES[sSupp] || SUPP_STYLES[0];
+      const len = (c.suppLen || (pistol ? 0.15 : 0.2)) * SS.len;
+      this.suppObj = this.suppObj || makeSuppressor(len, (pistol ? 0.0148 : 0.0165) * SS.r, SS.taper || 1, SS.ribs || 4);
       const g = this.suppObj.group;
       const back = pistol ? 0.012 : 0.04;                       // beginnt etwas hinter der Muendung (verdeckt Bremse)
       this._place(g, c.anchors.muzzle.clone().addScaledVector(this.frame.L, -back));
@@ -288,7 +339,7 @@ export class Kit {
     vm.sockets.muzzle = want.supp ? this.suppSock : this.base.muzzle;
     // Vordergriff
     if (want.grip && !this.on.grip) {
-      this.gripObj = this.gripObj || makeForegrip();
+      this.gripObj = this.gripObj || (sGrip ? { group: makeGripStyle(sGrip) } : makeForegrip());
       this._place(this.gripObj.group, c.anchors.under);
       this.on.grip = this.gripObj.group;
     } else if (!want.grip) this._remove('grip');
@@ -305,10 +356,43 @@ export class Kit {
       }
       this.bigApplied = want.bigmag;
     }
+    try { this._visuals(want, bits); } catch (e) { console.warn('[Waffen-Optik]', e); }
     // Tarnung
     if (camo !== this.camo || !this.camoDone) { applyCamo(c.gunMeshes, camo, this.k); this.camo = camo; this.camoDone = true; }
     this.bits = bits;
+    try { this._paintParts(); } catch (e) { console.warn('[Anbauteil-Lack]', e); }
     return want;
+  }
+
+  // Zusatzteile: Muendung, Licht, Anhaenger, Schaft, Magazin, Gravur
+  _visuals(want, bits) {
+    const c = this.cfg, pistol = c.kind === 'pistol';
+    const key = [bits & 2, this.vis.join(','), this.engr, this.bigApplied ? 1 : 0].join('|');
+    if (key === this.vkey && this._vok) return;
+    this.vkey = key; this._vok = true;
+    for (const n of ['v_muzzle', 'v_light', 'v_charm', 'v_stock', 'v_mag', 'v_engr']) this._remove(n);
+    const A = c.anchors, mz = A.muzzle, un = A.under;
+    const put = (name, grp, pos, bone) => { if (!grp || !pos) return; this._place(grp, pos, bone); this.on[name] = grp; };
+    if (!want.supp) put('v_muzzle', makeMuzzle(this._vis('muzzle')), mz && this._off(mz, -0.012, 0, 0));
+    const li = makeLight(this._vis('light'));
+    if (li) put('v_light', li, un ? this._off(un, 0.03, 0.006, 0.027) : mz && this._off(mz, -0.075, -0.022, 0));
+    const ch = makeCharm(this._vis('charm'));
+    if (ch) put('v_charm', ch, un ? this._off(un, -0.085, -0.004, 0) : mz && this._off(mz, -0.12, -0.028, 0));
+    if (!pistol && this.gm) put('v_stock', makeStockPad(this._vis('stock'), Math.min(0.14, (this.gm.top - this.gm.bot) / this.k * 0.5)), this._off(this.gm.rear, 0.002, 0, 0));
+    if (this.mm) put('v_mag', makeMagLook(this._vis('mag'), this.mm.w, this.mm.d, this.mm.h), this.mm.c);
+    const ep = makeEngravePlate(this.engr);
+    if (ep) put('v_engr', ep, un ? this._off(un, 0.085, -0.012, 0) : mz && this._off(mz, -0.045, -0.026, 0));
+  }
+
+  // Lack der Anbauteile: alle Metallteile der Aufsaetze und Zusatzteile
+  _paintParts() {
+    const f = FINISHES[this._vis('partsF')] || FINISHES[0];
+    const key = f.id + '|' + Object.keys(this.on).join(',') + '|' + this.vkey;
+    if (key === this._pkey) return;
+    this._pkey = key;
+    const meshes = [];
+    for (const g of Object.values(this.on)) g.traverse((o) => { if (o.isMesh && o.material && o.material.userData && o.material.userData.paint) meshes.push(o); });
+    applyCamo(meshes, f.id === 'none' ? 'none' : f.id, 1);
   }
 }
 

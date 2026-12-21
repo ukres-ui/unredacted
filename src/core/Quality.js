@@ -30,6 +30,16 @@ export function gpuName() {
   } catch (e) { return ''; }
 }
 
+// PC ohne eigene Grafikkarte (Intel, AMD-Prozessorgrafik, Handy): "Niedrig" rechnet dort einen sparsameren Shader und weniger Bildpunkte.
+// Zum Ausprobieren auf jedem PC: Adresse mit ?schwach
+let weak = null;
+export function weakGpu() {
+  if (weak !== null) return weak;
+  if (typeof location !== 'undefined' && /[?&]schwach\b/.test(location.search)) return (weak = true);
+  const g = gpuName().toLowerCase();
+  return (weak = !g || (/intel|uhd|hd graphics|iris|vega|radeon\(tm\)( \w+)? graphics|radeon graphics|mali|adreno|powervr|basic|swiftshader|llvmpipe/.test(g) && !/arc/.test(g)));
+}
+
 // Laptops mit zwei Grafikkarten: Firefox nimmt unter Windows die sparsame, Chrome und Edge die starke. Dann lohnt sich ein Hinweis.
 export function weakBrowserHint() {
   const ua = navigator.userAgent;
@@ -44,7 +54,7 @@ export function detectPreset() {
   let p = 'low';                                        // unbekannt -> sicher ist sicher
   if (!g || /swiftshader|llvmpipe|software|basic render|microsoft basic|mesa offscreen/.test(g)) p = 'turbo';
   else if (mobile || /mali|adreno|powervr|apple gpu/.test(g)) p = 'low';
-  else if (/rtx [23]050|gtx (9|10|16)[05]0|\bmx ?\d{3}/.test(g)) p = 'low';             // kleine Grafikkarten (oft Laptop, 4 GB): gemessen Mittel 6 bis 29, Niedrig 74 bis 80 Bilder je Sekunde
+  else if (/rtx [23]050|gtx (9|10|16)[05]0|\bmx ?\d{3}/.test(g)) p = 'low';             // kleine Grafikkarten (oft Laptop, 4 GB): gemessen auf RTX 3050 Laptop: Mittel etwa 29, Niedrig 74 bis 80 Bilder je Sekunde
   else if (/rtx|gtx [1-9]\d{2,3}|quadro|radeon rx|rx [5-9]\d{3}|radeon pro|arc a|arc\(tm\)|titan/.test(g)) p = 'high';
   else if (/apple m\d/.test(g)) p = 'medium';
   else if (/iris xe|iris\(r\) xe|radeon\(tm\) (graphics|7\d0m|8\d0m)|radeon graphics|vega/.test(g)) p = 'low';
