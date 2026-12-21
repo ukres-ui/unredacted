@@ -109,17 +109,18 @@ export class Blood {
   screen(k = 0.5, side = 0) {
     if (!this.lens) {
       const c = this.lens = document.createElement('canvas');
-      c.width = 480; c.height = 270; c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;opacity:0';
+      c.width = 480; c.height = 270; c.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;opacity:0;filter:blur(2.5px)';
       document.body.appendChild(c);
     }
     const c = this.lens, g = c.getContext('2d');
     if (this.lensT < 0.05) g.clearRect(0, 0, c.width, c.height);
     for (let i = 0, n = 2 + Math.round(k * 4); i < n; i++) {
       const x = (side > 0 ? rnd(0.68, 1) : side < 0 ? rnd(0, 0.32) : Math.random() < 0.5 ? rnd(0, 0.28) : rnd(0.72, 1)) * c.width, y = rnd(0.02, 0.98) * c.height, r = rnd(3, 11) * (0.6 + k);
-      blob(g, x, y, r, 6);
-      const a = rnd(0, 6.28);
-      for (let q = 0; q < 12; q++) { const b = a + rnd(-0.7, 0.7), d = r * rnd(1.2, 4.5); g.fillStyle = red(0.9); g.beginPath(); g.arc(x + Math.cos(b) * d, y + Math.sin(b) * d, r * rnd(0.05, 0.17), 0, 6.29); g.fill(); }
-      if (Math.random() < 0.5) { g.fillStyle = red(0.75); g.fillRect(x - r * 0.1, y, r * 0.2, r * rnd(2, 5)); }
+      // unregelmaessiger, zur Mitte dichter Fleck, leicht in Spritzrichtung gezogen
+      const a = rnd(0, 6.28), lens = (q) => `rgba(${Math.round(rnd(70, 105))},3,5,${q})`;
+      for (let q = 0; q < 26; q++) { const b = rnd(0, 6.28), d = r * Math.pow(Math.random(), 1.6) * 1.5; g.fillStyle = lens(rnd(0.35, 0.7)); g.beginPath(); g.ellipse(x + Math.cos(b) * d + Math.cos(a) * d * 0.7, y + Math.sin(b) * d + Math.sin(a) * d * 0.7, r * rnd(0.12, 0.6), r * rnd(0.1, 0.4), a, 0, 6.29); g.fill(); }
+      for (let q = 0; q < 16; q++) { const b = a + rnd(-0.7, 0.7), d = r * rnd(1.2, 4.5); g.fillStyle = lens(0.8); g.beginPath(); g.arc(x + Math.cos(b) * d, y + Math.sin(b) * d, r * rnd(0.05, 0.17), 0, 6.29); g.fill(); }
+      if (Math.random() < 0.5) { const l = r * rnd(2, 5); g.fillStyle = lens(0.6); g.beginPath(); g.moveTo(x - r * 0.12, y); g.lineTo(x + r * 0.12, y); g.lineTo(x + r * 0.05, y + l); g.arc(x, y + l, r * 0.09, 0, 3.15); g.closePath(); g.fill(); }
     }
     this.lensT = Math.min(1, this.lensT + 0.35 + k * 0.5);
   }
