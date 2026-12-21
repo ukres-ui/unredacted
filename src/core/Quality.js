@@ -44,10 +44,10 @@ export function detectPreset() {
   let p = 'low';                                        // unbekannt -> sicher ist sicher
   if (!g || /swiftshader|llvmpipe|software|basic render|microsoft basic|mesa offscreen/.test(g)) p = 'turbo';
   else if (mobile || /mali|adreno|powervr|apple gpu/.test(g)) p = 'low';
-  else if (/rtx [23]050|gtx (9|10|16)[05]0|\bmx ?\d{3}/.test(g)) p = 'medium';          // kleine Grafikkarten (oft Laptop, 4 GB): fluessig vor schoen
+  else if (/rtx [23]050|gtx (9|10|16)[05]0|\bmx ?\d{3}/.test(g)) p = 'low';             // kleine Grafikkarten (oft Laptop, 4 GB): gemessen Mittel 6 bis 29, Niedrig 74 bis 80 Bilder je Sekunde
   else if (/rtx|gtx [1-9]\d{2,3}|quadro|radeon rx|rx [5-9]\d{3}|radeon pro|arc a|arc\(tm\)|titan/.test(g)) p = 'high';
   else if (/apple m\d/.test(g)) p = 'medium';
-  else if (/iris xe|iris\(r\) xe|radeon\(tm\) (graphics|7\d0m|8\d0m)|radeon graphics|vega/.test(g)) p = 'medium';
+  else if (/iris xe|iris\(r\) xe|radeon\(tm\) (graphics|7\d0m|8\d0m)|radeon graphics|vega/.test(g)) p = 'low';
   else if (/intel|uhd|hd graphics/.test(g)) p = 'low';
   else if (/nvidia|geforce/.test(g)) p = 'medium';      // ältere oder unbekannte NVIDIA
   if (p !== 'low' && p !== 'turbo' && (cores <= 2 || mem <= 2)) p = 'low';

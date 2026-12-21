@@ -53,9 +53,11 @@ export class Settings {
         try { localStorage.setItem(KEY, JSON.stringify(this.values)); } catch (e) { /* egal */ }
       }
       // Potato wurde frueher zu schnell gewaehlt (Figuren sahen aus wie Knaeuel): wer eine echte Grafik hat, startet einmal wieder auf Niedrig
-      if (!this.values._v7) {
-        this.values._v7 = true;
+      // und kleine Grafikkarten wechseln einmal von Mittel/Hoch auf Niedrig (fluessig vor schoen, in den Einstellungen aenderbar)
+      if (this.values._v7 !== 2) {
+        this.values._v7 = 2;
         const d = detectPreset();
+        if (d.preset === 'low' && (this.values.preset === 'medium' || this.values.preset === 'high')) Object.assign(this.values, PRESETS.low, { preset: 'low' });
         if (this.values.preset === 'turbo') { const p = d.preset === 'turbo' ? 'turbo' : 'low'; Object.assign(this.values, PRESETS[p], { preset: p }); }
         try { localStorage.setItem(KEY, JSON.stringify(this.values)); } catch (e) { /* egal */ }
       }
