@@ -31,7 +31,7 @@ export function renderCareer(root, game) {
       ${rankBadge(rk.tier, { size: 112 })}
       <div><div class="nm">${esc(name)}</div><h2>${esc(rk.name)}</h2>
         <div class="xpbar"><i style="width:${pct}%"></i></div>
-        <div class="lv"><span>Stufe ${lv}${max ? ' · höchste Stufe' : ''}</span><span>${max ? '' : `${fmt(p.xpInLevel)} / ${fmt(p.xpForLevel)} XP`}</span></div></div>
+        <div class="lv"><span>Stufe ${lv}${max ? ', höchste Stufe' : ''}</span><span>${max ? '' : `${fmt(p.xpInLevel)} / ${fmt(p.xpForLevel)} XP`}</span></div></div>
       <div class="c-nextrank">${next ? `Nächster Rang<br><b style="color:var(--ink);font-size:14px">${next}</b><br>ab Stufe ${rk.to + 1}` : 'Alles ungeschwärzt'}</div>
     </div>
     <div class="c-grid">

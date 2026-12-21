@@ -11,7 +11,7 @@ import './drone.css';
 const FOV = 105;
 const V = () => new THREE.Vector3();
 const _a = V(), _b = V(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
-const WHY = ['VERBINDUNG GETRENNT', 'AKKU LEER', 'PILOT AUSGESCHALTET', 'DROHNE ABGESCHOSSEN', ''];
+const WHY = ['VERBINDUNG GETRENNT', 'AKKU LEER', 'PILOT AUSGESCHALTET', 'Drohne ABGESCHOSSEN', ''];
 
 // ------------------------------------------------------------------ Modell (selbst gebaut, zwei Meshes je Drohne)
 let GEO = null;
@@ -59,7 +59,7 @@ export class DroneSystem {
     document.body.appendChild(el);
     const b = this.badge = document.createElement('div');
     b.id = 'drone-badge';
-    b.innerHTML = '<kbd>J</kbd><span>DROHNE</span><em></em>';
+    b.innerHTML = '<kbd>J</kbd><span>Drohne</span><em></em>';
     document.body.appendChild(b);
     this.$ = (id) => el.querySelector('#' + id);
   }
@@ -300,7 +300,7 @@ export class DroneSystem {
     this.badgeKey = key;
     b.classList.toggle('on', key !== 'x');
     b.classList.toggle('ready', key === 'go');
-    b.querySelector('em').textContent = key === 'go' ? 'BEREIT' : key === 'x' ? '' : `${key} s`;
+    b.querySelector('em').textContent = key === 'go' ? 'bereit' : key === 'x' ? '' : `${key} s`;
     if (key === 'go') g.audio.play('cam_beep', { volume: 0.35, reverb: 0, rate: 1.7 });
   }
 }

@@ -640,7 +640,7 @@ export class Game {
       this._sendState(sim);
       this.hud.update(real);
     } else {
-      // Menue: Soldat bzw. Waffe auf der Karte, Kamera faehrt je nach Seite mit
+      // Menue: Szenenbild deckt die Welt ab, nur das Waffen-Studio zeichnet (die ersten Sekunden laeuft die Welt fuer den Leistungstest mit)
       const cam = this.engine.camera;
       this.menuScene.update(real);
       this.physics.step(real);
@@ -656,7 +656,7 @@ export class Game {
     if (this.mapView && this.mapView.open && (this.state === 'play' || this.state === 'dead')) {
       this.mapView.update(real);
       this.mapView.render();
-    } else this.engine.render(real, this.time);
+    } else if (this.state !== 'menu' || !this.menuScene.covers) this.engine.render(real, this.time);
     i.endFrame();
   }
 }

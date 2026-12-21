@@ -9,7 +9,7 @@ import { rankBadge } from './icons.js';
 import { LoadoutView, fmt } from './Loadout.js';
 import { renderCareer } from './Career.js';
 
-// Hauptmenü und Pausemenü: ein Gerüst. Oben die Reiter, links der Inhalt, rechts steht die Figur im Bild (MenuScene.js), unten rechts die Spielerkarte.
+// Hauptmenü und Pausemenü: ein Gerüst. Oben die Reiter, links der Inhalt, dahinter ein bildfüllendes Szenenbild, in der Ausrüstung das Waffen-Studio (MenuScene.js), unten rechts die Spielerkarte.
 // Bedienbar mit Maus und Tastatur (Pfeile links/rechts in den Reitern, Tab, Enter, Esc).
 const { SERVERS, MODES } = ROOM;
 const $ = (id) => document.getElementById(id);
@@ -26,7 +26,7 @@ const MODE_TEXT = {
   dom: 'Drei Punkte A, B und C halten. Das erste Team mit 150 Punkten gewinnt.',
   gun: 'Jeder Abschuss bringt dir die nächste Waffe. Wer zuletzt mit dem Messer trifft, gewinnt.',
 };
-const SHORT = { tdm: 'Zwei Teams, 50 Abschüsse', dom: 'A, B und C halten', rounds: 'Ein Leben pro Runde', ffa: 'Allein gegen alle', gun: 'Jeder Abschuss eine neue Waffe' };
+const ART = { gear: 'gun', career: 'quick', servers: 'dom', friends: 'rounds', settings: 'train', guide: 'train', train: 'train', credits: 'ffa' };
 const modeName = (m) => (MODES[m] && MODES[m].name) || m;
 
 const CREDITS = `
@@ -99,9 +99,9 @@ export class Menu {
   _build() {
     this.root.setAttribute('data-state', 'loading');
     this.root.innerHTML = `
-      <div class="scrim"></div>
+      <div class="art" id="art"><i></i><i></i></div><canvas id="gunstage"></canvas><div class="scrim"></div>
       <header class="topbar">
-        <div class="wm" aria-label="UNREDACTED"><span class="un">UN</span><span class="rd">REDACTED</span></div>
+        <div class="wm" aria-label="UNREDACTED">UN<i></i>REDACTED</div>
         <nav class="nav" id="nav" aria-label="Hauptauswahl"></nav>
         <div class="conn" id="m-conn"></div>
       </header>
@@ -140,6 +140,14 @@ export class Menu {
     o.type = 'square'; o.frequency.setValueAtTime(v > 0.5 ? 1500 : 2300, t); o.frequency.exponentialRampToValueAtTime(420, t + 0.03);
     g.gain.setValueAtTime(0.028 * v * (this.game.settings.get('volume') ?? 1), t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
     o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.05);
+  }
+  // Szenenbild hinter dem Menü weich wechseln
+  _art(id) {
+    if (this.artId === id) return;
+    this.artId = id;
+    const [a, b] = $('art').children, on = a.classList.contains('on') ? b : a, off = on === a ? b : a;
+    on.style.backgroundImage = `url('${asset(`modes/${id}.jpg`)}')`;
+    on.classList.add('on'); off.classList.remove('on');
   }
   // Leuchtstrich unter dem gewählten Reiter gleitet zum neuen Platz
   _ink() {
@@ -193,6 +201,7 @@ export class Menu {
     el.dataset.v = v;
     this.root.dataset.v = v;
     this.game.menuScene?.setView(v);
+    if (this.mode === 'menu') this._art(v === 'play' ? this.pickMode || 'quick' : ART[v] || 'quick');
     this._ink();
     // Seitenwechsel: neu anstoßen, damit die Einblendung wieder läuft
     el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
@@ -211,10 +220,10 @@ export class Menu {
   }
   _conn() {
     const c = $('m-conn');
-    if (this.mode === 'pause') { c.className = 'conn on'; c.textContent = `${this.game.serverName || ''} · ${this.game.mode ? this.game.mode.name : ''}`; return; }
+    if (this.mode === 'pause') { c.className = 'conn on'; c.textContent = `${this.game.serverName || ''}, ${this.game.mode ? this.game.mode.name : ''}`; return; }
     if (!this.ready_) { c.className = 'conn'; c.textContent = ''; return; }
     c.className = 'conn ' + (this.online ? 'on' : 'off');
-    c.textContent = this.online ? `Online · ${this.list.length} Server` : 'Offline · Training gegen Bots möglich';
+    c.textContent = this.online ? `${this.list.length} Server online` : 'Offline';
   }
   _card() {
     const p = this.progressData, rk = p.rank;
@@ -306,18 +315,26 @@ export class Menu {
   }
   _serverBots(s) { const d = SERVERS.find((x) => x.id === s.id); return !(d && d.bots === false); }
 
-  // Startseite: große Karten. Ein Klick sucht den passenden Server (oder startet offline gegen Bots)
+  // Startseite: große Textliste, das Bild dahinter wechselt mit der Auswahl. Ein Klick sucht den passenden Server (oder startet offline gegen Bots)
   _viewPlay(el) {
-    const card = (id, t, sub, cls = '') => `<button class="mcard ${cls}" data-m="${id}" style="--img:url('${asset(`modes/${id}.jpg`)}')"><span class="ph"></span><span class="tx"><b>${t}</b><small>${sub}</small></span><span class="on" data-on="${id}"></span></button>`;
+    const row = (id, t, sub) => `<button class="mrow" data-m="${id}" data-sub="${sub}"><b>${t}</b><span data-on="${id}"></span></button>`;
     el.innerHTML = `
       <div id="invite" class="hidden"></div>
-      <div class="cards">
-        ${card('quick', 'Schnell spielen', 'Der vollste Server, in dem noch Platz ist', 'hero')}
-        ${['tdm', 'dom', 'rounds', 'ffa', 'gun'].map((m) => card(m, esc(modeName(m)), esc(SHORT[m]))).join('')}
-        ${card('train', 'Training', 'Offline gegen Bots, Karte frei wählbar')}
+      <div class="mlist">
+        ${row('quick', 'Schnell spielen', 'Du kommst auf den vollsten Server, in dem noch Platz ist.')}
+        ${['tdm', 'dom', 'rounds', 'ffa', 'gun'].map((m) => row(m, esc(modeName(m)), esc(MODE_TEXT[m]))).join('')}
+        ${row('train', 'Training', 'Du gegen Bots, ohne Internet. Karte und Modus wählst du selbst.')}
       </div>
+      <p class="mdesc" id="mdesc"></p>
       <div id="lobby-status" role="status"></div>`;
-    el.querySelectorAll('.mcard').forEach((b) => { b.onclick = () => { const m = b.dataset.m; if (m === 'quick') this.quick(); else if (m === 'train') this.open('train'); else this.playMode(m); }; });
+    const rows = [...el.querySelectorAll('.mrow')];
+    const pick = (b) => { this.pickMode = b.dataset.m; rows.forEach((r) => r.classList.toggle('sel', r === b)); $('mdesc').textContent = b.dataset.sub; this._art(b.dataset.m); };
+    rows.forEach((b, i) => {
+      b.onpointerenter = () => pick(b); b.onfocus = () => pick(b);
+      b.onkeydown = (e) => { const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (d) { e.preventDefault(); rows[(i + d + rows.length) % rows.length].focus(); } };
+      b.onclick = () => { const m = b.dataset.m; if (m === 'quick') this.quick(); else if (m === 'train') this.open('train'); else this.playMode(m); };
+    });
+    pick(rows.find((r) => r.dataset.m === this.pickMode) || rows[0]);
     this._cards();
     if (this.lastMsg) this._show(this.lastMsg.t, this.lastMsg.warn); else this._show(this.base || 'Suche Server …');
     this._invite();
@@ -388,7 +405,7 @@ export class Menu {
       const pl = this.online ? `${s.players}<small>${full ? 'voll' : `von ${s.max}`}</small>` : `–<small>Offline</small>`;
       return `<button class="srv" role="option" data-id="${esc(s.id)}" aria-selected="${s.id === this.sel}" ${full ? 'disabled' : ''}>
         <span class="th${this.noImg.has(s.map) ? ' noimg' : ''}" data-map="${esc(s.map || 'ruine')}" style="--img:url('${asset('maps/' + (s.map || 'ruine') + '.png')}')"><span class="nm">${esc(mapName)}</span></span>
-        <span><span class="n">${esc(s.name)} ${nb ? '<span class="tag nb">ohne Bots</span>' : ''}</span><span class="m">${esc(s.modeName || modeName(s.mode))} · ${esc(mapName)}</span></span>
+        <span><span class="n">${esc(s.name)} ${nb ? '<span class="tag nb">ohne Bots</span>' : ''}</span><span class="m">${esc(s.modeName || modeName(s.mode))}, ${esc(mapName)}</span></span>
         <span class="pl">${pl}</span></button>`;
     }).join('') || '<p class="note">Keine Server gefunden.</p>';
     box.querySelectorAll('.srv').forEach((b) => {
@@ -410,7 +427,7 @@ export class Menu {
     if (!s) { el.innerHTML = '<div class="bd"><p>Wähle links einen Server.</p></div>'; return; }
     const nb = !this._serverBots(s), full = s.players >= s.max;
     el.innerHTML = `<div class="pic${this.noImg.has(s.map) ? ' noimg' : ''}" data-map="${esc(s.map || 'ruine')}" style="--img:url('${asset('maps/' + (s.map || 'ruine') + '.png')}')"><span class="nm">${esc(getMap(s.map).NAME)}</span></div>
-      <div class="bd"><h4>${esc(s.modeName || modeName(s.mode))}</h4><div class="sub">${esc(getMap(s.map).NAME)} · ${esc(s.name)}</div>
+      <div class="bd"><h4>${esc(s.modeName || modeName(s.mode))}</h4><div class="sub">${esc(getMap(s.map).NAME)}, ${esc(s.name)}</div>
       <p>${esc(MODE_TEXT[s.mode] || '')}</p>
       <p>${this.online ? `${s.players} von ${s.max} Spielern${nb ? ', keine Bots' : `, ${s.bots || 0} Bots`}` : (nb ? 'Nur online spielbar (ohne Bots).' : 'Offline mit Bots.')}</p>
       <button class="btn primary" id="btn-join" ${full ? 'disabled' : ''}>${full ? 'Server ist voll' : 'Beitreten'}</button></div>`;
@@ -432,7 +449,7 @@ export class Menu {
     if (!code) { box.classList.add('hidden'); return; }
     const mode = q.get('mode') || 'rounds', map = q.get('map') || 'ruine', bots = q.get('bots') === '1';
     box.innerHTML = `<div class="iv-t">Einladung in Raum ${esc(code.toUpperCase())}</div>
-      <div class="iv-s">${esc(modeName(mode))} · ${esc(getMap(map).NAME)} · ${bots ? 'mit Bots' : 'ohne Bots'} · <span id="iv-n">…</span></div>
+      <div class="iv-s">${esc(modeName(mode))}, ${esc(getMap(map).NAME)}, ${bots ? 'mit Bots' : 'ohne Bots'}, <span id="iv-n">…</span></div>
       <button class="btn primary" id="btn-invite">Raum ${esc(code.toUpperCase())} beitreten</button>`;
     box.classList.remove('hidden');
     $('btn-invite').onclick = () => {
@@ -448,7 +465,7 @@ export class Menu {
     this.note = '';
     const nm = $('name').value.trim().slice(0, 16) || 'Spieler';
     localStorage.setItem('unredacted.name', nm);
-    const lock = (v) => document.querySelectorAll('#servers .srv, #btn-offline, #btn-join, .cards .mcard').forEach((b) => { b.disabled = v; });
+    const lock = (v) => document.querySelectorAll('#servers .srv, #btn-offline, #btn-join, .mlist .mrow').forEach((b) => { b.disabled = v; });
     lock(true);
     try { await this.game.join(server, nm); } finally {
       this.joining = false;
@@ -507,7 +524,7 @@ export class Menu {
         <div class="kv"><span>Modus</span><span>${esc(g.mode ? g.mode.name : '')}</span></div>
         <div class="kv"><span>Karte</span><span>${esc(g.level ? g.level.M.NAME : '')}</span></div>
         <div class="kv"><span>Dein Team</span><span>${esc(team)}</span></div>
-        <div class="kv"><span>Stufe</span><span>${this.progressData.level} · ${esc(this.progressData.rank.name)}</span></div>
+        <div class="kv"><span>Stufe</span><span>${this.progressData.level}, ${esc(this.progressData.rank.name)}</span></div>
       </div>`;
   }
 

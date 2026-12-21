@@ -52,10 +52,11 @@ export function rankBadge(tier, { size = 56, off = false, label = false } = {}) 
 }
 
 // Serien-Symbole (Aufklärer, Versorgung, Luftschlag) als saubere Umrisse
+// gefüllte Schablonen wie auf Kisten und Fahrzeugen gesprüht: Aufklärer = gerade Flügel, Luftschlag = Pfeilflügel
 export const STREAK_SVG = {
-  uav: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true"><circle cx="16" cy="16" r="3"/><path d="M9.5 9.5a9 9 0 0 0 0 13M22.5 9.5a9 9 0 0 1 0 13M5.5 5.5a15 15 0 0 0 0 21M26.5 5.5a15 15 0 0 1 0 21"/></svg>',
-  supply: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="miter" aria-hidden="true"><path d="M3 12C3 6 9 3 16 3s13 3 13 9z"/><path d="M3 12L13 22M29 12L19 22M16 12V22"/><rect x="11" y="22" width="10" height="8"/></svg>',
-  strike: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" aria-hidden="true"><path d="M20 3L26 9L12 23L6 17Z"/><path d="M6 17L3 20M12 23L9 26"/><circle cx="23" cy="25" r="5"/><path d="M23 17v4M23 29v4M15 25h4M27 25h4" /></svg>',
+  uav: '<svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M15 1h2l1.4 4v6.5L32 13v3l-13.6 1v7l4.6 3v2.4L16 28l-7 1.4V27l4.6-3v-7L0 16v-3l13.6-1.5V5z"/></svg>',
+  supply: '<svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M1 13C1 5.4 7.4 1 16 1s15 4.4 15 12zM3 14.6h3.2L12.4 21h-2.6zM29 14.6h-3.2L19.6 21h2.6zM14.8 14.6h2.4V21h-2.4zM8 22h16v9H8z"/></svg>',
+  strike: '<svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M16 0l1.8 5.5V11L31 22.5V26l-13.2-4.6V26l4.2 3.4V32l-6-1.6L10 32v-2.6l4.2-3.4v-4.6L1 26v-3.5L14.2 11V5.5z"/></svg>',
 };
 
 // Fehlende Bilder abfangen (Fehler-Ereignisse blubbern nicht, darum Erfassungsphase)

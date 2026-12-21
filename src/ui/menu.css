@@ -1,17 +1,24 @@
 /* ============ Hauptmenü und Pause: Reiter oben, Inhalt links, Figur und Spielerkarte rechts (MenuScene.js) ============ */
 .screen { position: fixed; inset: 0; z-index: 20; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; color: var(--ink); --ease: cubic-bezier(0.05, 0.7, 0.1, 1); --pad: clamp(20px, 3.2vw, 60px); }
-#menu .scrim { position: absolute; inset: 0; z-index: -1; pointer-events: none; transition: opacity 0.4s;
-  background: linear-gradient(90deg, rgba(1,4,8,0.88) 0%, rgba(1,4,8,0.66) 45%, rgba(1,4,8,0.12) 72%, rgba(1,4,8,0.3) 100%), linear-gradient(180deg, rgba(1,4,8,0.85) 0%, transparent 18%), linear-gradient(0deg, rgba(1,4,8,0.8) 0%, transparent 20%); }
-#menu[data-v="gear"] .scrim { background: linear-gradient(90deg, rgba(1,4,8,0.93) 0%, rgba(1,4,8,0.6) 27%, rgba(1,4,8,0.42) 50%, rgba(1,4,8,0.62) 72%, rgba(1,4,8,0.93) 100%), linear-gradient(0deg, rgba(1,4,8,0.92) 0%, transparent 46%); }
-#menu[data-mode="pause"] .scrim { background: rgba(1,4,8,0.84); }
+/* Szenenbild: ein ruhiges Foto füllt den Schirm, es wechselt mit der Auswahl und fährt kaum merklich näher */
+.art, #gunstage { position: absolute; inset: 0; z-index: -3; background: #000; overflow: hidden; }
+.art i { position: absolute; inset: -1px; background: center / cover no-repeat; opacity: 0; transform: scale(1.07); transition: opacity 0.45s, transform 7s cubic-bezier(0.1, 0.5, 0.2, 1); filter: saturate(0.72) contrast(1.06) brightness(0.82); }
+.art i.on { opacity: 1; transform: none; }
+#gunstage { z-index: -1; width: 100%; height: 100%; background: none; visibility: hidden; }
+#menu[data-v="gear"][data-mode="menu"] #gunstage { visibility: visible; left: 24%; right: 25%; top: 8%; bottom: 28%; width: 51%; height: 64%; }
+#menu[data-v="gear"] .art i { filter: saturate(0.4) brightness(0.24) blur(14px); transform: scale(1.1); }
+#menu:is([data-v="settings"], [data-v="friends"], [data-v="guide"], [data-v="credits"], [data-v="servers"], [data-v="career"], [data-v="train"]) .art i { filter: saturate(0.6) brightness(0.5); }
+#menu[data-mode="pause"] .art { display: none; }
+#menu .scrim { position: absolute; inset: 0; z-index: -2; pointer-events: none; background: linear-gradient(90deg, rgba(0,0,0,0.86) 0%, rgba(0,0,0,0.5) 34%, transparent 62%), linear-gradient(180deg, rgba(0,0,0,0.78) 0%, transparent 17%), linear-gradient(0deg, rgba(0,0,0,0.72) 0%, transparent 22%); }
+#menu[data-mode="pause"] .scrim { background: rgba(0,0,0,0.82); }
 #menu[data-state="loading"] .scrim { background: #000; }
+/* Im Menü und in der Pause ist die Spielanzeige weg */
+#menu:not(.hidden) ~ :is(#hud, #osd, #hint, #streaks), body:has(#menu:not(.hidden)) :is(#hud, #osd, .nt-root) { visibility: hidden !important; }
 
 /* Kopfzeile mit Reitern */
 #menu .topbar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: clamp(16px, 2.4vw, 44px); padding: 18px var(--pad) 0; }
-.wm { font-family: var(--disp); display: flex; align-items: stretch; font-weight: 700; font-size: clamp(20px, 1.7vw, 28px); line-height: 1; }
-.wm .un { background: var(--mark); color: var(--mark-ink); padding: 6px 7px 5px; }
-.wm .rd { position: relative; padding: 6px 9px 5px 8px; background: var(--ink); color: #000; overflow: hidden; }
-.wm .rd::after { content: ''; position: absolute; left: -4px; right: -4px; top: 45%; height: 13%; background: #000; transform: rotate(-1.4deg); }
+.wm { font-family: var(--disp); display: flex; align-items: center; font-weight: 700; font-size: clamp(22px, 1.8vw, 30px); line-height: 1; color: #fff; }
+.wm i { width: 0.34em; height: 0.74em; background: var(--mark); margin: 0 0.1em; }
 #menu .conn { font-size: 14px; font-weight: 600; color: var(--dim); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 #menu .conn:not(:empty)::before { content: ''; width: 8px; height: 8px; background: var(--mute); }
 #menu .conn.on::before { background: var(--ok); }
@@ -27,7 +34,7 @@
 #menu[data-state="loading"] :is(.nav, .idcard, .conn) { visibility: hidden; }
 
 /* Spielerkarte unten rechts, vor der Figur */
-.idcard { position: absolute; right: var(--pad); bottom: 62px; width: 330px; display: grid; grid-template-columns: 64px 1fr; gap: 0 14px; align-items: center; padding: 14px 16px; background: rgba(2,6,11,0.8); border-left: 4px solid var(--mark); cursor: pointer; transition: transform 0.3s var(--ease), opacity 0.2s; }
+.idcard { position: absolute; right: var(--pad); bottom: 62px; width: 330px; display: grid; grid-template-columns: 64px 1fr; gap: 0 14px; align-items: center; padding: 0; cursor: pointer; text-shadow: 0 1px 4px rgba(0,0,0,0.8); transition: transform 0.3s var(--ease), opacity 0.2s; }
 #menu:not([data-v="play"]) .idcard { opacity: 0; transform: translateX(40px); pointer-events: none; }
 #menu[data-mode="pause"] .idcard { display: none; }
 .idcard input { font-family: var(--disp); width: 100%; background: none; border: 0; border-bottom: 1px solid transparent; padding: 0 0 2px; font-weight: 700; font-size: 20px; color: #fff; }
@@ -47,7 +54,7 @@
 #menu .stage { grid-row: 2; min-width: 0; min-height: 0; padding: 16px var(--pad) 8px; display: flex; flex-direction: column; justify-content: flex-start; }
 .view { min-height: 0; max-height: 100%; overflow: auto; width: min(100%, 1080px); padding: 4px 14px 14px 4px; margin-left: -4px; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 .view[data-v="gear"] { width: 100%; height: 100%; overflow: visible; pointer-events: none; } .view[data-v="gear"] :is(button, ul, .wstage, .g-right) { pointer-events: auto; }
-.view:is([data-v="settings"], [data-v="friends"], [data-v="guide"], [data-v="credits"], [data-v="servers"], [data-v="career"]) { background: rgba(2,6,11,0.72); padding: 22px 28px; margin-left: 0; }
+.view:is([data-v="settings"], [data-v="friends"], [data-v="guide"], [data-v="credits"], [data-v="servers"], [data-v="career"]) { background: rgba(0,0,0,0.62); padding: 22px 28px; margin-left: 0; }
 .view .vh { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
 .view h2 { font-family: var(--disp); margin: 0 0 4px; font-size: 32px; font-weight: 800; letter-spacing: 0.01em;  line-height: 1.05; }
 .view .lead { margin: 0 0 14px; color: var(--dim); max-width: 64ch; line-height: 1.5; }
@@ -63,7 +70,7 @@
 #menu .keys kbd, .view kbd { font: 600 12px var(--mono); color: var(--ink); background: #111821; border: 1px solid var(--line-2); border-bottom-width: 2px; padding: 1px 6px; border-radius: 2px; }
 
 /* Knöpfe */
-.btn { font-family: var(--disp); background: transparent; border: 1px solid var(--line-2); padding: 11px 18px; font-weight: 700; font-size: 14px; letter-spacing: 0.06em;  color: var(--ink); text-align: center; }
+.btn { font-family: var(--disp); background: transparent; border: 1px solid var(--line-2); padding: 11px 18px; font-weight: 700; font-size: 14px;   color: var(--ink); text-align: center; }
 .btn:hover:not(:disabled) { background: rgba(255,255,255,0.07); border-color: var(--ink); }
 .btn:disabled { color: var(--mute); border-color: var(--line); }
 .btn.primary { background: var(--mark); border-color: var(--mark); color: var(--mark-ink); }
@@ -164,7 +171,7 @@
 .wtile b { display: block; font-size: 14.5px; }
 .wtile small { color: var(--dim); font-size: 12px; }
 .wtile .eq { display: inline-block; margin-top: 2px; font: 700 10.5px var(--mono); background: var(--mark); color: var(--mark-ink); padding: 0 6px; letter-spacing: 0.03em; }
-.wtile.locked .im { opacity: 0.35; filter: brightness(0.7); }
+.wtile.locked .im { opacity: 0.75; } .g3 .wtile .im img { filter: brightness(1.7) contrast(0.95); }
 .wtile.locked b { color: var(--dim); }
 .lockbar { white-space: nowrap; display: inline-block; background: #000; color: #d5dee8; font: 600 11.5px var(--mono); padding: 1px 7px; margin-top: 2px; transform: rotate(-0.6deg); border: 1px solid #1a1a1a; }
 .wdetail { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 22px; }
@@ -253,8 +260,18 @@
 
 #menu:not(.hidden) ~ #drone-badge { display: none !important; }
 
-/* ---------- Startseite: Bildkarten ---------- */
-.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: min(100%, 940px); }
+/* ---------- Startseite: Modusliste ---------- */
+.mlist { display: flex; flex-direction: column; align-items: flex-start; margin: clamp(10px, 5vh, 64px) 0 0 -18px; width: min(100%, 560px); }
+.mrow { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 24px; width: 100%; background: none; border: 0; padding: clamp(5px, 0.95vh, 11px) 18px; text-align: left; color: rgba(255,255,255,0.66); }
+.mrow b { font-family: var(--disp); font-weight: 700; font-size: clamp(22px, 3.7vh, 38px); line-height: 1.1; }
+.mrow span { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.mrow::before { content: ''; position: absolute; inset: 0; background: #fff; transform: scaleX(0); transform-origin: left; transition: transform 0.16s cubic-bezier(0.05, 0.7, 0.1, 1); z-index: -1; }
+.mrow { z-index: 0; } .mrow.sel { color: #000; } .mrow.sel::before { transform: none; }
+.mrow::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: var(--mark); opacity: 0; } .mrow.sel::after { opacity: 1; }
+.mrow:first-child { margin-bottom: clamp(6px, 1.6vh, 18px); } .mrow:first-child b { font-size: clamp(30px, 5.6vh, 58px); }
+.mrow:active:not(:disabled) { transform: translateX(4px); } .mrow:disabled { opacity: 0.5; }
+.mrow:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+.mdesc { margin: 18px 0 4px; max-width: 46ch; min-height: 3em; font-size: 17px; font-weight: 500; line-height: 1.5; color: #dfe6ed; }
 .mcard { position: relative; display: block; overflow: hidden; border: 0; padding: 0; background: #05090e; text-align: left; height: clamp(108px, 18.5vh, 190px); outline: 2px solid transparent; outline-offset: -2px; transition: outline-color 0.1s; }
 .mcard .ph { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(1,4,8,0.94) 0%, rgba(1,4,8,0.35) 46%, rgba(1,4,8,0.1) 100%), var(--img) center / cover; transition: transform 0.35s var(--ease), filter 0.2s; filter: saturate(0.75) brightness(0.9); }
 .mcard:hover:not(:disabled) .ph, .mcard:focus-visible .ph { transform: scale(1.06); filter: none; }
@@ -263,11 +280,7 @@
 .mcard .tx { position: absolute; left: 16px; right: 12px; bottom: 11px; }
 .mcard b { font-family: var(--disp); display: block; font-size: clamp(16px, 1.25vw, 21px); font-weight: 700; color: #fff; line-height: 1.15; }
 .mcard small { display: block; font-size: 14.5px; font-weight: 500; color: #c3cfdb; margin-top: 2px; }
-.mcard .on { position: absolute; right: 12px; top: 10px; font-size: 14px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px #000; }
 .mcard:disabled { opacity: 0.55; }
-.mcard.hero { grid-column: 1 / -1; height: clamp(150px, 27vh, 290px); }
-.mcard.hero .ph { background: linear-gradient(90deg, rgba(1,4,8,0.86) 0%, rgba(1,4,8,0.25) 55%, transparent 100%), var(--img) center 30% / cover; }
-.mcard.hero b { font-size: clamp(28px, 2.7vw, 46px); } .mcard.hero small { font-size: 16px; } .mcard.hero .tx { left: 24px; bottom: 20px; }
 #lobby-status { font-size: 15px; }
 .pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: min(100%, 900px); }
 .pick.modes { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
@@ -297,17 +310,14 @@
 
 /* ---------- Bewegung: Seite gleitet herein, Karten gestaffelt, Balken wachsen ---------- */
 @keyframes vin { from { opacity: 0; transform: translateX(-26px); } }
-@keyframes cin { from { opacity: 0; transform: translateY(22px); } }
 @keyframes grow { from { transform: scaleX(0); } }
-.view.in > :not(.cards):not(.g3) { animation: vin 0.34s var(--ease) backwards; }
-.view.in .mcard { animation: cin 0.36s var(--ease) backwards; }
-.view.in .mcard:nth-child(2) { animation-delay: 0.04s; } .view.in .mcard:nth-child(3) { animation-delay: 0.07s; } .view.in .mcard:nth-child(4) { animation-delay: 0.1s; } .view.in .mcard:nth-child(5) { animation-delay: 0.13s; } .view.in .mcard:nth-child(6) { animation-delay: 0.16s; } .view.in .mcard:nth-child(7) { animation-delay: 0.19s; }
+.view.in > :not(.g3) { animation: vin 0.34s var(--ease) backwards; }
 .g3:not(.still) .stat .tr i, .view.in .xpbar i { animation: grow 0.6s var(--ease) backwards; }
 .g3:not(.still) .winfo h4 { animation: vin 0.32s var(--ease); }
 .view.in .g-left { animation: vin 0.34s var(--ease) backwards; }
 
-@media (max-width: 1180px) { .g3 { grid-template-columns: 210px minmax(0, 1fr) 250px; gap: 14px; } .winfo { grid-template-columns: 1fr; } .winfo .stats { grid-column: 1; grid-row: auto; margin: 6px 0; } .idcard { display: none; } .cards { width: 100%; } }
-@media (max-height: 700px) { .mcard { height: 100px; } .mcard.hero { height: 130px; } }
+@media (max-width: 1180px) { .g3 { grid-template-columns: 210px minmax(0, 1fr) 250px; gap: 14px; } .winfo { grid-template-columns: 1fr; } .winfo .stats { grid-column: 1; grid-row: auto; margin: 6px 0; } .idcard { display: none; } }
+@media (max-height: 700px) { .mcard { height: 100px; } }
 
 /* ---------- Kill-Cam ---------- */
 #killcam { position: fixed; inset: 0; z-index: 12; pointer-events: none; visibility: hidden; color: #fff; }
@@ -319,3 +329,15 @@
 #killcam .who b { font: 700 3.2vh/1 var(--disp); margin-right: 16px; } #killcam .who span { font-size: 2.1vh; font-weight: 600; color: #c3cfdb; }
 #killcam .skip { font-size: 1.9vh; font-weight: 600; color: #c3cfdb; } #killcam kbd { font: 700 1em/1 var(--disp); color: #000; background: #fff; padding: 3px 8px; margin-right: 4px; }
 body.killcam :is(#hud, #osd, #drone-badge, .nt-root) { visibility: hidden !important; }
+
+/* Ausrüstung: ruhiger, weniger Kästen */
+.g3 .gear-tabs button { border: 0; border-bottom: 3px solid rgba(255,255,255,0.18); text-align: left; padding: 9px 2px; background: none; color: var(--dim); font-size: 16px; } .g3 .gear-tabs button[aria-selected="true"] { border-bottom-color: var(--mark); color: #fff; }
+.g3 .wtile { background: none; border: 0; border-left: 0; padding: 10px 12px; } .g3 .wtile:hover { background: rgba(255,255,255,0.08); } .g3 .wtile[aria-selected="true"] { background: #fff; color: #000; } .g3 .wtile[aria-selected="true"] :is(b, small) { color: #000; }
+.g3 .wtile[aria-selected="true"] .im img { filter: brightness(0); }
+.g3 .att, .g3 .camo { border-color: transparent; background: rgba(255,255,255,0.06); } .g3 .att:hover:not(:disabled) { background: rgba(255,255,255,0.14); } .g3 .att[aria-pressed="true"], .g3 .camo[aria-pressed="true"] { border-color: var(--mark); }
+.g3 .lockbar { background: none; padding: 0; color: var(--dim); }
+
+.view[data-v="play"] { overflow: visible; }
+.mlist { margin-left: -14px; }
+#osd #osd-mode { display: none; }
+.g3 .btn.big:disabled { background: none; border-color: transparent; color: var(--dim); padding-left: 0; }

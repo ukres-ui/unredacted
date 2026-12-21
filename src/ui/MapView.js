@@ -229,7 +229,7 @@ export class MapView {
     if (rounds) for (const h of this.objGroup.children) {
       const o = h.userData.o;
       h.material.opacity = 0.55 + Math.sin(this.t * 3) * 0.3;
-      const el = this._label('obj' + o.id, `${o.id} · ${o.name}`, 'obj');
+      const el = this._label('obj' + o.id, `${o.id}, ${o.name}`, 'obj');
       this._place(el, new THREE.Vector3((o.min[0] + o.max[0]) / 2, o.max[1], (o.min[2] + o.max[2]) / 2));
       seen.add('obj' + o.id);
     }

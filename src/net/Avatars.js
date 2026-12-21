@@ -119,7 +119,7 @@ export class Avatar {
   // ------------------------------------------------------------------ Modell
   // leichte Fassung (nur normal, nicht Turbo): gleiche Knochen, wenig Dreiecke fuer die Ferne
   _buildLod(R) {
-    if (!R.lodGltf || this.mgr.turbo) return;
+    if (!R.lodGltf) return;
     const lodSrc = R.lodGltf.scene;
     const skinned = [];
     lodSrc.traverse((o) => { if (o.isSkinnedMesh) skinned.push(o); });
@@ -588,10 +588,12 @@ export class Avatars {
       extra = splitClips(pb.animations).lower.filter((c) => c.name === 'jump_loop' || c.name === 'jump_land');
     }
     const kit = (hi, lo) => {
-      const base = turbo && lo ? lo : hi;
+      // Nur der Potato-Modus nimmt nah die leichte Fassung: sie sieht aus der Naehe zerknittert aus
+      const potato = g.settings.get('preset') === 'turbo';
+      const base = potato && lo ? lo : hi;
       const fit = fixClips(base.scene, base.animations);   // zuerst: korrigiert die Hueftspur, danach erst teilen
       const L = splitClips(base.animations);
-      return { gltf: base, lodGltf: turbo ? null : lo, fit, layers: { lower: [...L.lower, ...extra], upper: L.upper }, own: true };
+      return { gltf: base, lodGltf: potato ? null : lo, fit, layers: { lower: [...L.lower, ...extra], upper: L.upper }, own: true };
     };
     const hiA = eHi || eLo;
     if (!hiA) throw new Error('Figuren-Modell fehlt');

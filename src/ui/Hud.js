@@ -154,17 +154,17 @@ export class Hud {
         let info = '';
         if (m.mode === 'rounds') {
           const aliveL = m.list.filter((e) => e[2] === left && e[6]).length, aliveR = m.list.filter((e) => e[2] === right && e[6]).length;
-          info = `Runde ${m.rn} · ${m.att === left ? 'Angriff' : 'Verteidigung'} · ${aliveL} gegen ${aliveR}`;
+          info = `Runde ${m.rn}, ${m.att === left ? 'Angriff' : 'Verteidigung'}, ${aliveL} gegen ${aliveR}`;
           if (m.ph === 'wait') info = 'Warte auf Spieler';
-        } else if (m.mode === 'dom') info = 'Eroberung · bis 150';
-        else info = 'Team-Deathmatch';
+        } else if (m.mode === 'dom') info = 'Bis 150 Punkte';
+        else info = `Bis ${goalOf(m.mode)} Abschüsse`;
         this.el.ri.textContent = info;
       } else {
         const me = m.list.find((e) => e[0] === g.net.myId);
         const top = Math.max(0, ...m.list.map((e) => e[4]));
         this._score(m, me ? me[4] : 0, top);
         this.el.ra.style.color = ''; this.el.rb.style.color = '';
-        this.el.ri.textContent = m.mode === 'gun' ? 'Waffenspiel · du / bester' : 'Jeder gegen jeden · du / bester';
+        this.el.ri.textContent = m.mode === 'gun' ? 'Du gegen den Besten' : `Du gegen den Besten, bis ${goalOf(m.mode)}`;
       }
     }
     this._dom(m);
@@ -202,7 +202,7 @@ export class Hud {
     this.streak++;
     if (this.prog) this.prog.noteStreak(this.streak);
     this._sound(['cam_beep', { volume: 0.5, rate: 0.85, reverb: 0 }], ['casing', { volume: 0.4, rate: 0.7, reverb: 0 }]);
-    this.feed(head ? 'Ausgeschaltet · Kopftreffer' : 'Ausgeschaltet');
+    this.feed(head ? 'Ausgeschaltet, Kopftreffer' : 'Ausgeschaltet');
   }
   // XP-Meldung: Summe in der Mitte, darunter die Gründe (gleiche Gründe werden zusammengezählt)
   xp(menge, key = 'misc') {
@@ -225,7 +225,7 @@ export class Hud {
   streakReady(k) {
     this.ready[k] = true;
     const s = STREAKS.find((x) => x.k === k);
-    if (s) { this.feed(`${s.name} bereit · Taste ${s.key}`); this._sound(['cam_beep', { volume: 0.5, rate: 1.4, reverb: 0 }]); }
+    if (s) { this.feed(`${s.name} bereit, Taste ${s.key}`); this._sound(['cam_beep', { volume: 0.5, rate: 1.4, reverb: 0 }]); }
   }
   streakUsed(k) {
     if (k === 'all') { this.ready = {}; this.used = {}; return; }      // neues Leben: Serie beginnt von vorn
@@ -248,21 +248,21 @@ export class Hud {
     setTimeout(() => d.remove(), 1600);
   }
 
-  // Abschussliste mit Waffensymbol; Namen in der Spielerfarbe
+  // Abschussliste mit Waffensymbol; ruhig gehalten: du weiß, eigenes Team blau, Gegner rot
   _col(name, mine) {
     const g = this.game, m = this.m;
     let row = null;
     if (m && m.list) row = name === 'DU' ? m.list.find((e) => e[0] === g.net.myId) : m.list.find((e) => e[1] === name);
-    if (row && PCOL[row[11]]) return PCOL[row[11]];
-    if (row) return row[2] === 'A' ? 'var(--team-a)' : 'var(--team-b)';
-    return mine ? 'var(--mark)' : 'var(--ink)';
+    if (name === 'DU' || (row && row[0] === g.net.myId)) return '#fff';
+    const teams = m && m.mode !== 'ffa' && m.mode !== 'gun';
+    return row && teams && row[2] === g.myTeam ? 'var(--team-a)' : 'var(--team-b)';
   }
   killfeed(killer, victim, wid, head, mine, self, info = {}) {
     const el = document.createElement('div');
     el.className = 'kf' + (mine ? ' mine' : '');
-    const ic = info.drone ? '<span class="hs">DROHNE</span>' : wid ? weaponSvg(wid === 'fall' ? 'fall' : wid) : '';
+    const ic = info.drone ? '<span class="hs">Drohne</span>' : wid ? weaponSvg(wid === 'fall' ? 'fall' : wid) : '';
     const n = (name) => `<b style="color:${this._col(name, mine)}">${esc(name)}</b>`;
-    el.innerHTML = self ? `${n(victim)}${ic}` : `${n(killer)}${ic}${head ? '<span class="hs">KOPF</span>' : ''}${n(victim)}`;
+    el.innerHTML = self ? `${n(victim)}${ic}` : `${n(killer)}${ic}${head ? '<span class="hs">Kopf</span>' : ''}${n(victim)}`;
     this.el.kf.appendChild(el);
     this.kills.push({ el, t: performance.now() / 1000 });
     while (this.kills.length > 5) this.kills.shift().el.remove();
@@ -335,9 +335,9 @@ export class Hud {
     const sort = (a, b) => b[7] - a[7] || b[4] - a[4];
     let html = '';
     if (m.mode === 'ffa' || m.mode === 'gun') html = `<table class="sb">${head}${this._rows(m.list.slice().sort(sort), g.net.myId)}</table>`;
-    else for (const t of ['A', 'B']) html += `<h3 class="t${t}">${TEAM_NAME[t]} <small>${m.mode === 'rounds' || m.mode === 'dom' ? this._teamScore(m, t) + ' Punkte' : ''}${g.myTeam === t ? ' · dein Team' : ''}</small></h3><table class="sb">${head}${this._rows(m.list.filter((e) => e[2] === t).sort(sort), g.net.myId)}</table>`;
-    this.el.boardT.textContent = `${g.serverName || ''} · ${g.mode ? g.mode.name : ''} · ${g.level ? g.level.M.NAME : ''}`;
-    this.el.boardB.innerHTML = html + '<p class="foot">Tab loslassen zum Schließen · ausgegraut = ausgeschaltet</p>';
+    else for (const t of ['A', 'B']) html += `<h3 class="t${t}">${TEAM_NAME[t]} <small>${m.mode === 'rounds' || m.mode === 'dom' ? this._teamScore(m, t) + ' Punkte' : ''}${g.myTeam === t ? ', dein Team' : ''}</small></h3><table class="sb">${head}${this._rows(m.list.filter((e) => e[2] === t).sort(sort), g.net.myId)}</table>`;
+    this.el.boardT.textContent = `${g.serverName || ''}, ${g.mode ? g.mode.name : ''}, ${g.level ? g.level.M.NAME : ''}`;
+    this.el.boardB.innerHTML = html + '<p class="foot">Tab loslassen zum Schließen, ausgegraut = ausgeschaltet</p>';
   }
   endMatch(m) {
     if (m) this.m = m;
@@ -354,11 +354,11 @@ export class Hud {
     const all = m.list.slice().sort(sort);
     const place = all.findIndex((e) => e[0] === my) + 1;
     const teams = m.mode !== 'ffa' && m.mode !== 'gun';
-    let res = '', win = false, sub = `${g.mode ? g.mode.name : ''} · ${g.level ? g.level.M.NAME : ''}`;
+    let res = '', win = false, sub = `${g.mode ? g.mode.name : ''}, ${g.level ? g.level.M.NAME : ''}`;
     if (teams) {
       const a = this._teamScore(m, g.myTeam === 'B' ? 'B' : 'A'), b = this._teamScore(m, g.myTeam === 'B' ? 'A' : 'B');
       win = a > b; res = a > b ? 'Sieg' : a < b ? 'Niederlage' : 'Unentschieden';
-      sub += ` · ${a} zu ${b}`;
+      sub += `, ${a} zu ${b}`;
     } else { win = place === 1; res = place === 1 ? 'Sieg' : `Platz ${place}`; }
     // XP dieser Runde nach Gruppen
     const groups = XP_GROUP.map(([name, keys]) => [name, keys.reduce((s, k) => s + (this.matchXp[k] || 0), 0)]).filter((x) => x[1] > 0);
@@ -406,7 +406,7 @@ export class Hud {
     this._cls(E.osd, 'hidden', !playing || !g.settings.get('cameraLook'));
     this._cls(E.hud, 'ended', this.endShown);
     this._cls(E.hud, 'dead', !!this.deathInfo && !!p.dead);
-    const st = g.serverName ? `${g.serverName} · ${g.mode ? g.mode.short : ''}` : '';
+    const st = g.serverName ? `${g.serverName}, ${g.mode ? g.mode.short : ''}` : '';
     this._w(E.mode, st);
     if (this.prog && g.state === 'play' && !g.paused) this.prog.tickTime(dt);
 
@@ -502,7 +502,7 @@ export class Hud {
       if (this.mmT >= iv) { this.mmT = 0; this.mini.draw(now); }
     }
     const uavLeft = this.uavUntil - now;
-    this._w(E.uav, uavLeft > 0 ? `Aufklärer aktiv · ${Math.ceil(uavLeft)} s` : '');
+    this._w(E.uav, uavLeft > 0 ? `Aufklärer aktiv, ${Math.ceil(uavLeft)} s` : '');
 
     // Listen aufräumen
     if (this.feedItems.length && now - this.feedItems[0].t > 2.6) this.feedItems.shift().el.remove();
@@ -535,7 +535,7 @@ export class Hud {
       if (this.deadSeen || this.deathInfo) { this.deadSeen = false; this.deathInfo = null; E.death.classList.remove('show'); }
     }
     let spec = '';
-    if (dead && g.spec) spec = `Zuschauen: ${g.spec.name} · Linke Maus: weiter`;
+    if (dead && g.spec) spec = `Zuschauen: ${g.spec.name}, Linke Maus: weiter`;
     this._w(E.spec, spec);
 
     const helpOn = this.showHelp || (now < this.hintUntil && g.settings.get('hints'));
@@ -565,11 +565,11 @@ export class Hud {
     const key = JSON.stringify([this.streak, this.ready, this.used, this.game.state === 'play']);
     if (key === this.c.sk) return;
     this.c.sk = key;
-    this.el.streaks.innerHTML = this.game.modeId === 'gun' ? '' : STREAKS.map((s) => {
-      const done = this.streak >= s.need;
-      const cls = this.ready[s.k] ? 'ready' : this.used[s.k] ? 'used' : '';
-      const dots = Array.from({ length: s.need }, (_, i) => `<i class="${i < this.streak ? 'on' : ''}"></i>`).join('');
-      return `<div class="sk ${cls}${done && !cls ? ' full' : ''}"><span class="ic">${STREAK_SVG[s.k]}</span><b>${s.key}</b><em>${s.name}</em><span class="pp">${dots}</span></div>`;
+this.el.streaks.innerHTML = this.game.modeId === 'gun' ? '' : STREAKS.map((s) => {
+      const ready = !!this.ready[s.k], used = !ready && !!this.used[s.k];
+      // das Symbol füllt sich von unten mit jedem Abschuss
+      const p = ready ? 1 : used ? 0 : Math.min(1, this.streak / s.need);
+      return `<div class="sk${ready ? ' ready' : ''}${used ? ' used' : ''}" style="--p:${p.toFixed(3)}"><em>${s.name}</em><span class="ic">${STREAK_SVG[s.k]}<span class="fl">${STREAK_SVG[s.k]}</span></span><b>${ready ? s.key : `${Math.min(this.streak, s.need)}/${s.need}`}</b></div>`;
     }).join('');
   }
 }

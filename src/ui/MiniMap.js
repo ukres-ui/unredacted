@@ -4,7 +4,6 @@ import * as ROOM from '../shared/Room.js';
 
 const PX_M = 4;                 // Zeichenmaßstab des Grundriss-Zwischenspeichers: Pixel je Meter
 const VIEW_M = 46;              // so viele Meter zeigt die Karte in der Breite
-const COLORS = ROOM.PLAYER_COLORS || [];
 
 export class MiniMap {
   constructor(game, canvas) {
@@ -119,7 +118,7 @@ export class MiniMap {
       if (!a.alive || a.dead || a.id === g.net.myId) continue;
       const row = info(a.id);
       const friend = teams && a.team === g.myTeam;
-      if (friend) { dot(a, row && COLORS[row[11]] ? COLORS[row[11]] : '#8db4d3', 'mate'); continue; }
+      if (friend) { dot(a, '#6fb1ff', 'mate'); continue; }
       const pg = this.pings.get(a.id);
       const loud = pg !== undefined && t - pg < 2.2;
       if (uav || loud) dot(a, '#ff5a45', 'foe');

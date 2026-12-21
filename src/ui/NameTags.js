@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { PLAYER_COLORS } from '../shared/Room.js';
 
 // Farbige Namensschilder ueber den Koepfen der anderen Spieler (HTML-Elemente, nur transform/opacity -> kein Layout-Ruckeln).
 //  - Mitspieler: Name + kleiner Lebensbalken, immer sichtbar (auch durch Waende, dann blasser).
@@ -15,10 +14,10 @@ const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)
 
 const CSS = `
 .nt-root{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:hidden;z-index:4}
-.nt{position:absolute;left:0;top:0;display:none;flex-direction:column;align-items:center;gap:2px;will-change:transform,opacity;
-  font:600 13px/1 Consolas,"Cascadia Mono",monospace;letter-spacing:.04em;white-space:nowrap}
-.nt .nt-name{padding:2px 6px 3px;border-radius:2px;background:rgba(6,8,10,.55);text-shadow:0 1px 2px #000,0 0 3px #000;border-bottom:2px solid currentColor}
-.nt .nt-bar{width:46px;height:4px;background:rgba(6,8,10,.65);box-shadow:0 0 0 1px rgba(0,0,0,.6)}
+.nt{position:absolute;left:0;top:0;display:none;flex-direction:column;align-items:center;gap:3px;will-change:transform,opacity;
+  font:600 14px/1 'Saira SC',sans-serif;white-space:nowrap}
+.nt .nt-name{color:#fff;text-shadow:0 0 2px #000,0 1px 3px #000}
+.nt .nt-bar{width:40px;height:3px;background:rgba(0,0,0,.6)}
 .nt .nt-fill{height:100%;width:100%;background:currentColor;transform-origin:left center}
 .nt .nt-bar.low .nt-fill{background:#ff5a4d}
 `;
@@ -131,7 +130,7 @@ export class NameTags {
     t.a += (c.want - t.a) * (1 - Math.exp(-dt * 10));
     if (t.a < 0.02 && c.want < 0.02) { if (t.shown) { t.el.style.display = 'none'; t.shown = false; } return; }
     if (!t.shown) { t.el.style.display = 'flex'; t.shown = true; t.x = -9999; }
-    const color = PLAYER_COLORS[a.colorIdx] || '#fff';
+    const color = c.mate ? '#6fb1ff' : '#ec7a5c';        // Mitspieler blau, Gegner rot (die Spielerfarbe traegt die Armbinde)
     if (t.color !== color) { t.color = color; t.el.style.color = color; }
     if (t.text !== a.name) { t.text = a.name; t.name.textContent = a.name || '?'; }
     // Lebensbalken nur fuer Mitspieler
