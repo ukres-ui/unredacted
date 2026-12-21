@@ -185,13 +185,13 @@ export function domPoints(M, g = graph(M)) {
 export class Room {
   constructor({ id = 'local', mode = 'rounds', map = 'ruine', bots = true, now = () => Date.now() / 1000 } = {}) {
     this.id = id;
-    this.bots = bots !== false;        // false = private Runde unter Freunden, keine Bots
+    this.withBots = bots !== false;        // false = private Runde unter Freunden, keine Bots
     this.mapId = getMap(map).ID;
     // Karte: Daten + Strahltests (bulletClear, sightClear, walkClear)
     this.M = { ...getMap(map), ...makeWorld(getMap(map)) };
     this.modeId = MODES[mode] ? mode : 'rounds';
     this.mode = MODES[this.modeId];
-    this.fill = this.bots ? this.mode.fill : 0;
+    this.fill = this.withBots ? this.mode.fill : 0;
     this.now = now;
     this.t0 = now();
     this.ents = new Map();
@@ -208,7 +208,7 @@ export class Room {
   get time() { return this.now() - this.t0; }
   humans() { return [...this.ents.values()].filter((e) => !e.bot); }
   humanCount() { let n = 0; for (const e of this.ents.values()) if (!e.bot) n++; return n; }
-  status() { return { mode: this.modeId, map: this.mapId, players: this.humanCount(), bots: [...this.ents.values()].filter((e) => e.bot).length, max: this.mode.max, phase: this.phase, withBots: this.bots, names: [...this.ents.values()].filter((e) => !e.bot).slice(0, 8).map((e) => e.name) }; }
+  status() { return { mode: this.modeId, map: this.mapId, players: this.humanCount(), bots: [...this.ents.values()].filter((e) => e.bot).length, max: this.mode.max, phase: this.phase, withBots: this.withBots, names: [...this.ents.values()].filter((e) => !e.bot).slice(0, 8).map((e) => e.name) }; }
 
   // Team-Runden ohne Bots brauchen in beiden Teams mindestens einen Spieler
   _canStart() { return !this.mode.teams || this.modeId !== 'rounds' || (this._teamCount('A') > 0 && this._teamCount('B') > 0); }

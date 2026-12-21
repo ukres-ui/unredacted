@@ -59,7 +59,7 @@ export default {
           return { ...s, modeName: MODES[s.mode].name, ...(await r.json()) };
         } catch (e) { return { ...s, modeName: MODES[s.mode].name, players: 0, bots: 0, max: MODES[s.mode].max, error: true }; }
       }));
-      rooms = list; roomsT = Date.now();
+      if (!list.some((r) => r.error)) { rooms = list; roomsT = Date.now(); }
       return Response.json(list, { headers: CORS });
     }
     // Privater Raum unter Freunden: /ws/p-<code>?mode=rounds&map=hof&bots=0  (Status: /api/room/<code>?...)

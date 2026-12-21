@@ -144,6 +144,7 @@ check('PROTOCOL = 5', PROTOCOL === 5);
 check('10 Waffen in WEAPON_IDS', WEAPON_IDS.length === 10 && WEAPON_IDS.every((id) => WD[id]));
 check('5 Modi', ['rounds', 'tdm', 'ffa', 'dom', 'gun'].every((m) => MODES[m] && MODES[m].name && MODES[m].short));
 check('PLAYER_COLORS: 12 verschiedene', PLAYER_COLORS.length === 12 && new Set(PLAYER_COLORS).size === 12 && PLAYER_COLORS.every((c) => /^#[0-9a-f]{6}$/i.test(c)));
+for (const b of [true, false]) { const r = new Room({ id: 't', mode: 'tdm', map: 'hof', bots: b }), o = JSON.parse(JSON.stringify(r.status())); check('Serverliste: Status laesst sich verschicken, Bots ' + b, o.withBots === b && o.players === 0 && Array.isArray(o.names)); }
 check('Server 9 (dom hof) und 10 (gun ruine) in SERVERS', SERVERS.some((s) => s.id === 'server-9' && s.mode === 'dom' && s.map === 'hof' && s.bots !== false) && SERVERS.some((s) => s.id === 'server-10' && s.mode === 'gun' && s.map === 'ruine' && s.bots !== false));
 check('Waffenspiel-Stufen sind echte Waffen', GUN_LADDER.every((id) => WEAPON_IDS.includes(id)) && GUN_LADDER[GUN_LADDER.length - 1] === 'knife');
 for (const map of ['ruine', 'hof', 'bahnhof']) {
