@@ -446,3 +446,10 @@ Wo dieser Abschnitt Abschnitt 8/9 widerspricht, gilt dieser. Test: `node tools/t
 - **Browser**: `src/core/KeyGuard.js` (von `Game.join/leave/resume` aufgerufen): Vollbild + `navigator.keyboard.lock` (nur im Vollbild wirksam, Einstellung `fullscreenLock`), sonst `beforeunload`-Rückfrage während einer Runde. Vor gewollten `location.reload()` `KeyGuard.allowUnload()`.
 - **Server** (`Room.js`): `MOVE_MAX` 11 m/s, `MOVE_BURST` 8 m (legal: Rutschen bis 9,2, Rutsch-Sprung bis 9,6).
 - **Waffen**: `Firearm.tryFire` summiert den Schussabstand auf (Feuerrate stimmt bei wenig Bildern), erster Schuss exakt, Rückstoß-Erholung je Waffe (`recoilRecover`), `Viewmodel`-Federn in 4-ms-Schritten, `drawTime`/`sprintToFire` in `weapons.json` (Pistole 0,16 / 0,09 s, Gewehr 0,24–0,25 / 0,15–0,16 s), Wechsel: alte Waffe 0,1 s weg.
+
+## 21. Zusammenführung vom 21.12.2026 abends
+- **Serverliste:** `Menu._live()` (Startseite rechts), `refresh(true)` alle 8 s. `Room.status()` liefert `names`; der Worker merkt sich die Liste 3 s. Achtung: `room.bots` ist die Bot-Steuerung, `room.withBots` sagt, ob der Raum Bots hat.
+- **Bots:** `src/shared/bots.js`, Ansicht `?botdebug=1` nur offline. **Gegenstände:** `src/shared/gear.js`, Auswahl `GEAR_OFFER`. **Outfits:** `src/shared/cosmetics.js`, `src/net/Outfit*.js`.
+- **PCs ohne Grafikkarte:** `weakGpu()` in `Quality.js` (Test: `?schwach`), einfacher Shader `TURBO_LITE`, höchstens 1 Mio. Bildpunkte, `src/render/Occlusion.js` blendet Verdecktes aus. Gemessen Firefox auf Intel UHD: rund 26 fps, Bremse ist der Prozessor (etwa 18 ms je Bild für rund 430 Zeichenaufrufe).
+- **Offen:** Figuren zu einem Netz verschmelzen (jetzt 9 bis 10 Materialien), Bots stehen teils in Möbeln (`Details.js` hält nur Wegpunkte frei, nicht die Strecken).
+- `PROTOCOL` ist 5.
