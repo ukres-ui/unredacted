@@ -2,7 +2,7 @@ import { CONTROLS } from './Hud.js';
 import { fetchRooms, privateRoomId, newRoomCode, inviteLink, roomStatus } from '../net/Net.js';
 import { getMap, MAP_IDS } from '../shared/maps/index.js';
 import * as ROOM from '../shared/Room.js';
-import { PRESET_NAME, detectPreset } from '../core/Quality.js';
+import { PRESET_NAME, detectPreset, weakBrowserHint } from '../core/Quality.js';
 import { DEFAULTS } from '../core/Settings.js';
 import { Progress, rankOf, MAX_LEVEL } from '../core/Progress.js';
 import { rankBadge } from './icons.js';
@@ -246,6 +246,13 @@ export class Menu {
     this._card();
     this.open('play');
     this.refresh();
+    if (weakBrowserHint() && !sessionStorage.getItem('unr.ffhint')) {
+      const d = document.createElement('div');
+      d.id = 'ffhint';
+      d.innerHTML = '<b>Firefox nutzt hier die sparsame Grafik</b><span>In Chrome oder Edge läuft das Spiel oft viel flüssiger. Oder in Windows unter Einstellungen, System, Bildschirm, Grafik bei Firefox „Hohe Leistung“ wählen und Firefox neu starten.</span><button>Verstanden</button>';
+      d.querySelector('button').onclick = () => { sessionStorage.setItem('unr.ffhint', '1'); d.remove(); };
+      this.root.appendChild(d);
+    }
   }
   error(msg) {
     const l = $('load-label');

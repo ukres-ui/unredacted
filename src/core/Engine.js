@@ -95,6 +95,23 @@ export class Engine {
     this.bodycam.setSize(w * pr, h * pr);
   }
 
+  // Schwache Grafik sammelt sonst mehrere fertige Bilder an: das Bild haengt der Maus dann 100 ms und mehr hinterher.
+  // Deshalb erst weiterrechnen, wenn das vorletzte Bild wirklich fertig ist.
+  gpuBusy() {
+    const gl = this.renderer.getContext(), q = this.fences || (this.fences = []);
+    if (!gl.fenceSync || gl.isContextLost()) return false;
+    while (q.length && gl.getSyncParameter(q[0], gl.SYNC_STATUS) === gl.SIGNALED) gl.deleteSync(q.shift());
+    if (q.length < 2) { this.busyN = 0; return false; }
+    if ((this.busyN = (this.busyN || 0) + 1) > 20) { for (const f of q) gl.deleteSync(f); q.length = 0; this.busyN = 0; return false; }
+    return true;
+  }
+  gpuMark() {
+    const gl = this.renderer.getContext();
+    if (!gl.fenceSync || gl.isContextLost()) return;
+    const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (f) { this.fences.push(f); gl.flush(); }
+  }
+
   // Dynamische Aufloesung: faellt die Bildrate, wird intern etwas kleiner gerechnet (wie in Konsolenspielen)
   adaptResolution(real) {
     if (!this.settings.get('autoRes')) { if (this.dynScale !== 1) { this.dynScale = 1; this.resize(); } return; }
@@ -102,13 +119,17 @@ export class Engine {
     this.frameAvg = this.frameAvg === undefined ? real : this.frameAvg * 0.95 + real * 0.05;
     this.resT = (this.resT || 0) + real;
     if (this.resT < 1.5) return;
-    let s = this.dynScale ?? 1;
-    const pre = this.settings.get('preset');
-    const lo = pre === 'turbo' ? 0.6 : pre === 'low' ? 0.6 : 0.65;
-    const fps = 1 / this.frameAvg;
-    if (fps < 50 && s > lo) s = Math.max(lo, s - (fps < 30 ? 0.2 : 0.1));
-    else if (fps > 55 && s < 1) s = Math.min(1, s + 0.05);
-    if (s !== this.dynScale) { this.dynScale = s; this.resize(); this.resT = 0; }
+    const s = this.dynScale ?? 1, pre = this.settings.get('preset'), now = performance.now() / 1000, fps = 1 / this.frameAvg;
+    const lo = pre === 'turbo' ? 0.8 : pre === 'low' ? 0.72 : 0.65;
+    let n = s;
+    if (this.resTry) {
+      // Hat das Verkleinern etwas gebracht? Wenn nicht, bremst der Prozessor: dann lieber scharf bleiben statt grundlos matschig
+      const t = this.resTry; this.resTry = null;
+      if (fps < t.fps * 1.08) { n = t.from; this.resHold = now + 25; }
+    } else if (now < (this.resHold || 0)) { this.resT = 1.0; return; }
+    else if (fps < 45 && s > lo) { n = Math.max(lo, s - (fps < 30 ? 0.2 : 0.1)); this.resTry = { fps, from: s }; }
+    else if (fps > 57 && s < 1) { n = Math.min(1, s + 0.1); this.resHold = now + 6; }
+    if (n !== s) { this.dynScale = n; this.resize(); this.resT = 0; this.frameAvg = undefined; }
     else this.resT = 1.0;
   }
 

@@ -52,6 +52,13 @@ export class Settings {
         Object.assign(this.values, PRESETS[d.preset], { preset: d.preset, freeAim: false, _v6: true, _gpu: d.gpu });
         try { localStorage.setItem(KEY, JSON.stringify(this.values)); } catch (e) { /* egal */ }
       }
+      // Potato wurde frueher zu schnell gewaehlt (Figuren sahen aus wie Knaeuel): wer eine echte Grafik hat, startet einmal wieder auf Niedrig
+      if (!this.values._v7) {
+        this.values._v7 = true;
+        const d = detectPreset();
+        if (this.values.preset === 'turbo') { const p = d.preset === 'turbo' ? 'turbo' : 'low'; Object.assign(this.values, PRESETS[p], { preset: p }); }
+        try { localStorage.setItem(KEY, JSON.stringify(this.values)); } catch (e) { /* egal */ }
+      }
       // kaputte/manipulierte Werte abfangen (renderScale 0 oder fov 0 wuerden das Bild zerstoeren)
       const clamp = (k, lo, hi) => { const v = this.values[k]; if (typeof v !== 'number' || !Number.isFinite(v)) this.values[k] = DEFAULTS[k]; else this.values[k] = Math.min(hi, Math.max(lo, v)); };
       if ('renderScale' in DEFAULTS) clamp('renderScale', 0.3, 1.5);

@@ -341,3 +341,7 @@ body.killcam :is(#hud, #osd, #drone-badge, .nt-root) { visibility: hidden !impor
 .mlist { margin-left: -14px; }
 #osd #osd-mode { display: none; }
 .g3 .btn.big:disabled { background: none; border-color: transparent; color: var(--dim); padding-left: 0; }
+
+/* Hinweis fuer Firefox auf Laptops mit zwei Grafikkarten */
+#ffhint { position: absolute; right: 28px; bottom: 64px; z-index: 6; width: 330px; padding: 14px 16px; background: #fff; color: #06090d; display: grid; gap: 6px; font-size: 14px; line-height: 1.4; clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%); }
+#ffhint button { justify-self: start; border: 0; background: #06090d; color: #fff; padding: 7px 14px; font: inherit; cursor: pointer; }

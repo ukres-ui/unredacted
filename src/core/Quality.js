@@ -4,7 +4,7 @@
 
 export const PRESETS = {
   // "Potato-Modus": gar keine Grafikkarte (der Prozessor malt das Bild), siehe src/render/Turbo.js. Nur Notloesung.
-  turbo: { turbo: true, lightVolume: true, textureMax: 1024, renderScale: 0.5, shadows: 0, lampShadows: false, ao: false, bloom: false, detail: 0, autoRes: true },
+  turbo: { turbo: true, lightVolume: true, textureMax: 1024, renderScale: 0.72, shadows: 0, lampShadows: false, ao: false, bloom: false, detail: 0, autoRes: true },
   // Laptop mit einfacher eingebauter Grafik, alter PC, Handy: gleiche Technik, aber mit Relief, Glanz und Pfuetzen,
   // voller Schaerfe und Kantenglaettung: soll gut aussehen
   low: { turbo: true, lightVolume: true, textureMax: 1024, renderScale: 0.9, shadows: 0, lampShadows: false, ao: false, bloom: false, detail: 0, autoRes: true },
@@ -28,6 +28,12 @@ export function gpuName() {
     if (lose) lose.loseContext();
     return String(name || '');
   } catch (e) { return ''; }
+}
+
+// Laptops mit zwei Grafikkarten: Firefox nimmt unter Windows die sparsame, Chrome und Edge die starke. Dann lohnt sich ein Hinweis.
+export function weakBrowserHint() {
+  const ua = navigator.userAgent;
+  return /firefox/i.test(ua) && /windows/i.test(ua) && /intel|radeon\(tm\) graphics|vega|microsoft basic/i.test(gpuName());
 }
 
 export function detectPreset() {

@@ -183,7 +183,7 @@ export class Game {
     if (fps >= (inMenu ? 26 : 24)) return;
     const s = this.settings, i = PRESET_ORDER.indexOf(s.get('preset'));
     // Potato-Modus nur, wenn es sonst wirklich unspielbar ist; sonst hoechstens bis "Niedrig"
-    if (i === 1 && fps >= 8) return;
+    if (i === 1 && (fps >= 8 || !inMenu)) return;
     const next = i > 1 ? (fps < 14 ? 'low' : PRESET_ORDER[i - 1]) : PRESET_ORDER[0];   // Potato nie direkt, erst "Niedrig" versuchen
     if (inPlay && this._playDown) return;
     s.applyPreset(next);
@@ -590,7 +590,8 @@ export class Game {
   // ---------------------------------------------------------------- Bild
   // Bricht ein Bild mit einem Fehler ab, duerfen Tasten und Mausweg nicht liegen bleiben (der Blick wuerde sonst durchdrehen)
   frame() {
-    try { this._frame(); } finally { this.input.endFrame(); }
+    if (this.engine.gpuBusy()) return;
+    try { this._frame(); this.engine.gpuMark(); } finally { this.input.endFrame(); }
   }
   _frame() {
     const now = performance.now();
