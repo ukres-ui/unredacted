@@ -33,7 +33,7 @@ try {
   for (;;) { await wait(500); const s = await ev('window.__game && window.__game.state').catch(() => ''); if (s === 'menu') break; if (Date.now() - t0 > 240000) throw new Error('laedt nicht: ' + await ev("document.getElementById('load-label').innerText")); }
   const load = (Date.now() - t0) / 1000;
   await ev(`(()=>{const L=window.__lang=[];let l=performance.now(),s=l;const f=()=>{const n=performance.now();if(n-l>120)L.push([+((n-s)/1000).toFixed(1),Math.round(n-l),window.__game.engine.renderer.info.programs.length]);l=n;if(n-s<9000)requestAnimationFrame(f)};f()})()`);
-  await ev(`(async()=>{const g=window.__game; g.input.lock=()=>{}; g.pause=()=>{}; await g.join('offline:tdm:'+g.level.mapId,'Test'); g.paused=false;})()`);
+  await ev(`(async()=>{const g=window.__game; g.input.lock=()=>{}; g.pause=()=>{}; await g.join(${JSON.stringify(process.env.SERVER || '')}||'offline:tdm:'+g.level.mapId,'Test'); g.paused=false;})()`);
   await wait(gpu ? 2500 : 5000);
   const fps = await ev(`new Promise(r=>{let n=0;const t=performance.now();const f=()=>{n++;const d=performance.now()-t;if(d>${gpu ? 3000 : 6000})r(n/d*1000);else requestAnimationFrame(f)};f()})`);
   const info = await ev(`(()=>{const g=window.__game,r=g.engine.renderer;let l=0;g.engine.scene.traverse(o=>{if(o.isLight&&o.visible)l++});r.info.autoReset=false;r.info.reset();g.engine.render(0.016,g.time);const o={preset:g.settings.get('preset'),calls:r.info.render.calls,tris:r.info.render.triangles,lights:l,programs:r.info.programs.length,size:r.domElement.width+'x'+r.domElement.height,state:g.state};r.info.autoReset=true;return o})()`);
