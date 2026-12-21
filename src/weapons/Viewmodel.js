@@ -178,7 +178,9 @@ export class Viewmodel {
     }
 
     // prozedurale Bewegung
-    const look = ctx.lookDelta || { x: 0, y: 0 };
+    // auf ein 60stel Sekunde umgerechnet: sonst schlaegt die Waffe bei wenig Bildern viel staerker aus
+    const lk = Math.min(1, 1 / 60 / Math.max(dt, 1e-3)), ld = ctx.lookDelta || { x: 0, y: 0 };
+    const look = { x: ld.x * lk, y: ld.y * lk };
     const swayAmt = 1 - this.ads * 0.8;
     const sx = this.sway.x.update(dt, THREE.MathUtils.clamp(-look.x * 0.0013, -0.085, 0.085) * swayAmt);
     const sy = this.sway.y.update(dt, THREE.MathUtils.clamp(-look.y * 0.0013, -0.07, 0.07) * swayAmt);

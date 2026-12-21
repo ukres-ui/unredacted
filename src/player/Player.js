@@ -707,7 +707,7 @@ export class Player {
       const r = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
       const to = fromPos.clone().sub(cam.position).setY(0).normalize();
       const side = Math.abs(to.dot(r)) > 0.3 ? Math.sign(to.dot(r)) : 0;
-      this.game.engine.bodycam.bloodSplat(Math.min(1, amount / 30), side);
+      { const e = this.game; if (e.turbo) e.fx.gore.screen(Math.min(1, amount / 30), side); else e.engine.bodycam.bloodSplat(Math.min(1, amount / 30), side); }
     }
     const m = this.game.medical;
     if (m) {

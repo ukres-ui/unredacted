@@ -149,6 +149,29 @@ export class Avatar {
     for (const m of this.loMeshes) m.visible = low;
   }
 
+  _sleeve(side, bone, child, q) {
+    const store = this.kitRes.sleeve || (this.kitRes.sleeve = {});
+    if (side in store) return store[side];
+    const len = child.position.length(), inv = q.clone().invert(), p = new THREE.Vector3(), X = [], Z = [];
+    for (const mesh of this.hiMeshes) {
+      if (!mesh.isSkinnedMesh) continue;
+      const bi = mesh.skeleton.bones.indexOf(bone), g = mesh.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+      if (bi < 0) continue;
+      const M = mesh.skeleton.boneInverses[bi].clone().multiply(mesh.bindMatrix);
+      for (let i = 0; i < si.count; i++) {
+        let w = 0;
+        for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === bi) w += sw.getComponent(i, k);
+        if (w < 0.5) continue;
+        p.fromBufferAttribute(g.attributes.position, i).applyMatrix4(M).applyQuaternion(inv);
+        if (Math.abs(p.y - len * 0.5) < len * 0.14) { X.push(p.x); Z.push(p.z); }
+      }
+    }
+    if (X.length < 12) return (store[side] = null);
+    const span = (a) => { a.sort((u, v) => u - v); const n = a.length, lo = a[Math.floor(n * 0.03)], hi = a[Math.ceil(n * 0.97) - 1]; return [(lo + hi) / 2, (hi - lo) / 2 * 1.07]; };
+    const [x, rx] = span(X), [z, rz] = span(Z);
+    return (store[side] = { x, z, rx, rz });
+  }
+
   // Farbiger Akzent: Armbinden an beiden Oberarmen (unbeleuchtet, auch im Dunkeln lesbar)
   _makeBands() {
     this.bandMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, fog: false });
@@ -161,10 +184,11 @@ export class Avatar {
       const s = _v2.x || 0.01;                              // Knochen-Massstab (Armature in cm)
       const len = child.position.length();
       const m = new THREE.Mesh(bandGeo, this.bandMat);
-      const r = 0.076 / s, h = 0.05 / s;
-      m.scale.set(r, h, r);
-      m.position.copy(child.position).multiplyScalar(0.5);
       m.quaternion.setFromUnitVectors(UP, _v3.copy(child.position).normalize());
+      // Weite und Mitte am echten Aermel messen (einmal je Figurensatz), sonst schwebt der Ring neben dem Arm
+      const f = this._sleeve(side, bone, child, m.quaternion) || { x: 0, z: 0, rx: 0.076 / s, rz: 0.076 / s };
+      m.scale.set(f.rx, 0.05 / s, f.rz);
+      m.position.set(f.x, 0, f.z).applyQuaternion(m.quaternion).addScaledVector(child.position, 0.5);
       m.frustumCulled = false; m.castShadow = false; m.receiveShadow = false;
       m.userData.band = true;
       bone.add(m);

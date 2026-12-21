@@ -89,7 +89,7 @@ const FRAG = /* glsl */ `
 // Kostet auf einer einfachen Grafikkarte wenig und sieht deutlich besser aus als der Potato-Modus.
 const FRAG_Q_HEAD = /* glsl */ `
 #define TURBO_Q
-uniform sampler2D tNor, tArm; uniform float uHasN, uHasA, uRough, uMetal, uWet;
+uniform sampler2D tNor, tArm, tEmi; uniform float uHasE, uHasN, uHasA, uRough, uMetal, uWet;
 float tqh(vec2 p) { p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
 float tqn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(tqh(i), tqh(i + vec2(1.0, 0.0)), f.x), mix(tqh(i + vec2(0.0, 1.0)), tqh(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -137,7 +137,9 @@ const FRAG_Q = /* glsl */ `
   float sp = pow(max(dot(N, normalize(kd + V)), 0.0), gl) * (gl * 0.05 + 0.12);
   // Spiegelung grob: Helligkeit dort, wohin der Blick abprallt
   vec3 rd = reflect(-V, N); vec4 rv = texture(tVol, (vTW + rd * 2.6 - uVMin) * uVInv);
-  vec3 refl = rv.rgb * rv.rgb * ${MAXE.toFixed(1)} * 0.5 + vec3(0.075, 0.095, 0.15) * rv.a * max(rd.y, 0.0);
+  // Der Blick prallt 2,6 m weit ab und landet drinnen leicht hinter der Wand oder ueber dem Dach: Himmel zaehlt nur, wenn die Stelle selbst Himmel sieht,
+  // und Lampenlicht von dort hoechstens so hell wie die Umgebung (sonst helle graublaue Flecken auf Waffen)
+  vec3 refl = min(rv.rgb * rv.rgb * ${MAXE.toFixed(1)}, E * 2.5 + 0.03) * 0.5 + vec3(0.075, 0.095, 0.15) * min(rv.a, v.a) * max(rd.y, 0.0);
   vec3 spec = E * sp + refl * (1.0 - rough * 0.75);
   if (uMz > 0.0) { vec3 mz = uMzP - vTW; float m2 = dot(mz, mz) + 0.3; dif += vec3(1.0, 0.72, 0.42) * (uMz * max(0.08, dot(mz, N) * inversesqrt(m2)) / m2); }
   if (uFl > 0.0) {
@@ -149,9 +151,14 @@ const FRAG_Q = /* glsl */ `
   }
   #ifdef TURBO_DYN
     // Waffen und Figuren: Metall spiegelt nur grob, sonst wirkt der Stahl weiss
-    dif *= 1.2; spec *= mix(1.0, 0.2, metal);
+    dif *= mix(1.2, 0.85, metal);
+    spec = min(spec, vec3(0.8 / uExp)) * mix(1.0, 0.45 * (0.25 + 0.75 * smoothstep(-0.35, 0.8, rd.y)), metal);
   #endif
-  vec3 c = (alb * (1.0 - metal * 0.8) * dif * occ + F * spec * mix(1.0, occ, 0.6)) * uExp + emissive;
+  vec3 glow = emissive;
+  #ifdef USE_MAP
+    if (uHasE > 0.5) glow *= texture2D(tEmi, vMapUv).rgb;
+  #endif
+  vec3 c = (alb * (1.0 - metal * 0.8) * dif * occ + F * spec * mix(1.0, occ, 0.6)) * uExp + glow;
   float tf = uFog.w * dC; tf *= tf; tf = tf / (1.0 + tf);
   c = mix(c, (uFog.rgb + E * 0.012) * uExp * 1.6, tf);
   c = c * (1.0 + c * 0.12) / (1.0 + c);
@@ -160,7 +167,7 @@ const FRAG_Q = /* glsl */ `
 
 function patchQ(m, dyn, x, pre) {
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, U, { emissive: { value: new THREE.Color() }, uTGain: { value: 1 }, tNor: { value: x.nor }, tArm: { value: x.arm },
+    Object.assign(sh.uniforms, U, { emissive: { value: new THREE.Color() }, uTGain: { value: 1 }, tNor: { value: x.nor }, tArm: { value: x.arm }, tEmi: { value: x.emi }, uHasE: { value: x.emi ? 1 : 0 },
       uHasN: { value: x.nor ? 1 : 0 }, uHasA: { value: x.arm ? 1 : 0 }, uRough: { value: x.rough }, uMetal: { value: x.metal }, uWet: { value: x.wet } });
     if (pre) pre.f.call(m, sh);        // eigene Zusaetze (Tarnung, Einschussloecher, Graffiti) zuerst
     const D = dyn ? '#define TURBO_DYN\n' : '';
@@ -245,8 +252,9 @@ export class Turbo {
     m.name = src.name; m.visible = src.visible; m.fog = false; m.toneMapped = false;
     m.userData = { ...src.userData, turbo: true };
     // Felder, die der uebrige Code anfasst; three.js rechnet emissive * emissiveIntensity selbst in den Shader
-    m.emissive = src.emissive ? src.emissive.clone() : new THREE.Color(0); m.emissiveIntensity = Math.min(2.2, src.emissiveIntensity || 0) * (src.emissiveMap ? 0.2 : 1); m.envMapIntensity = 0; m.roughness = src.roughness; m.metalness = src.metalness;
-    const maps = { nor: src.normalMap || null, arm: src.roughnessMap || null, rough: src.roughness ?? 0.9, metal: src.metalnessMap || !src.roughnessMap ? src.metalness || 0 : 0, wet: src.userData.wet || 0 };
+    m.emissive = src.emissive ? src.emissive.clone() : new THREE.Color(0); m.emissiveIntensity = Math.min(2.2, src.emissiveIntensity || 0) * (src.emissiveMap && !(this.fine && src.map) ? (dyn ? 0 : 0.2) : 1);   // Leuchtkarte (Leuchtpunkte der Visierung): nur Niedrig kann sie lesen. Ohne Karte leuchtete der ganze Schlitten weiss.
+    m.envMapIntensity = 0; m.roughness = src.roughness; m.metalness = src.metalness;
+    const maps = { nor: src.normalMap || null, emi: src.map && src.emissiveMap || null, arm: src.roughnessMap || null, rough: src.roughness ?? 0.9, metal: src.metalnessMap || !src.roughnessMap ? src.metalness || 0 : 0, wet: src.userData.wet || 0 };
     if (this.fine) { Object.defineProperty(m.userData, 'tn', { value: maps.nor, enumerable: false }); Object.defineProperty(m.userData, 'ta', { value: maps.arm, enumerable: false }); }
     const pre = src.userData.turboPre ? { f: src.onBeforeCompile, k: '-' + src.userData.turboPre } : null;
     if (src.userData.camo) maps.metal *= 0.35;

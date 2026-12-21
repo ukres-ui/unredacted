@@ -219,7 +219,7 @@
 .c-nextrank { text-align: center; font-size: 12px; color: var(--mute); }
 .c-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 4px 34px; }
 .sgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.sg { border: 1px solid var(--line); padding: 10px 12px 9px; background: rgba(255,255,255,0.02); }
+.sg { padding: 10px 14px 9px; background: rgba(6,9,13,0.72); clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%); }
 .sg b { font-family: var(--disp); display: block; font-size: 25px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .sg span { font-size: 12.5px; color: var(--dim); }
 .order { padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -235,8 +235,8 @@
 .nxl .im img, .nxl .im svg { max-width: 100%; max-height: 100%; object-fit: contain; opacity: 0.5; }
 .nxl b { font-size: 14.5px; }
 .ranks { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; margin-top: 4px; }
-.rk1 { text-align: center; font-size: 11.5px; color: var(--dim); display: grid; justify-items: center; gap: 4px; padding: 8px 2px 6px; border: 1px solid var(--line); }
-.rk1.cur { border-color: var(--mark); color: var(--mark); }
+.rk1 { text-align: center; font-size: 11.5px; color: var(--dim); display: grid; justify-items: center; gap: 4px; padding: 8px 2px 6px; background: rgba(6,9,13,0.6); }
+.rk1.cur { background: #fff; color: #06090d; } .rk1.cur span { color: #06090d !important; }
 .rk1 .badge { --s: 46px; }
 .rk1.lock { color: var(--mute); }
 

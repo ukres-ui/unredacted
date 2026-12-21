@@ -535,6 +535,7 @@ export class Hud {
       if (this.deadSeen || this.deathInfo) { this.deadSeen = false; this.deathInfo = null; E.death.classList.remove('show'); }
     }
     let spec = '';
+    if (!g.input.locked && !g.paused && playing) spec = 'Klick ins Bild, um dich umzuschauen';
     if (dead && g.spec) spec = `Zuschauen: ${g.spec.name}, Linke Maus: weiter`;
     this._w(E.spec, spec);
 

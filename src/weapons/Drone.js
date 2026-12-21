@@ -11,7 +11,7 @@ import './drone.css';
 const FOV = 105;
 const V = () => new THREE.Vector3();
 const _a = V(), _b = V(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ');
-const WHY = ['VERBINDUNG GETRENNT', 'AKKU LEER', 'PILOT AUSGESCHALTET', 'Drohne ABGESCHOSSEN', ''];
+const WHY = ['VERBINDUNG GETRENNT', 'AKKU LEER', 'PILOT AUSGESCHALTET', 'DROHNE ABGESCHOSSEN', ''];
 
 // ------------------------------------------------------------------ Modell (selbst gebaut, zwei Meshes je Drohne)
 let GEO = null;

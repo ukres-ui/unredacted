@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { G } from '../core/Physics.js';
 import { ATT_MODS } from './Attachments.js';
 import { playShot, reloadSet } from './WeaponSounds.js';
+import { reloadStyle, applyBones, releaseBones } from './ReloadStyles.js';
 
 // Schusswaffe (alle Schusswaffen ausser Granate/Messer): Treffer per Strahl (hitscan), Rueckstoss mit festem Muster je Waffe,
 // Nachladen mit Tonmarken, Huelsenauswurf, Muendungsfeuer, Schrot, Repetierer, Zielfernrohr, Aufsaetze.
@@ -62,6 +63,11 @@ export class Firearm {
     this.att = 0; this.camo = 'none'; this.kit = null; this.suppressed = false;
     this.mods = { recoil: 1, yaw: 1, kick: 1, spread: 1, range: 1, flash: 1, sound: 1 };
     this.vm.adsDist = data.adsDistance ?? 0.24;
+    // eigene Nachlade-Bewegung (ReloadStyles.js); AK-74M und Glock haben keine und laufen wie vorher
+    this.rlStyle = reloadStyle(id);
+    this.rlPoseS = [0, 0, 0, 0, 0, 0, 0];     // weich nachgezogene Zusatzlage des Profils
+    this.rlHold = null;                          // nur zum Testen: Fortschritt des Nachladens festhalten (0..1)
+    if (this.rlStyle && this.rlStyle.bones) this.vm.postAnim = () => this._rlBones();
   }
 
   get name() { return this.data.name; }
@@ -104,6 +110,8 @@ export class Firearm {
     this.vm.root.visible = true;
     if (this.rlVar && this.rlVar.once && this.rlVar.once.action) this.rlVar.once.action.timeScale = 1;
     this.rlVar = null;
+    this.rlPoseS.fill(0);
+    if (this.rlStyle && this.rlStyle.bones) releaseBones(this.vm);
   }
 
   // Eingabe-Zustand jedes Bild (Wahrheit = Maus); Flanken kommen ueber fireDown/altDown
@@ -129,7 +137,7 @@ export class Firearm {
     const empty = this.mag === 0;
     // AK: abwechselnd zwei Varianten des Magazinwechsels
     let name = empty ? this.anims.reloadEmpty : this.anims.reload;
-    if (!empty && this.anims.reloadAlt && this.vm.anim.has(this.anims.reloadAlt)) { this.altFlip = !this.altFlip; if (this.altFlip) name = this.anims.reloadAlt; }
+    if (!empty && !this.rlStyle && this.anims.reloadAlt && this.vm.anim.has(this.anims.reloadAlt)) { this.altFlip = !this.altFlip; if (this.altFlip) name = this.anims.reloadAlt; }
     // jedes Nachladen etwas anders: Tempo, Kippwinkel, manchmal ein Patzer (wie unter Stress)
     const p = this.game.player;
     const stress = Math.min(1, (performance.now() / 1000 - (p.lastDamage || -99) < 4 ? 0.6 : 0) + Math.min(0.4, this.heat * 0.15));
@@ -138,7 +146,7 @@ export class Firearm {
     const once = this.vm.anim.playOnce(name, { fadeIn: 0.08, fadeOut: 0.2, rate });
     this.rlVar = { roll: 0.75 + Math.random() * 0.5, yaw: (Math.random() - 0.5) * 0.6, fumble: Math.random() < 0.1 + stress * 0.12 ? 0.35 + Math.random() * 0.25 : 0, fumbleAt: 0.38 + Math.random() * 0.12, once, rate };
     const cues = (empty ? this.data.reloadEmpty : this.data.reload).map((c) => ({ ...c, done: false }));
-    this.reloading = { cues, empty, name, dropped: false };
+    this.reloading = { cues, empty, name, dropped: false, explicitDrop: cues.some((c) => c.drop) };
     this.checking = null;
     this.mgr.showHud();
   }
@@ -177,6 +185,13 @@ export class Firearm {
       half = [0.012, 0.062, 0.017];
     }
     mesh.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    // grosse Magazine (Trommel) steckten beim Start in Wand oder Koerper und wurden hochgeschleudert: kleinerer Koerper,
+    // tiefer starten und nie durch eine Wand vor der Kamera
+    half = half.map((h) => Math.min(h, 0.085) * 0.8);
+    pos.addScaledVector(down, Math.max(0, half[1] - 0.05));
+    const eye = cam.getWorldPosition(new THREE.Vector3()), to = pos.clone().sub(eye), len = to.length();
+    const wall = P.ray(eye, to.normalize(), len + 0.12, { filter: G.WORLD });
+    if (wall) pos.copy(eye).addScaledVector(to, Math.max(0.1, wall.distance - 0.14));
     mesh.position.copy(pos);
     mesh.quaternion.copy(cam.quaternion);
     g.engine.scene.add(mesh);
@@ -274,6 +289,14 @@ export class Firearm {
     this.mgr.fire(_o.clone(), _d.clone(), d, this.id, { range: (d.range || 120) * M.range });
   }
 
+  // Zusatzbewegung von Verschluss/Magazin nach dem Clip (Viewmodel.postAnim)
+  _rlBones() {
+    const r = this.reloading;
+    if (!r) { releaseBones(this.vm); return; }
+    if (this.vm.anim.onceName !== r.name) return;
+    applyBones(this.rlStyle, this.vm, this.vm.anim.onceProgress, r.empty);
+  }
+
   update(dt, active) {
     if (!active) return;
     const d = this.data;
@@ -320,14 +343,21 @@ export class Firearm {
     if (this.trigger && this.auto) this.tryFire();
     // Nachladen: Tonmarken + Munition
     if (this.reloading) {
+      const hv = this.rlVar;
+      if (this.rlHold != null && hv && hv.once && hv.once.action) { hv.once.action.timeScale = 1e-5; hv.once.action.time = this.rlHold * hv.once.action.getClip().duration; }
       const prog = this.vm.anim.onceName === this.reloading.name ? this.vm.anim.onceProgress : 1;
       for (const c of this.reloading.cues) {
         if (!c.done && prog >= c.t) {
           c.done = true;
-          if (c.sound) this.game.audio.play(c.sound, { volume: 0.75, reverb: 0.15 });
-          // altes Magazin faellt beim ersten Griff zu Boden
+          if (c.sound) this.game.audio.play(c.sound, { volume: c.volume ?? 0.75, reverb: 0.15, ...(c.rate ? { rate: c.rate } : {}) });
+          // Zusatzmarken (Profile): Stoss der Waffe, Kamera-Wackeln, Ruck
+          if (c.kick) this.vm.kick(c.kick[0], c.kick[1], c.kick[2] || 0);
+          if (c.shake) p.addShake(c.shake);
+          if (c.punch) p.addPunch(c.punch[0], c.punch[1], c.punch[2]);
+          // altes Magazin faellt beim ersten Griff zu Boden (mit Marke "drop": genau dann, wenn es im Clip die Waffe verlaesst)
           const first = c === this.reloading.cues[0];
-          if (!this.reloading.dropped && ((c.sound || '').includes('magout') || (!this.pistol && first))) { this.reloading.dropped = true; this._dropMag(); }
+          const rl = this.reloading;
+          if (!rl.dropped && (c.drop || (!rl.explicitDrop && ((c.sound || '').includes('magout') || (!this.pistol && first))))) { rl.dropped = true; this._dropMag(); }
           if (c.event === 'refill') {
             const need = this.magMax - this.mag;
             const take = Math.min(need, this.reserve);
@@ -340,9 +370,12 @@ export class Firearm {
     }
     // Nachladen/Magazin pruefen von Hand: Waffe kippt nach innen, Blick geht kurz nach unten
     let tilt = 0;
+    const sty = this.rlStyle, sp = this.rlPoseS;
+    let spT = null;
     if (this.reloading) {
       const prog = this.vm.anim.onceName === this.reloading.name ? this.vm.anim.onceProgress : 1;
-      tilt = Math.sin(Math.min(1, prog) * Math.PI) ** 0.7;
+      if (sty) spT = sty.poseAt(Math.min(1, prog), this.reloading.empty, sty.tmp);
+      else tilt = Math.sin(Math.min(1, prog) * Math.PI) ** 0.7;
       // Patzer: Magazin trifft den Schacht nicht -> kurzes Stocken, Klappern, Nachsetzen
       const v = this.rlVar;
       if (v && v.fumble > 0 && v.once && v.once.action && prog >= v.fumbleAt) {
@@ -357,6 +390,8 @@ export class Firearm {
           if (v.fumbling <= 0) { v.fumble = 0; v.once.action.timeScale = v.rate * 1.1; this.game.audio.play(this._rl('magout'), { volume: 0.3, rate: 1.4, reverb: 0.05 }); }
         }
       }
+      // Tempo-Verlauf des Profils (nicht waehrend eines Patzers: der haelt den Clip an)
+      if (sty && v && v.once && v.once.action && !(v.fumbling > 0) && this.rlHold == null) v.once.action.timeScale = v.rate * sty.speed(Math.min(1, prog), this.reloading.empty);
     }
     if (this.checking) {
       const c = this.checking;
@@ -372,6 +407,14 @@ export class Firearm {
     this.vm.extraRot.set(-T * 0.12, T * (0.06 + V.yaw * 0.1), T * (long ? 0.42 : 0.3) * V.roll);
     this.vm.extraPos.set(-T * 0.02, -T * 0.025, T * 0.02);
     p.reloadLook = T;
+    // Profil: Lage weich nachziehen (zurueck auf null, sobald das Nachladen vorbei oder abgebrochen ist)
+    if (sty) {
+      const kk = Math.min(1, dt * 16);
+      for (let i = 0; i < 7; i++) sp[i] += ((spT ? spT[i] : 0) - sp[i]) * kk;
+      this.vm.extraPos.x += sp[0]; this.vm.extraPos.y += sp[1]; this.vm.extraPos.z += sp[2];
+      this.vm.extraRot.x += sp[3]; this.vm.extraRot.y += sp[4] * (1 + V.yaw * 1.2); this.vm.extraRot.z += sp[5] * V.roll;
+      p.reloadLook = T + sp[6];
+    }
     // Grundschleife: Stehen, Gehen, Rennen
     if (!this.vm.anim.busy) {
       let name = this.anims.idle, rate = 1;

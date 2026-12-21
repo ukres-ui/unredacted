@@ -94,7 +94,7 @@ export class Knife {
       g.audio.play('knife_stab', { volume: 1.0, pitch: 0.08, reverb: 0.1 });
       g.audio.play('impact_flesh', { volume: 0.6 });
       g.hitStop(this.data.hitStop * (a.heavy ? 1.5 : 1));
-      if (best.distance < 1.4 && Math.random() < 0.6) g.engine.bodycam.bloodSplat(0.25, 0);
+      if (best.distance < 1.4 && Math.random() < 0.6) { const e = g; if (e.turbo) e.fx.gore.screen(0.25, 0); else e.engine.bodycam.bloodSplat(0.25, 0); }
       g.player.addShake(a.heavy ? 0.45 : 0.3);
       g.player.addPunch(a.heavy ? 6 : 3.5, 0, (Math.random() - 0.5) * 6);
       this.vm.kick(-0.02, -0.03, 0);

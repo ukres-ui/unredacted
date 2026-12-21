@@ -58,6 +58,8 @@ export class Game {
     this.mode = null;
     this.spec = null;
     this.settings.onChange((k, v) => { if (k === 'volume') this.audio.setVolume(v); });
+    // Klick ins Bild holt die Maus immer zurueck, falls die Sperre einmal fehlt
+    this.input.onClickFree = () => { if ((this.state === 'play' || this.state === 'dead') && !this.paused) this.input.lock(); };
     this.input.onLockChange = (locked) => { if (!locked && (this.state === 'play' || this.state === 'dead') && !this.paused) this.pause(); };
     // XP: Levelaufstieg und Freischaltungen einblenden, Ausruestung nach dem Aendern beim naechsten Leben uebernehmen
     this.streak = 0;
@@ -375,7 +377,11 @@ export class Game {
         if (a && att !== n.myId) {
           a.kick(part, a.pos.clone().sub(from), dmg);
           const pt = part === 'head' ? a.head() : a.pos.clone().add(new THREE.Vector3(0, part === 'leg' ? 0.5 : 1.2, 0));
-          this.fx.blood(pt, from.clone().sub(pt).normalize(), part === 'head' ? 1.4 : 0.8);
+          const bd = from.clone().sub(pt).normalize(), hk = part === 'head' ? 1.35 : 0.9;
+          this.fx.blood(pt, bd, hk * 0.7);
+          bd.negate(); this.fx.blood(pt, bd, hk);
+          const bw = this.physics.ray(pt.clone().addScaledVector(bd, 0.3), bd, 3);
+          if (bw) this.fx.bloodDecal(bw.point, bw.normal, bw.distance, hk);
           this.audio.play('impact_flesh', { pos: pt, volume: 0.7, maxDist: 40 });
         }
         if (att === n.myId) this.hud.hitConfirm(part === 'head');
@@ -582,7 +588,11 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- Bild
+  // Bricht ein Bild mit einem Fehler ab, duerfen Tasten und Mausweg nicht liegen bleiben (der Blick wuerde sonst durchdrehen)
   frame() {
+    try { this._frame(); } finally { this.input.endFrame(); }
+  }
+  _frame() {
     const now = performance.now();
     const real0 = Math.min(1, (now - this.last) / 1000);
     const real = Math.min(0.05, real0);              // fuer Federn und Effekte (stabil)
@@ -606,7 +616,7 @@ export class Game {
       if (this.state === 'play' && !this.paused) {
         const flying = this.drone.input();      // fliegt gerade eine Drohne, gehoert ihr die Steuerung
         if (!flying) {
-          if (!this.mapView.open) this.player.look(i.mouse.dx, i.mouse.dy);
+          if (!this.mapView.open) { const [mx, my] = i.takeLook(); this.player.look(mx, my); }
           this.player.readInput();
         }
         if (i.hit('help')) this.hud.toggleHelp();
@@ -657,6 +667,5 @@ export class Game {
       this.mapView.update(real);
       this.mapView.render();
     } else if (this.state !== 'menu' || !this.menuScene.covers) this.engine.render(real, this.time);
-    i.endFrame();
   }
 }

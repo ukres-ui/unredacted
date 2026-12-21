@@ -22,6 +22,7 @@ export class Input {
     this.locked = false;
     this.enabled = false;
     this.onLockChange = null;
+    this.ignoreUntil = 0;
 
     addEventListener('keydown', (e) => {
       // in Textfeldern normal tippen lassen (Namensfeld), nichts abfangen
@@ -39,7 +40,7 @@ export class Input {
     });
     addEventListener('blur', () => this._releaseAll());
     dom.addEventListener('mousedown', (e) => {
-      if (!this.locked) return;
+      if (!this.locked) { if (this.onClickFree) this.onClickFree(); return; }
       if (e.button === 0) { this.mouse.left = true; this.mouse.leftPressed = true; }
       if (e.button === 2) { this.mouse.right = true; this.mouse.rightPressed = true; }
     });
@@ -48,16 +49,24 @@ export class Input {
       if (e.button === 2) { if (this.mouse.right) this.mouse.rightReleased = true; this.mouse.right = false; }
     });
     addEventListener('contextmenu', (e) => e.preventDefault());
-    addEventListener('mousemove', (e) => {
+    document.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
-      // sehr grosse Spruenge (Browser-Fehler beim Sperren) verwerfen
-      if (Math.abs(e.movementX) > 600 || Math.abs(e.movementY) > 600) return;
-      this.mouse.dx += e.movementX;
-      this.mouse.dy += e.movementY;
+      const now = performance.now(), x = e.movementX, y = e.movementY;
+      // Direkt nach dem Sperren meldet der Browser manchmal einen Riesensprung: kurz nichts annehmen
+      if (now < this.ignoreUntil) return;
+      // Ein Ereignis fasst alles seit dem letzten zusammen. Erlaubt ist deshalb Tempo (Einheiten je ms), nicht eine feste Grenze:
+      // sonst gehen bei wenig Bildern schnelle Drehungen verloren und der Blick bleibt haengen.
+      const ms = Math.min(120, Math.max(8, now - (this.lastMove || 0)));
+      this.lastMove = now;
+      if (Math.hypot(x, y) > 250 + ms * 45) return;
+      this.mouse.dx += x;
+      this.mouse.dy += y;
     });
     addEventListener('wheel', (e) => { if (this.locked) { e.preventDefault(); this.mouse.wheel += Math.sign(e.deltaY); } }, { passive: false });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.dom;
+      this.mouse.dx = this.mouse.dy = 0;
+      this.ignoreUntil = performance.now() + 60;
       if (!this.locked) this._releaseAll();
       if (this.onLockChange) this.onLockChange(this.locked);
     });
@@ -72,13 +81,25 @@ export class Input {
     this.mouse.left = this.mouse.right = false;
   }
 
+  // Rohe Mausbewegung ohne Windows-Beschleunigung; kann der Browser das nicht, normale Sperre. Laeuft schon eine, nichts tun.
+  // Nach Esc verweigert Chrome die Sperre gut eine Sekunde lang: dann mehrmals nachfassen, sonst liefe das Spiel ohne Maus.
   lock() {
-    try {
-      const p = this.dom.requestPointerLock({ unadjustedMovement: true });
-      if (p && p.catch) p.catch(() => { try { const q = this.dom.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch (e) { /* egal */ } });
-    } catch (e) { /* egal */ }
+    this.wantLock = performance.now() + 2600;
+    this._tryLock(true);
   }
-  unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
+  _tryLock(raw) {
+    clearTimeout(this.lockT);
+    if (document.pointerLockElement === this.dom || performance.now() > this.wantLock) return;
+    const again = (e) => {
+      if (raw && e && e.name === 'NotSupportedError') return this._tryLock(false);
+      this.lockT = setTimeout(() => this._tryLock(raw), 220);
+    };
+    try {
+      const p = raw ? this.dom.requestPointerLock({ unadjustedMovement: true }) : this.dom.requestPointerLock();
+      if (p && p.catch) p.catch(again); else this.lockT = setTimeout(() => this._tryLock(raw), 400);
+    } catch (e) { again(e); }
+  }
+  unlock() { this.wantLock = 0; clearTimeout(this.lockT); if (document.pointerLockElement) document.exitPointerLock(); }
 
   is(action) { return BINDINGS[action].some((c) => this.down.has(c)); }
   hit(action) { return BINDINGS[action].some((c) => this.pressed.has(c)); }
@@ -90,6 +111,9 @@ export class Input {
       y: (this.is('forward') ? 1 : 0) - (this.is('back') ? 1 : 0),
     };
   }
+
+  // Mausweg abholen: genau einmal, damit er nie doppelt zaehlt
+  takeLook() { const m = this.mouse, r = [m.dx, m.dy]; m.dx = m.dy = 0; return r; }
 
   endFrame() {
     this.pressed.clear();

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Blood } from './Blood.js';
 import { G } from '../core/Physics.js';
 import { SHRINK } from '../weapons/Viewmodel.js';
 
@@ -303,7 +304,7 @@ export class Effects {
     this.smoke.mat.uniforms.lightBoost.value = 0.32;
     this.dust.mat.uniforms.lightBoost.value = 0.22;
     this.debris.mat.uniforms.lightBoost.value = 0.25;
-    this.bloodP.mat.uniforms.lightBoost.value = 0.4;
+    this.bloodP.mat.uniforms.lightBoost.value = 0.5;
     this.sparks.mat.uniforms.lightBoost.value = 2.5;
     this.fire.mat.uniforms.lightBoost.value = 1.5;
     // Muendungsblitz (im verkleinerten Raum der Ego-Waffe) + Lichtblitz in der Welt
@@ -333,9 +334,9 @@ export class Effects {
     s.add(this.holes);
     this.holeN = 0;
     this._hm = new THREE.Matrix4();
-    this.bloodMat = new THREE.MeshStandardMaterial({ map: this.tex.blood, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: 0.4 });
     this.scorchMat = new THREE.MeshBasicMaterial({ map: this.tex.scorch, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
     this.decalGeo = new THREE.PlaneGeometry(1, 1);
+    this.gore = new Blood(this);
     // Huelsen
     this.casings = [];
     this.casingGeo = new THREE.CylinderGeometry(1, 1, 1, 10);
@@ -544,7 +545,7 @@ export class Effects {
     this.holes.instanceMatrix.needsUpdate = true;
     this.holes.count = Math.min(400, this.holeN);
   }
-  bloodDecal(point, normal, size = null) { this._decal(point, normal, size || 0.35 + Math.random() * 0.4, this.bloodMat, null); }
+  bloodDecal(point, normal, dist = 1, k = 1) { this.gore.wall(point, normal, dist, k); }
 
   _decal(point, normal, size, mat, obj) {
     const m = new THREE.Mesh(this.decalGeo, mat);
@@ -559,37 +560,8 @@ export class Effects {
     if (this.decals.length > (this.turbo ? 40 : 220)) { const old = this.decals.shift(); old.removeFromParent(); if (old.geometry !== this.decalGeo) old.geometry.dispose(); }
   }
 
-  blood(point, dir, strength = 1) {
-    const rnd = (a, b) => a + Math.random() * (b - a);
-    // feiner Nebel
-    for (let i = 0; i < 4 * strength; i++) {
-      this.dust.emit(point, dir.clone().multiplyScalar(rnd(0.3, 0.9)).add(new THREE.Vector3(rnd(-0.2, 0.2), rnd(0, 0.3), rnd(-0.2, 0.2))), { life: rnd(0.5, 0.9), size0: 0.06, size1: rnd(0.3, 0.5), color: [0.3, 0.02, 0.02], alpha: 0.45 });
-    }
-    // Tropfen, die herunterfallen
-    for (let i = 0; i < 18 * strength; i++) {
-      const v = dir.clone().multiplyScalar(rnd(1, 3.5)).add(new THREE.Vector3(rnd(-0.9, 0.9), rnd(0, 1.6), rnd(-0.9, 0.9)));
-      this.bloodP.emit(point, v, { life: rnd(0.4, 0.9), size0: rnd(0.012, 0.03), size1: 0.01, color: [0.28, 0.01, 0.01], alpha: 0.95 });
-    }
-    // Spritzer auf dem Boden darunter
-    const r = this.game.physics.ray(point, new THREE.Vector3(dir.x * 0.4, -1, dir.z * 0.4).normalize(), 2.4, { filter: 1 });
-    if (r) this.bloodDecal(r.point, r.normal, 0.25 + Math.random() * 0.3);
-  }
-
-  // Blutlache unter einer Leiche, waechst langsam
-  bloodPool(pos) {
-    const r = this.game.physics.ray(pos.clone().add(new THREE.Vector3(0, 0.5, 0)), new THREE.Vector3(0, -1, 0), 2, { filter: 1 });
-    if (!r) return;
-    this.pools = this.pools || [];
-    if (this.pools.length >= 10) { const o = this.pools.shift(); o.mesh.removeFromParent(); }
-    const m = new THREE.Mesh(this.decalGeo, this.poolMat || (this.poolMat = new THREE.MeshStandardMaterial({ map: this.tex.blood, color: 0x6a0606, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, roughness: 0.15, metalness: 0 })));
-    m.position.copy(r.point).addScaledVector(r.normal, 0.003);
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), r.normal);
-    m.rotateZ(Math.random() * 6.28);
-    m.scale.setScalar(0.05);
-    m.receiveShadow = true;
-    this.game.engine.scene.add(m);
-    this.pools.push({ mesh: m, t: 0, size: 0.9 + Math.random() * 0.5 });
-  }
+  blood(point, dir, strength = 1) { this.gore.hit(point, dir, strength); }
+  bloodPool(pos) { this.gore.puddle(pos); }
 
   explosion(pos) {
     if (this.game.dust) this.game.dust.push(pos, 7, 4);
@@ -660,10 +632,9 @@ export class Effects {
     this.explosion(V);
     this._chunks(V, 1);
     this.bloodPool(new THREE.Vector3(0, 0.2, 60));
-    if (!this.poolMat) this.poolMat = new THREE.MeshStandardMaterial({ map: this.tex.blood, color: 0x6a0606, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, roughness: 0.15, metalness: 0 });
     const add = (mat, geo) => group.add(new THREE.Mesh(geo || this.decalGeo, mat));
     add(this.chunkMat, this.chunkGeo);
-    add(this.poolMat || this.bloodMat);
+    for (const m of this.gore.mats) add(m);
     add(this.holeMatSingle || (this.holeMatSingle = new THREE.MeshStandardMaterial({ map: this.tex.holes, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: 0.85 })));
     add(this.scorchMat);
     if (this.boomFlash) { this.boomFlash.visible = true; }
@@ -724,7 +695,7 @@ export class Effects {
       r.material.opacity = Math.max(0, 0.35 * (1 - k));
       if (k >= 1) r.visible = false;
     }
-    if (this.pools) for (const p of this.pools) { if (p.t < 8) { p.t += dt; p.mesh.scale.setScalar(0.05 + (p.size - 0.05) * (1 - Math.exp(-p.t * 0.45))); } }
+    this.gore.update(dt);
     if (this.chunkList) {
       for (const c of this.chunkList) c.t += dt;
       while (this.chunkList.length && this.chunkList[0].t > 9) { const old = this.chunkList.shift(); this.game.physics.removeBody(old.body); old.mesh.removeFromParent(); }

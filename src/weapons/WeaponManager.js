@@ -523,6 +523,7 @@ export class WeaponManager {
     vm.magMeshes = res.placed.filter((m) => m.userData.role === 'mag' || m.userData.role === 'mag2');
     vm.dropMag = res.dropMag; vm.dropSize = res.dropSize;
     vm.rigPerM = fit.k;
+    vm.rigFrame = F;      // Achsen des Rigs (fuer Verschluss-/Magazinbewegung beim Nachladen, ReloadStyles.js)
     const data = { ...W[id] };
     if (tune.adsDist) data.adsDistance = tune.adsDist;
     const f = new Firearm(this, id, vm, data, { idle: 'idle', walk: 'walk', run: 'run', fire: 'fire', reload: 'reload', reloadAlt: 'reload_var2', reloadEmpty: 'reload_empty', draw: 'draw' });
@@ -814,7 +815,7 @@ export class WeaponManager {
     g.fx.blood(p, G.dir.clone(), 0.8);
     g.audio.play('impact_flesh', { pos: p, volume: 0.9, maxDist: 60, reverb: 0.1 });
     const behind = g.physics.ray(p.clone().addScaledVector(G.dir, 0.3), G.dir, 3);
-    if (behind) g.fx.bloodDecal(behind.point, behind.normal);
+    if (behind) g.fx.bloodDecal(behind.point, behind.normal, behind.distance, part === 'head' ? 1.35 : 1);
   }
 
   hitscan(o, d, data, id, rangeIn) {
@@ -848,7 +849,7 @@ export class WeaponManager {
     g.audio.play('impact_flesh', { pos: e.point, volume: 0.9, maxDist: 60, reverb: 0.1 });
     // Blut an der Wand dahinter
     const behind = g.physics.ray(e.point.clone().addScaledVector(d, 0.3), d, 3);
-    if (behind) g.fx.bloodDecal(behind.point, behind.normal);
+    if (behind) g.fx.bloodDecal(behind.point, behind.normal, behind.distance);
   }
 
   _hitSurface(h, d, data, id, energy) {
