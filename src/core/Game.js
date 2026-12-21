@@ -15,6 +15,9 @@ import { GrenadeSystem } from '../weapons/Grenade.js';
 import { Flashlight } from '../weapons/Flashlight.js';
 import { Hud } from '../ui/Hud.js';
 import { Menu } from '../ui/Menu.js';
+import WD from '../data/weapons.json' with { type: 'json' };
+import { MenuScene } from '../ui/MenuScene.js';
+import { KillCam } from '../net/KillCam.js';
 import { MapView } from '../ui/MapView.js';
 import { AirDust } from '../fx/AirDust.js';
 import { Turbo } from '../render/Turbo.js';
@@ -24,7 +27,7 @@ import { DroneSystem } from '../weapons/Drone.js';
 import { DRONE_FLAG } from '../shared/drones.js';
 import { Net } from '../net/Net.js';
 import { Avatars } from '../net/Avatars.js';
-import { MODES, WEAPON_IDS, TEAM_NAME } from '../shared/Room.js';
+import { MODES, WEAPON_IDS, TEAM_NAME, PLAYER_COLORS } from '../shared/Room.js';
 import { getMap } from '../shared/maps/index.js';
 
 // Spielablauf fuer den Mehrspieler: Laden, Serverwahl, Spawnen, Sterben, Zuschauen, Runden.
@@ -141,6 +144,8 @@ export class Game {
       if (this.fx.chunkList) this.fx.chunkList.length = 0;
       this.fx.pools?.forEach((p) => p.mesh.removeFromParent());
       if (this.fx.pools) this.fx.pools.length = 0;
+      this.menuScene = new MenuScene(this);
+      this.killcam = new KillCam(this);
       this.state = 'menu';
       this.menu.ready();
       this.engine.renderer.setAnimationLoop(() => this.frame());
@@ -246,6 +251,7 @@ export class Game {
       return;
     }
     this.menu.hideAll();
+    this.menuScene?.leave();
     this.hud.show(true);
     if (this.state === 'menu') this.state = 'dead';
     this.input.lock();                                   // sofort, solange der Klick noch frisch ist
@@ -266,6 +272,7 @@ export class Game {
   leave() {
     if (this.mapView) this.mapView.toggle(false);
     this.net.close();
+    this.killcam?.stop();
     this.avatars.clear();
     this.grenades.clear();
     this.drone.clear();
@@ -353,6 +360,7 @@ export class Game {
       else this.avatars.get(id).spawn(new THREE.Vector3(x, y, z), yaw);
     } else if (k === 'shot') {
       const [, id, w, ox, oy, oz, ex, ey, ez, , leise] = ev;
+      this.killcam?.shot(ev);
       if (id === n.myId) return;
       if (!this.mode?.teams || this.avatars.info.get(id)?.team !== this.myTeam) this.hud.shotSeen?.(id, !!leise);
       this.level.noise(new THREE.Vector3(ox, oy, oz), leise ? 8 : 25);
@@ -385,6 +393,7 @@ export class Game {
         this.streak = 0; this.streaks = []; this.hud.streakUsed?.('all');
         const row = this.net.meta?.list?.find((x) => x[0] === killer);
         this.hud.death?.({ name: this.killerName, farbe: row ? row[11] : null, waffe: wid, dist, head: !!head, hp: this.net.latest?.(killer)?.[10] });
+        this.killcam?.death({ killer, name: this.killerName, col: row ? PLAYER_COLORS[row[11]] : null, waffe: wid, wname: WD[wid]?.name, head: !!head, drone: !!(flags & DRONE_FLAG), hp: this.net.latest?.(killer)?.[10] });
       } else {
         const a = this.avatars.map.get(vic);
         if (a) a.die(kp ? a.pos.clone().sub(kp) : null, wid, !!head);
@@ -449,6 +458,7 @@ export class Game {
   }
 
   _respawnMe(pos, yaw, sp) {
+    this.killcam?.stop();
     this.mySp = sp;
     this.player.respawnAt(pos, yaw);
     this._applyLoadout().then(() => { this.weapons.refill(); });
@@ -491,7 +501,7 @@ export class Game {
   onPlayerDeath() {
     this.state = 'dead';
     this.audio.play('bodyfall', { volume: 0.6 });
-    setTimeout(() => { if (this.state === 'dead') this.hud.fade(true); setTimeout(() => this.hud.fade(false), 700); }, 1800);
+    setTimeout(() => { if (this.killcam?.pending) return; if (this.state === 'dead') this.hud.fade(true); setTimeout(() => this.hud.fade(false), 700); }, 1800);
   }
 
   hitStop(t) { this.hitStopUntil = performance.now() / 1000 + t; }
@@ -610,7 +620,7 @@ export class Game {
       this.avatars.postPhysics();
       this.player.update(dt, alpha);
       this.body.update(dt);
-      this.weapons.update(dt);
+      if (!this.killcam.on) this.weapons.update(dt);
       this.drone.update(real);                  // setzt im Flug die Kamera
       this.engine.updateFrustum();
       this.avatars.update(dt);
@@ -621,22 +631,18 @@ export class Game {
       this.level.update(dt, this.time);
       this.level.followShadow(this.player.renderFeet);
       this.flashlight.update(dt);
-      const speccing = this._spectate();
-      if (this.weapons.current) this.weapons.current.vm.group.visible = !speccing && !this.player.dead && !this.drone.active;
+      const kc = this.killcam.update(real);
+      const speccing = kc || (!this.killcam.pending && this._spectate());
+      if (this.weapons.current && this.weapons.current !== this.killcam.vmF) this.weapons.current.vm.group.visible = !speccing && !this.player.dead && !this.drone.active;
       const indoor = this.level.isIndoor(this.engine.camera.position) ? 1 : 0;
       if (indoor !== this.audio.indoor) this.audio.setIndoor(indoor);
       this.audio.updateListener(this.engine.camera);
       this._sendState(sim);
       this.hud.update(real);
     } else {
-      // Menue: langsame Kamerafahrt um die Ruine
-      this.menuT += real;
-      const t = this.menuT * 0.04;
+      // Menue: Soldat bzw. Waffe auf der Karte, Kamera faehrt je nach Seite mit
       const cam = this.engine.camera;
-      const ms = this.level.M.MAP_SIZE;
-      const hof = this.level.mapId === 'hof';
-      cam.position.set(Math.sin(t) * ms.w * (hof ? 0.38 : 0.5), (hof ? 11 : 7) + Math.sin(t * 0.7) * 1.5, Math.cos(t) * ms.d * (hof ? 0.4 : 0.54));
-      cam.lookAt(0, 2, 0);
+      this.menuScene.update(real);
       this.physics.step(real);
       this.fx.update(real);
       if (this.dust) this.dust.update(real);

@@ -215,7 +215,7 @@ export class Net {
       for (const e of m.e) map.set(e[0], e);
       this.drones = m.d || [];
       this.snaps.push({ T: m.T, map, d: m.d, dt: dtS });
-      while (this.snaps.length > 40) this.snaps.shift();
+      while (this.snaps.length > 110) this.snaps.shift();
       if (m.ev && this.handlers.event) for (const ev of m.ev) { try { this.handlers.event(ev); } catch (e) { console.error(e); } }
       if (this.handlers.snap) this.handlers.snap(m);
       return;

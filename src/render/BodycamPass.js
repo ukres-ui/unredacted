@@ -133,7 +133,8 @@ const BodycamShader = {
         vec2 bp = (floor(gl_FragCoord.xy / 8.0) * 8.0 + 4.0) / uRes;
         vec3 bc = texture2D(tDiffuse, bp).rgb;
         float bl = dot(bc, vec3(0.2126, 0.7152, 0.0722));
-        vec3 chromaBlock = bc - vec3(bl);
+        // Farbe des Blocks passend zur eigenen Helligkeit: sonst laufen helle Orangetoene als rote Kloetzchen in dunkle Stellen
+        vec3 chromaBlock = (bc - vec3(bl)) * min(1.0, lum / max(float(bl), 1e-3));
         float kd = 0.16 * (1.0 - smoothstep(0.02, 0.3, lum)) * (1.0 - clamp(uKick * 2.0, 0.0, 1.0));
         col = mix(col, vec3(lum) + chromaBlock, kd);
       }

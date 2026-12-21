@@ -430,3 +430,11 @@ Wo dieser Abschnitt älteren Abschnitten widerspricht, gilt dieser. Bauplan mit 
 
 **Prüfen ohne Spielstart:** `node tools/test_room.mjs`, `test_net.mjs`, `test_mover.mjs`, `test_drone.mjs`, `test_life.mjs <karte>`, `check_map.mjs <karte>`.
 **Prüfen mit Spielstart:** `node tools/bench_weak_pc.mjs <url> <stufe> <bild.jpg> <b> <h> [--gpu]`, dazu die Umgebungsvariablen `POSEN`, `SCHRITTE`, `PROFIL`, `EVAL`. Liegt `tools/SPIEL_GESPERRT`, startet nichts.
+
+## 19. Menü, Anzeige und Kill-Cam (21.12.2026)
+- **Aussehen:** Schwarz, Blau (`--mark`), Weiß; Schriften Quantico (Titel, Zahlen) und Saira Semi Condensed (Text), beide OFL.
+- **`src/ui/Menu.js`** Reiter oben (`_navItems`), Seiten `play` (Bildkarten `.mcard`), `servers`, `train`, `gear`, `career`, `friends`, `settings`, `guide`, `credits`. `playMode(modus)` sucht den vollsten passenden Server, sonst offline. Bilder: `public/assets/ui/modes/*.jpg`.
+- **`src/ui/MenuScene.js`** Soldat und drehbare 3D-Waffe hinter dem Menü. Standplatz je Karte in `SPOT` (Weltkoordinaten, neben einer Laterne), Kamera je Seite in `SEITE`. `leave()` räumt beim Beitreten auf.
+- **`src/net/KillCam.js`** `death()` plant, `update()` übernimmt die Kamera, `sample()` liest die alten Bilder aus `net.snaps` (Vorrat 110). `shot()` merkt sich Schüsse. Einstellung `killcam`.
+- **`src/ui/Hud.js`** Einstellung `hudFade`: `#ammo`, `#streaks`, `#vit` bekommen die Klasse `away`, wenn nichts passiert.
+- Das Lichtraster in `Turbo.js` ist HalfFloat. Mit 8 Bit blieb im Dunkeln nur Rot übrig (rote Flecken).

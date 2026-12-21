@@ -61,33 +61,33 @@ export class LoadoutView {
     }).join('');
     const xpIn = p.weaponXpInLevel(id), xpNeed = p.weaponXpForLevel(id);
     this.root.innerHTML = `
-      <div class="gear-head"><div><h2>Ausrüstung</h2>
-        <p class="lead">${this.pause ? 'Änderungen gelten ab deinem nächsten Leben.' : 'Wähle deine Waffen. Jede Waffe wird mit Abschüssen besser und schaltet Aufsätze und Tarnungen frei.'}</p></div></div>
-      <div class="gear-tabs" role="tablist">
-        <button role="tab" data-slot="primary" aria-selected="${this.slot === 'primary'}">Hauptwaffe<small>${esc(WD[L.primary].name)}</small></button>
-        <button role="tab" data-slot="secondary" aria-selected="${this.slot === 'secondary'}">Zweitwaffe<small>${esc(WD[L.secondary].name)}</small></button>
-      </div>
-      <div class="gear-body">
-        <ul class="wlist" role="listbox" aria-label="Waffen">${this.ids.map(tile).join('')}</ul>
-        <div class="wdetail">
-          <div>
-            <div class="wshow"><div class="pic">${weaponImg(id)}</div>
-              <h4>${esc(w.name)}</h4><div class="kl">${esc(w.klass || '')} · ${esc(w.caliber || '')}</div>
-              <p>${esc(w.desc || '')}</p>
-              <div class="stats">${st ? Object.entries(st).map(([k, v]) => bar(k, v)).join('') : ''}</div>
-            </div>
-            <div class="btn-row"><button class="btn primary" id="gear-eq" ${locked || equipped ? 'disabled' : ''}>${locked ? `Frei ab Spielerstufe ${w.unlock}` : equipped ? 'Ausgerüstet' : (this.slot === 'primary' ? 'Als Hauptwaffe wählen' : 'Als Zweitwaffe wählen')}</button></div>
+      <div class="g3${this.pause ? ' flat' : ''}">
+        <div class="g-left"><h2>Ausrüstung</h2>
+          <div class="gear-tabs" role="tablist">
+            <button role="tab" data-slot="primary" aria-selected="${this.slot === 'primary'}">Hauptwaffe</button>
+            <button role="tab" data-slot="secondary" aria-selected="${this.slot === 'secondary'}">Zweitwaffe</button>
           </div>
-          <div class="wopts">
-            <div class="wlv"><h5>Waffenstufe</h5>
-              <div class="r"><b>${wl}</b><span>${wl >= MAX_WEAPON_LEVEL ? 'Höchste Stufe' : `${fmt(xpIn)} / ${fmt(xpNeed)} XP`}</span></div>
-              <div class="xpbar"><i style="width:${wl >= MAX_WEAPON_LEVEL ? 100 : Math.round(xpIn / Math.max(1, xpNeed) * 100)}%"></i></div>
-              <div class="nx">${nx ? `Stufe ${nx.at}: ${esc(nx.label || 'weiter')}` : 'Alles freigeschaltet.'}</div></div>
-            <h5>Aufsätze</h5><div class="atts">${atts}</div>
-            <h5>Tarnung</h5><div class="camos">${camos}</div>
-          </div>
+          <ul class="wlist" role="listbox" aria-label="Waffen">${this.ids.map(tile).join('')}</ul>
+          ${this.pause ? '<p class="note">Gilt ab deinem nächsten Leben.</p>' : ''}</div>
+        <div class="g-mid"><div class="wstage" title="Mit der Maus drehen">${this.pause ? weaponImg(id) : ''}</div>
+          <div class="winfo"><h4>${esc(w.name)}</h4><div class="kl">${esc(w.klass || '')}, ${esc(w.caliber || '')}</div><p>${esc(w.desc || '')}</p>
+            <div class="stats">${st ? Object.entries(st).map(([k, v]) => bar(k, v)).join('') : ''}</div>
+            <button class="btn primary big" id="gear-eq" ${locked || equipped ? 'disabled' : ''}>${locked ? `Frei ab Stufe ${w.unlock}` : equipped ? 'Ausgerüstet' : (this.slot === 'primary' ? 'Als Hauptwaffe wählen' : 'Als Zweitwaffe wählen')}</button></div></div>
+        <div class="g-right wopts">
+          <div class="wlv"><h5>Waffenstufe ${wl}</h5>
+            <div class="xpbar"><i style="width:${wl >= MAX_WEAPON_LEVEL ? 100 : Math.round(xpIn / Math.max(1, xpNeed) * 100)}%"></i></div>
+            <div class="nx"><span>${nx ? `Stufe ${nx.at}: ${esc(nx.label || 'weiter')}` : 'Alles freigeschaltet'}</span><span>${wl >= MAX_WEAPON_LEVEL ? 'Höchste Stufe' : `${fmt(xpIn)} / ${fmt(xpNeed)} XP`}</span></div></div>
+          <h5>Aufsätze</h5><div class="atts">${atts}</div>
+          <h5>Tarnung</h5><div class="camos">${camos}</div>
         </div>
       </div>`;
+    // die Waffe selbst hängt als 3D-Modell in der Szene dahinter
+    const ms = this.menu.game.menuScene;
+    if (!this.pause && ms) ms.showWeapon(id, (L.att && L.att[id]) | 0, L.camo[id] || 'none');
+    const stg = this.root.querySelector('.wstage');
+    if (stg && ms) stg.onpointerdown = () => ms.startDrag();
+    if (this.lastId === id) this.root.firstElementChild.classList.add('still');       // gleiche Waffe: Balken nicht noch einmal wachsen lassen
+    this.lastId = id;
     this._bind();
     if (focusSel) { const el = this.root.querySelector(focusSel); if (el) el.focus(); }
   }

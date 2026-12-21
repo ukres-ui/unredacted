@@ -161,7 +161,7 @@ export class Avatar {
       const s = _v2.x || 0.01;                              // Knochen-Massstab (Armature in cm)
       const len = child.position.length();
       const m = new THREE.Mesh(bandGeo, this.bandMat);
-      const r = 0.1 / s, h = 0.05 / s;
+      const r = 0.076 / s, h = 0.05 / s;
       m.scale.set(r, h, r);
       m.position.copy(child.position).multiplyScalar(0.5);
       m.quaternion.setFromUnitVectors(UP, _v3.copy(child.position).normalize());
@@ -818,7 +818,7 @@ export class Avatars {
     for (const [id, a] of this.map) {
       if (id === net.myId) continue;
       if (a.alive || !a.dead) {
-        const s = net.sample(id);
+        const kc = this.game.killcam, s = kc && kc.on ? kc.sample(id) : net.sample(id);
         if (s && (a.alive || net.latest(id))) a.applySample(s, dt);
       }
       a.update(dt);

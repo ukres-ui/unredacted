@@ -78,7 +78,7 @@ export class MiniMap {
     const lim = S * 0.5 - 6;
     // Ziele und Punkte
     const m = g.hud && g.hud.m;
-    ctx.font = `700 ${Math.round(S * 0.075)}px Geist, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `700 ${Math.round(S * 0.075)}px Quantico, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const clampPt = (x, y) => { const r = Math.hypot(x, y); if (r <= lim) return [x, y, false]; return [x * lim / r, y * lim / r, true]; };
     const label = (txt, x, y, col, filled) => {
       const [cx, cy, edge] = clampPt(x, y);
@@ -94,7 +94,7 @@ export class MiniMap {
         label(dp.id, px(dp.p[0]), pz(dp.p[2]), mine ? '#8db4d3' : theirs ? '#d49c82' : '#c9c5b5', !!dp.o);
       }
     } else if (m && m.mode === 'rounds' && M.OBJECTIVES) {
-      for (const o of M.OBJECTIVES) label(o.id, px((o.min[0] + o.max[0]) / 2), pz((o.min[2] + o.max[2]) / 2), '#e8cb4a', false);
+      for (const o of M.OBJECTIVES) label(o.id, px((o.min[0] + o.max[0]) / 2), pz((o.min[2] + o.max[2]) / 2), '#4c9dff', false);
     }
     // Mitspieler und Gegner
     const t = now;
@@ -111,7 +111,7 @@ export class MiniMap {
       if (kind === 'foe') { ctx.moveTo(0, -r * 1.35); ctx.lineTo(r * 1.2, 0); ctx.lineTo(0, r * 1.35); ctx.lineTo(-r * 1.2, 0); ctx.closePath(); }
       else ctx.arc(0, 0, r, 0, 6.2832);
       ctx.fill(); ctx.stroke();
-      if (Math.abs(dy) > 2.2) { ctx.fillStyle = '#000'; ctx.font = `800 ${Math.round(S * 0.06)}px Geist, sans-serif`; ctx.fillText(dy > 0 ? '+' : '–', 0, 0.5); }
+      if (Math.abs(dy) > 2.2) { ctx.fillStyle = '#000'; ctx.font = `800 ${Math.round(S * 0.06)}px Quantico, sans-serif`; ctx.fillText(dy > 0 ? '+' : '–', 0, 0.5); }
       ctx.restore();
     };
     const info = (id) => { const row = m && m.list && m.list.find((e) => e[0] === id); return row; };
@@ -138,9 +138,9 @@ export class MiniMap {
     ctx.save(); ctx.translate(S / 2, S / 2); ctx.rotate(rot);
     ctx.translate(0, -(S / 2 - S * 0.07)); ctx.rotate(-rot);
     ctx.fillStyle = 'rgba(6,8,7,0.75)'; ctx.fillRect(-S * 0.05, -S * 0.05, S * 0.1, S * 0.1);
-    ctx.fillStyle = '#e8cb4a'; ctx.font = `800 ${Math.round(S * 0.075)}px Geist, sans-serif`; ctx.fillText('N', 0, 1);
+    ctx.fillStyle = '#4c9dff'; ctx.font = `800 ${Math.round(S * 0.075)}px Quantico, sans-serif`; ctx.fillText('N', 0, 1);
     ctx.restore();
     // Aufklärer-Rand
-    if (uav) { ctx.strokeStyle = 'rgba(232,203,74,0.8)'; ctx.lineWidth = 3; ctx.strokeRect(1.5, 1.5, S - 3, S - 3); }
+    if (uav) { ctx.strokeStyle = 'rgba(76,157,255,0.8)'; ctx.lineWidth = 3; ctx.strokeRect(1.5, 1.5, S - 3, S - 3); }
   }
 }

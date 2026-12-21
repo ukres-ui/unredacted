@@ -9,8 +9,8 @@ import { rankBadge } from './icons.js';
 import { LoadoutView, fmt } from './Loadout.js';
 import { renderCareer } from './Career.js';
 
-// Hauptmenü und Pausemenü: ein Gerüst. Links das Dock (Name, Auswahl, Spielerkarte), rechts das Aktenblatt.
-// Bedienbar mit Maus und Tastatur (Pfeile im Dock, Tab, Enter, Esc).
+// Hauptmenü und Pausemenü: ein Gerüst. Oben die Reiter, links der Inhalt, rechts steht die Figur im Bild (MenuScene.js), unten rechts die Spielerkarte.
+// Bedienbar mit Maus und Tastatur (Pfeile links/rechts in den Reitern, Tab, Enter, Esc).
 const { SERVERS, MODES } = ROOM;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -18,7 +18,7 @@ const pad = (n) => String(n).padStart(2, '0');
 const asset = (p) => { try { return new URL('assets/ui/' + p, document.baseURI).href; } catch (e) { return 'assets/ui/' + p; } };
 
 // Standardwerte neuer Einstellungen, solange Settings.js sie noch nicht kennt
-const FALLBACK = { crosshair: true, minimap: true, nameTags: true, showFps: false, adsSensitivity: 1, adsToggle: false, renderScale: 1 };
+const FALLBACK = { crosshair: true, minimap: true, nameTags: true, showFps: false, adsSensitivity: 1, adsToggle: false, renderScale: 1, hudFade: true, killcam: true };
 const MODE_TEXT = {
   rounds: 'Ein Leben pro Runde. Angreifer sichern Ziel A oder B, Verteidiger halten dagegen. Sieg bei 7 Runden.',
   tdm: 'Zwei Teams, Wiedereinstieg nach 4 Sekunden. Wer zuerst 50 Abschüsse hat, gewinnt.',
@@ -26,6 +26,7 @@ const MODE_TEXT = {
   dom: 'Drei Punkte A, B und C halten. Das erste Team mit 150 Punkten gewinnt.',
   gun: 'Jeder Abschuss bringt dir die nächste Waffe. Wer zuletzt mit dem Messer trifft, gewinnt.',
 };
+const SHORT = { tdm: 'Zwei Teams, 50 Abschüsse', dom: 'A, B und C halten', rounds: 'Ein Leben pro Runde', ffa: 'Allein gegen alle', gun: 'Jeder Abschuss eine neue Waffe' };
 const modeName = (m) => (MODES[m] && MODES[m].name) || m;
 
 const CREDITS = `
@@ -61,7 +62,7 @@ const CREDITS = `
 <h3>Ton</h3>
 <p>Alle Geräusche: freesound.org, Lizenz CC0 (u. a. serøutōnin--deprivəd, qubodup, unfa, florianreichelt, morganpurkis, GrayJoy, Kinoton, Nox_Sound, leonelmail). Raumhall: Tim_Verberne, newlocknew (CC0). Vollständige Liste: CREDITS.md</p>
 <h3>Schrift</h3>
-<p>Geist und Geist Mono (Vercel), SIL Open Font License 1.1, lokal eingebunden.</p>
+<p>Quantico (Matthew Desmond) und Saira Semi Condensed (Omnibus-Type), SIL Open Font License 1.1, lokal eingebunden.</p>
 <h3>Technik</h3>
 <p>three.js (MIT), Rapier (Apache 2.0), Vite (MIT), Cloudflare Workers + Durable Objects (Server)</p>`;
 
@@ -100,34 +101,52 @@ export class Menu {
     this.root.innerHTML = `
       <div class="scrim"></div>
       <header class="topbar">
-        <div class="rec"><i class="dot"></i><span>REC</span><time id="m-time">--:--:--</time><span id="m-date"></span></div>
+        <div class="wm" aria-label="UNREDACTED"><span class="un">UN</span><span class="rd">REDACTED</span></div>
+        <nav class="nav" id="nav" aria-label="Hauptauswahl"></nav>
         <div class="conn" id="m-conn"></div>
       </header>
-      <aside class="dock">
-        <div class="wm-wrap"><small>Beweismittel 17-0412-B</small><div class="wm" aria-label="UNREDACTED"><span class="un">UN</span><span class="rd">REDACTED</span></div></div>
-        <nav class="nav" id="nav" aria-label="Hauptauswahl"></nav>
-        <div class="idcard" id="idcard">
-          <span id="id-badge"></span>
-          <label for="name">Dein Name</label>
-          <input id="name" maxlength="16" spellcheck="false" autocomplete="off">
-          <div class="rk" id="id-rank"></div>
-          <div class="xpbar" style="grid-column:2"><i id="id-xp"></i></div>
-          <div class="xpl" id="id-xpl"></div>
-        </div>
-      </aside>
       <main class="stage" id="stage">
         <div class="load" id="load-wrap"><div class="l1" id="load-label">Aufnahme wird geladen …</div><div class="lb"><i id="load-fill"></i></div></div>
         <section class="view" id="view" tabindex="-1" aria-live="polite"></section>
       </main>
-      <footer class="keys"><span><kbd>↑</kbd> <kbd>↓</kbd> Auswahl</span><span><kbd>Enter</kbd> bestätigen</span><span><kbd>Tab</kbd> weiter</span><span><kbd>Esc</kbd> zurück zur Auswahl</span></footer>`;
+      <aside class="idcard" id="idcard">
+        <span id="id-badge"></span>
+        <div class="idm"><input id="name" aria-label="Dein Name" maxlength="16" spellcheck="false" autocomplete="off">
+          <div class="rk" id="id-rank"></div>
+          <div class="xpbar"><i id="id-xp"></i></div>
+          <div class="xpl" id="id-xpl"></div></div>
+      </aside>
+      <footer class="keys"><span><kbd>←</kbd> <kbd>→</kbd> Reiter</span><span><kbd>Enter</kbd> bestätigen</span><span><kbd>Esc</kbd> zurück</span><button class="lnk" id="btn-credits">Quellen und Dank</button></footer>`;
+    $('btn-credits').onclick = () => { if (this.ready_) this.open('credits'); };
     const nm = $('name');
     nm.value = localStorage.getItem('unredacted.name') || 'Spieler' + Math.floor(100 + Math.random() * 900);
     nm.onchange = () => { localStorage.setItem('unredacted.name', nm.value.trim().slice(0, 16)); };
     $('idcard').addEventListener('click', (e) => { if (e.target.id !== 'name' && this.mode === 'menu' && this.ready_) this.open('career'); });
+    // kleiner Tick beim Klicken, leiser beim Drüberfahren
+    this.root.addEventListener('pointerdown', (e) => { if (e.target.closest('button:not(:disabled), select, input[type=checkbox]')) this._tick(1); });
+    this.root.addEventListener('pointerover', (e) => { const b = e.target.closest('button:not(:disabled)'); if (b && b !== this._hov) this._tick(0.35); this._hov = b; });
+    addEventListener('resize', () => this._ink());
     $('nav').addEventListener('keydown', (e) => this._navKeys(e));
     $('view').addEventListener('keydown', (e) => { if (e.key === 'Escape' && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) { const c = $('nav').querySelector('[aria-current="page"]') || $('nav').querySelector('button'); if (c) { c.focus(); e.stopPropagation(); } } });
     this.progressData.on((ev) => { if (ev === 'level' || ev === 'reset') this._card(); });
     this._card();
+  }
+
+  // Klick-Geräusch aus dem Synthesizer (keine Datei nötig)
+  _tick(v) {
+    const a = this.game.audio, c = a && a.ctx;
+    if (!c || c.state !== 'running') return;
+    const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+    o.type = 'square'; o.frequency.setValueAtTime(v > 0.5 ? 1500 : 2300, t); o.frequency.exponentialRampToValueAtTime(420, t + 0.03);
+    g.gain.setValueAtTime(0.028 * v * (this.game.settings.get('volume') ?? 1), t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+    o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.05);
+  }
+  // Leuchtstrich unter dem gewählten Reiter gleitet zum neuen Platz
+  _ink() {
+    const n = $('nav'), i = n && n.querySelector('.ink'), b = n && n.querySelector('[aria-current="page"]');
+    if (!i) return;
+    if (!b) { i.style.opacity = 0; return; }
+    i.style.opacity = 1; i.style.width = b.offsetWidth + 'px'; i.style.transform = `translateX(${b.offsetLeft}px)`;
   }
 
   _navItems() {
@@ -141,25 +160,19 @@ export class Menu {
       ['leave', 'Server verlassen', '', 'action leave'],
     ].filter(Boolean);
     return [
-      ['play', 'Spielen', 'Server, Schnellstart, Training'],
-      ['gear', 'Ausrüstung', 'Waffen, Aufsätze, Tarnungen'],
-      ['career', 'Laufbahn', 'Stufe, Statistik, Aufträge'],
-      ['settings', 'Einstellungen', 'Grafik, Steuerung, Ton'],
-      ['friends', 'Mit Freunden', 'Privaten Raum öffnen'],
-      ['guide', 'Anleitung', 'Steuerung und Hilfe'],
-      ['credits', 'Quellen', 'Lizenzen und Dank'],
+      ['play', 'Spielen'], ['gear', 'Ausrüstung'], ['career', 'Laufbahn'], ['servers', 'Server'], ['friends', 'Freunde'], ['settings', 'Einstellungen'], ['guide', 'Anleitung'],
     ];
   }
   _buildNav() {
     const nav = $('nav');
-    nav.innerHTML = this._navItems().map(([id, t, sub, cls]) => `<button data-v="${id}" class="${cls || ''}">${t}${sub ? `<small>${sub}</small>` : ''}</button>`).join('');
+    nav.innerHTML = this._navItems().map(([id, t, , cls]) => `<button data-v="${id}" class="${cls || ''}">${t}</button>`).join('') + '<i class="ink"></i>';
     nav.querySelectorAll('button').forEach((b) => { b.onclick = (e) => this._navClick(b.dataset.v, e.detail === 0); });
   }
   _navKeys(e) {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
     const bs = [...$('nav').querySelectorAll('button:not(:disabled)')];
     const i = bs.indexOf(document.activeElement);
-    const n = e.key === 'Home' ? 0 : e.key === 'End' ? bs.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length;
+    const n = e.key === 'Home' ? 0 : e.key === 'End' ? bs.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + bs.length) % bs.length;
     e.preventDefault();
     bs[n].focus();
   }
@@ -178,7 +191,12 @@ export class Menu {
     $('nav').querySelectorAll('button').forEach((b) => { if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     const el = $('view');
     el.dataset.v = v;
-    const r = { play: () => this._viewPlay(el), gear: () => { this.gearView = new LoadoutView(this, el, this.mode === 'pause'); }, career: () => renderCareer(el, this.game),
+    this.root.dataset.v = v;
+    this.game.menuScene?.setView(v);
+    this._ink();
+    // Seitenwechsel: neu anstoßen, damit die Einblendung wieder läuft
+    el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
+    const r = { play: () => this._viewPlay(el), servers: () => this._viewServers(el), train: () => this._viewTrain(el), gear: () => { this.gearView = new LoadoutView(this, el, this.mode === 'pause'); }, career: () => renderCareer(el, this.game),
       settings: () => this._viewSettings(el), friends: () => this._viewFriends(el), guide: () => this._viewGuide(el), credits: () => { el.innerHTML = `<h2>Quellen und Lizenzen</h2><p class="lead">Danke an alle, deren Arbeit in UNREDACTED steckt.</p><div class="credits">${CREDITS}</div>`; }, paused: () => this._viewPaused(el) };
     (r[v] || r.play)();
     el.scrollTop = 0;
@@ -189,9 +207,7 @@ export class Menu {
   _clock() {
     if (this.root.classList.contains('hidden')) return;
     const t = new Date();
-    const a = $('m-time'), b = $('m-date');
-    if (a) a.textContent = `${pad(t.getHours())}:${pad(t.getMinutes())}:${pad(t.getSeconds())}`;
-    if (b) b.textContent = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+    if (this._ck !== t.getMinutes()) { this._ck = t.getMinutes(); this._ink(); }
   }
   _conn() {
     const c = $('m-conn');
@@ -202,8 +218,8 @@ export class Menu {
   }
   _card() {
     const p = this.progressData, rk = p.rank;
-    $('id-badge').outerHTML = `<span id="id-badge">${rankBadge(rk.tier, { size: 56 })}</span>`;
-    $('id-rank').innerHTML = `<b>${rk.name}</b><br>Stufe ${p.level}`;
+    $('id-badge').outerHTML = `<span id="id-badge">${rankBadge(rk.tier, { size: 60 })}</span>`;
+    $('id-rank').innerHTML = `<b>Stufe ${p.level}</b> ${rk.name}`;
     const max = p.level >= MAX_LEVEL;
     $('id-xp').style.width = (max ? 100 : Math.round(p.xpInLevel / Math.max(1, p.xpForLevel) * 100)) + '%';
     $('id-xpl').textContent = max ? 'Höchste Stufe' : `${fmt(p.xpInLevel)} / ${fmt(p.xpForLevel)} XP`;
@@ -281,39 +297,76 @@ export class Menu {
     this.online = r.online;
     this.list = r.list;
     if (!this.list.find((s) => s.id === this.sel)) this.sel = (this.list.find((s) => s.players < s.max) || this.list[0] || {}).id || null;
-    this.base = r.online ? 'Wähle einen Server. Server mit „ohne Bots“ sind nur für echte Spieler.'
+    this.base = r.online ? ''
       : 'Der Online-Server ist gerade nicht erreichbar. Du kannst trotzdem gegen Bots spielen: gleiche Regeln, gleiche Karten.';
     this._conn();
-    if (this.view === 'play') this._serverArea();
+    this._serverArea(); this._cards();
     this._show(this.base, false);
     this._invite();
   }
   _serverBots(s) { const d = SERVERS.find((x) => x.id === s.id); return !(d && d.bots === false); }
 
+  // Startseite: große Karten. Ein Klick sucht den passenden Server (oder startet offline gegen Bots)
   _viewPlay(el) {
-    const maps = MAP_IDS.map((id) => `<option value="${id}">${esc(getMap(id).NAME)}</option>`).join('');
-    const modes = Object.keys(MODES).map((id) => `<option value="${id}">${esc(modeName(id))}</option>`).join('');
+    const card = (id, t, sub, cls = '') => `<button class="mcard ${cls}" data-m="${id}" style="--img:url('${asset(`modes/${id}.jpg`)}')"><span class="ph"></span><span class="tx"><b>${t}</b><small>${sub}</small></span><span class="on" data-on="${id}"></span></button>`;
     el.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:20px"><div><h2>Spielen</h2>
-        <p class="lead">Spring direkt rein oder such dir einen Server aus.</p></div>
-        <button class="btn small" id="btn-refresh">Server aktualisieren</button></div>
       <div id="invite" class="hidden"></div>
-      <div class="playtop">
-        <button class="btn primary quick" id="btn-quick">Schnell spielen<small>Der Server mit den meisten Mitspielern, in dem noch Platz ist</small></button>
-        <div class="train"><div class="lb"><b>Training offline</b> gegen Bots, ohne Internet</div>
-          <select class="sel" id="tr-mode" aria-label="Spielmodus">${modes}</select>
-          <select class="sel" id="tr-map" aria-label="Karte">${maps}</select>
-          <button class="btn" id="btn-offline">Training starten</button></div>
+      <div class="cards">
+        ${card('quick', 'Schnell spielen', 'Der vollste Server, in dem noch Platz ist', 'hero')}
+        ${['tdm', 'dom', 'rounds', 'ffa', 'gun'].map((m) => card(m, esc(modeName(m)), esc(SHORT[m]))).join('')}
+        ${card('train', 'Training', 'Offline gegen Bots, Karte frei wählbar')}
       </div>
+      <div id="lobby-status" role="status"></div>`;
+    el.querySelectorAll('.mcard').forEach((b) => { b.onclick = () => { const m = b.dataset.m; if (m === 'quick') this.quick(); else if (m === 'train') this.open('train'); else this.playMode(m); }; });
+    this._cards();
+    if (this.lastMsg) this._show(this.lastMsg.t, this.lastMsg.warn); else this._show(this.base || 'Suche Server …');
+    this._invite();
+  }
+  // wie viele echte Spieler gerade in einem Modus sind
+  _cards() {
+    document.querySelectorAll('[data-on]').forEach((e) => {
+      const m = e.dataset.on, l = m === 'quick' ? this.list : this.list.filter((s) => s.mode === m);
+      const n = l.reduce((a, s) => a + (s.players || 0), 0);
+      e.textContent = this.online && m !== 'train' && n ? `${n} online` : '';
+    });
+  }
+  playMode(m) {
+    if (!this.online) return this.join(`offline:${m}:${this.game.level ? this.game.level.mapId : 'ruine'}`);
+    const here = this.game.level && this.game.level.mapId;
+    const l = this.list.filter((s) => s.mode === m && s.players < s.max && (this._serverBots(s) || s.players > 0));
+    // volle Server zuerst, bei Gleichstand die schon geladene Karte (kein Neuladen)
+    l.sort((a, b) => b.players - a.players || (b.map === here) - (a.map === here));
+    if (l[0]) this.join(l[0].id); else this.join(`offline:${m}:${here || 'ruine'}`);
+  }
+  _viewTrain(el) {
+    const last = this.game.level ? this.game.level.mapId : 'ruine';
+    let map = last, mode = localStorage.getItem('unredacted.trmode') || 'tdm';
+    if (!MODES[mode]) mode = 'tdm';
+    el.innerHTML = `<h2>Training</h2><p class="lead">Du gegen Bots, ohne Internet. Abschüsse zählen für deine Stufe.</p>
+      <h3>Karte</h3><div class="pick maps">${MAP_IDS.map((id) => `<button class="mcard" data-map="${id}" style="--img:url('${asset(`maps/${id}.png`)}')"><span class="ph"></span><span class="tx"><b>${esc(getMap(id).NAME)}</b>${id === last ? '<small>Schon geladen</small>' : ''}</span></button>`).join('')}</div>
+      <h3>Modus</h3><div class="pick modes">${Object.keys(MODES).map((id) => `<button class="btn" data-mode="${id}">${esc(modeName(id))}</button>`).join('')}</div>
+      <p class="note" id="tr-txt"></p>
+      <div class="btn-row"><button class="btn primary big" id="btn-offline">Training starten</button><button class="btn" id="tr-back">Zurück</button></div>
+      <div id="lobby-status" role="status"></div>`;
+    const mark = () => {
+      el.querySelectorAll('[data-map]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.map === map));
+      el.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+      $('tr-txt').textContent = MODE_TEXT[mode] || '';
+    };
+    el.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => { map = b.dataset.map; mark(); }; });
+    el.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { mode = b.dataset.mode; localStorage.setItem('unredacted.trmode', mode); mark(); }; });
+    $('btn-offline').onclick = () => this.join(`offline:${mode}:${map}`);
+    $('tr-back').onclick = () => this.open('play');
+    mark();
+  }
+  _viewServers(el) {
+    el.innerHTML = `
+      <div class="vh"><div><h2>Server</h2><p class="lead">Alle offenen Server. „Ohne Bots“ heißt: nur echte Spieler.</p></div>
+        <button class="btn small" id="btn-refresh">Aktualisieren</button></div>
+      <div id="invite" class="hidden"></div>
       <div id="lobby-status" role="status"></div>
       <div class="split"><div id="servers" role="listbox" aria-label="Serverliste"></div><aside class="brief" id="brief"></aside></div>`;
     $('btn-refresh').onclick = () => this.refresh();
-    $('btn-quick').onclick = () => this.quick();
-    const lastMap = this.game.level ? this.game.level.mapId : 'ruine';
-    $('tr-map').value = lastMap;
-    $('tr-mode').value = localStorage.getItem('unredacted.trmode') || 'rounds';
-    $('tr-mode').onchange = () => localStorage.setItem('unredacted.trmode', $('tr-mode').value);
-    $('btn-offline').onclick = () => this.join(`offline:${$('tr-mode').value}:${$('tr-map').value}`);
     this._serverArea();
     if (this.lastMsg) this._show(this.lastMsg.t, this.lastMsg.warn); else this._show(this.base || 'Suche Server …');
     this._invite();
@@ -395,7 +448,7 @@ export class Menu {
     this.note = '';
     const nm = $('name').value.trim().slice(0, 16) || 'Spieler';
     localStorage.setItem('unredacted.name', nm);
-    const lock = (v) => document.querySelectorAll('#servers .srv, #btn-offline, #btn-quick, #btn-join').forEach((b) => { b.disabled = v; });
+    const lock = (v) => document.querySelectorAll('#servers .srv, #btn-offline, #btn-join, .cards .mcard').forEach((b) => { b.disabled = v; });
     lock(true);
     try { await this.game.join(server, nm); } finally {
       this.joining = false;
@@ -415,7 +468,7 @@ export class Menu {
       <div class="row"><label for="fr-bots">Leere Plätze mit Bots auffüllen</label><div class="ctl"><input type="checkbox" id="fr-bots"></div></div>
       <div class="btn-row"><button class="btn primary" id="fr-make">Raum erstellen</button></div>
       <div id="fr-out"></div>
-      <p class="note">Kein Online-Server? Dann geht der private Raum nicht. Gegen Bots üben geht immer unter „Spielen“.</p>`;
+      <p class="note">Kein Online-Server? Dann geht der private Raum nicht. Gegen Bots üben geht immer unter „Spielen“, Karte „Training“.</p>`;
     $('fr-mode').value = 'tdm';
     $('fr-make').onclick = () => {
       if (!this.online) { $('fr-out').innerHTML = '<p class="err">Kein Online-Server erreichbar. Private Räume gehen nur, wenn der Cloudflare-Server läuft (siehe Anleitung).</p>'; return; }
@@ -493,6 +546,8 @@ export class Menu {
         ['dot', 'Mittelpunkt', 'check', null, null, 'Kleiner Punkt in der Bildmitte.'],
         ['minimap', 'Mini-Karte', 'check', null, null, 'Unten links, dreht sich mit deinem Blick.'],
         ['nameTags', 'Spielernamen über Mitspielern', 'check'],
+        ['hudFade', 'Anzeigen ausblenden', 'check', null, null, 'Munition und Serienbelohnungen erscheinen nur, wenn du schießt, nachlädst oder etwas bereit ist. Mit Tab siehst du immer alles.'],
+        ['killcam', 'Kill-Cam', 'check', null, null, 'Nach dem Tod siehst du die letzten Sekunden mit den Augen des Gegners. Linksklick überspringt.'],
         ['hints', 'Tastenhilfe nach dem Start kurz einblenden', 'check', null, null, 'Mit H jederzeit ein- und ausschaltbar.'],
       ]],
     ];

@@ -36,6 +36,7 @@ const XP_TEXT = { kill: 'Abschuss', head: 'Kopfschuss', assist: 'Unterstützung'
   gunup: 'Waffenstufe', drone: 'Drohne abgeschossen', order: 'Tagesauftrag erledigt', misc: 'Bonus' };
 const XP_GROUP = [['Abschüsse', ['kill', 'head', 'assist', 'first', 'revenge', 'double', 'multi', 'long', 'stop', 'drone']], ['Ziele und Punkte', ['capture', 'defend', 'secure']],
   ['Sieg und Spielende', ['win', 'match']], ['Serien und Waffenstufen', ['streak', 'gunup']], ['Tagesaufträge', ['order', 'misc']]];
+const goalOf = (id) => { const m = ROOM.MODES[id]; return m ? m.win || m.scoreLimit || m.killLimit || (m.ladder ? m.ladder.length : 0) : 0; };
 const STREAKS = [{ k: 'uav', need: 3, key: '5', name: 'Aufklärer' }, { k: 'supply', need: 5, key: '6', name: 'Versorgung' }, { k: 'strike', need: 7, key: '7', name: 'Luftschlag' }];
 
 export class Hud {
@@ -48,13 +49,13 @@ export class Hud {
       <div id="xp"><div class="tot"></div><div class="ls"></div></div>
       <div id="feed"></div>
       <div id="banner"><div class="t"></div><div class="s"></div></div>
-      <div id="round"><span class="sc" id="r-a">0</span><span id="r-mid"><b id="r-time">0:00</b><i id="r-info"></i></span><span class="sc" id="r-b">0</span></div>
+      <div id="round"><span class="sc" id="r-a"><u><i></i></u><b>0</b></span><span id="r-mid"><b id="r-time">0:00</b></span><span class="sc" id="r-b"><u><i></i></u><b>0</b></span><i id="r-info"></i></div>
       <div id="domrow"></div>
       <div id="killfeed"></div>
       <div id="secure"><div class="l" id="secure-l"></div><div class="bar"><div id="secure-fill"></div></div></div>
       <div id="spec"></div>
       <div id="death"><div class="k">Ausgeschaltet</div><div class="by"></div><div class="cd"></div></div>
-      <div id="ammo"><div class="wi"></div><div class="wn"><span class="n"></span><em></em></div><div class="nums"><span class="mag"></span><span class="res"></span></div><div class="rl"></div></div>
+      <div id="ammo"><div class="wi"></div><div class="wn"><span class="n"></span><em></em></div><div class="nums"><span class="mag"></span><span class="res"></span></div><div class="strip"><i></i></div><div class="rl"></div></div>
       <div id="hotbar"><div id="hb-slots"></div></div>
       <div id="streaks"></div>
       <div id="bl"><div id="uav"></div><div id="minimap"><canvas></canvas></div><div id="vit"><span class="num">100</span><div class="hp"><i></i></div></div></div>
@@ -66,7 +67,7 @@ export class Hud {
     this.el = { hud: $('hud'), osd: $('osd'), time: $('osd-time'), date: $('osd-date'), mode: $('osd-mode'), dot: $('dot'), xhair: $('xhair'), hit: $('hitmark'), hitdirs: $('hitdirs'),
       xp: $('xp'), xpTot: q('#xp .tot'), xpLs: q('#xp .ls'), feed: $('feed'), banner: $('banner'), round: $('round'), ra: $('r-a'), rb: $('r-b'), rt: $('r-time'), ri: $('r-info'),
       dom: $('domrow'), kf: $('killfeed'), secure: $('secure'), secL: $('secure-l'), secF: $('secure-fill'), spec: $('spec'), death: $('death'),
-      ammo: $('ammo'), aWi: q('#ammo .wi'), aN: q('#ammo .wn .n'), aM: q('#ammo .wn em'), aMag: q('#ammo .mag'), aRes: q('#ammo .res'), aRl: q('#ammo .rl'),
+      ammo: $('ammo'), aWi: q('#ammo .wi'), aN: q('#ammo .wn .n'), aM: q('#ammo .wn em'), aMag: q('#ammo .mag'), aRes: q('#ammo .res'), aRl: q('#ammo .rl'), aSt: q('#ammo .strip'),
       hotbar: $('hotbar'), slots: $('hb-slots'), streaks: $('streaks'), bl: $('bl'), uav: $('uav'), mm: $('minimap'), mmc: q('#minimap canvas'), vit: $('vit'), vitN: q('#vit .num'), vitB: q('#vit .hp i'),
       fps: $('fps'), hint: $('hint'), board: $('board'), boardT: $('board-title'), boardB: $('board-body'), lvl: $('levelup'), end: $('endscreen'), edge: $('edge'), damage: $('damage'), fade: $('fade') };
     this.mini = new MiniMap(game, this.el.mmc);
@@ -125,6 +126,15 @@ export class Hud {
     }
   }
 
+  // Punkte und Balken (Weg zum Sieg) oben
+  _score(m, a, b) {
+    const goal = goalOf(m.mode) || Math.max(10, a, b);
+    for (const [el, v] of [[this.el.ra, a], [this.el.rb, b]]) {
+      el.querySelector('b').textContent = v;
+      el.querySelector('i').style.width = Math.min(100, (Number(v) || 0) / goal * 100) + '%';
+    }
+  }
+
   toggleHelp() { this.showHelp = !this.showHelp; this.hintUntil = 0; }
 
   // ------------------------------------------------------------------ Spielstand vom Server (alle 0,5 s)
@@ -139,7 +149,7 @@ export class Hud {
       this.c.metaKey = key;
       if (teams) {
         const left = my === 'B' ? 'B' : 'A', right = left === 'A' ? 'B' : 'A';
-        this.el.ra.textContent = this._teamScore(m, left); this.el.rb.textContent = this._teamScore(m, right);
+        this._score(m, this._teamScore(m, left), this._teamScore(m, right));
         this.el.ra.style.color = left === 'A' ? 'var(--team-a)' : 'var(--team-b)'; this.el.rb.style.color = right === 'A' ? 'var(--team-a)' : 'var(--team-b)';
         let info = '';
         if (m.mode === 'rounds') {
@@ -152,7 +162,7 @@ export class Hud {
       } else {
         const me = m.list.find((e) => e[0] === g.net.myId);
         const top = Math.max(0, ...m.list.map((e) => e[4]));
-        this.el.ra.textContent = me ? me[4] : 0; this.el.rb.textContent = top;
+        this._score(m, me ? me[4] : 0, top);
         this.el.ra.style.color = ''; this.el.rb.style.color = '';
         this.el.ri.textContent = m.mode === 'gun' ? 'Waffenspiel · du / bester' : 'Jeder gegen jeden · du / bester';
       }
@@ -435,12 +445,36 @@ export class Hud {
       if (cur.mag !== undefined) { mag = String(cur.mag); res = String(cur.reserve); mode = cur.data && cur.data.auto ? (cur.auto ? 'Auto' : 'Einzel') : ''; }
       else if (cur.count !== undefined) { mag = String(cur.count); res = ''; mode = 'Stück'; }
       else { mag = ''; res = ''; mode = ''; }
-      this._w(E.aMag, mag); this._w(E.aRes, res ? `/ ${res}` : ''); this._w(E.aM, mode); E.aM.style.display = mode ? '' : 'none';
+      this._w(E.aMag, mag); this._w(E.aRes, res); this._w(E.aM, mode); E.aM.style.display = mode ? '' : 'none';
       const lowAmmo = cur.mag !== undefined && cur.data && cur.mag <= Math.max(3, Math.ceil(cur.data.magSize * 0.2));
       this._cls(E.ammo, 'low', lowAmmo && cur.mag > 0);
       this._cls(E.ammo, 'empty', cur.mag === 0);
-      this._w(E.aRl, cur.mag === 0 ? (cur.reserve > 0 ? 'Nachladen · R' : 'Keine Munition') : cur.reloading ? 'Lädt nach …' : '');
+      // Magazinstreifen: ein Strich je Patrone, beim Nachladen läuft er blau voll
+      const rl = cur.reloading, size = cur.magMax || (cur.data && cur.data.magSize) || 0;
+      const an = cur.vm && cur.vm.anim;
+      const fill = rl ? (an && an.onceName === rl.name ? Math.min(1, an.onceProgress) : 1) : size ? Math.min(1, cur.mag / size) : 0;
+      this._cls(E.aSt, 'none', !size); this._cls(E.ammo, 'reload', !!rl);
+      const fk = size + ':' + fill.toFixed(3);
+      if (fk !== this.c.strip) { this.c.strip = fk; E.aSt.style.setProperty('--n', Math.max(1, Math.min(60, size))); E.aSt.style.setProperty('--f', fill.toFixed(3)); }
+      const rt = rl ? 'Lädt nach' : cur.mag === 0 ? (cur.reserve > 0 ? '<kbd>R</kbd>Nachladen' : 'Keine Munition') : '';
+      if (rt !== this.c.rt) { this.c.rt = rt; E.aRl.innerHTML = rt; }
     }
+    // Ausblenden: Munition und Serien zeigen sich nur, wenn etwas passiert (Schuss, Nachladen, Waffenwechsel, Zielen, wenig Munition, bereit)
+    const fade = this.opt('hudFade', true), all = !fade || g.input.down.has('Tab') || !E.board.classList.contains('hidden');
+    if (cur) {
+      const ak = `${cur.id}:${cur.mag}:${cur.count}:${cur.reserve}:${cur.auto}`;
+      if (ak !== this.c.ak) { this.c.ak = ak; this.ammoT = now + 4; }
+      const lowA = cur.mag !== undefined && cur.data && cur.mag <= Math.max(3, Math.ceil(cur.data.magSize * 0.2));
+      if (cur.reloading || lowA) this.ammoT = now + 1.5;
+    }
+    const sk = `${this.streak}:${Object.keys(this.ready).join()}`;
+    if (sk !== this.c.skT) { this.c.skT = sk; this.streakT = now + 5; }
+    if (dead) this.ammoT = this.streakT = now + 5;               // nach dem Einstieg kurz alles zeigen
+    const anyReady = Object.keys(this.ready).some((k) => this.ready[k]);
+    this._cls(E.ammo, 'away', !all && now > (this.ammoT || 0));
+    this._cls(E.streaks, 'away', !all && !anyReady && now > (this.streakT || 0));
+    this._cls(E.vit, 'away', !all && p.health >= 99.5);
+    this._cls(document.body, 'hudfade', !all);
     this._cls(E.ammo, 'dim', dead || !playing);
     this._hotbar(now);
     this._streaks();
@@ -535,7 +569,7 @@ export class Hud {
       const done = this.streak >= s.need;
       const cls = this.ready[s.k] ? 'ready' : this.used[s.k] ? 'used' : '';
       const dots = Array.from({ length: s.need }, (_, i) => `<i class="${i < this.streak ? 'on' : ''}"></i>`).join('');
-      return `<div class="sk ${cls}${done && !cls ? ' full' : ''}"><span class="ic">${STREAK_SVG[s.k]}</span><b>${s.key} · ${s.name}</b><span class="pp">${dots}</span></div>`;
+      return `<div class="sk ${cls}${done && !cls ? ' full' : ''}"><span class="ic">${STREAK_SVG[s.k]}</span><b>${s.key}</b><em>${s.name}</em><span class="pp">${dots}</span></div>`;
     }).join('');
   }
 }

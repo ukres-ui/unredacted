@@ -361,8 +361,10 @@ export class Turbo {
       cur = next;
       if (pass === 0 || pass === 2 || pass === 4) for (let q = 0; q < n * 4; q++) bounce[q] += cur[q] * 0.14;
     }
-    const data = new Uint8Array(n * 4);
-    const put = (q, r, g, b, a) => { const e = (v) => Math.min(255, Math.round(Math.sqrt(Math.min(1, v / MAXE)) * 255)); data[q * 4] = e(r); data[q * 4 + 1] = e(g); data[q * 4 + 2] = e(b); data[q * 4 + 3] = Math.round(a * 255); };
+    // Halbe Genauigkeit statt 8 Bit: sonst bleibt im Dunkeln nur die Rot-Stufe uebrig (rote Flecken auf Figuren und Waffen)
+    const data = new Uint8Array(n * 4), half = new Uint16Array(n * 4), H = THREE.DataUtils.toHalfFloat;
+    const put = (q, r, g, b, a) => { const e = (v) => Math.min(255, Math.round(Math.sqrt(Math.min(1, v / MAXE)) * 255)); data[q * 4] = e(r); data[q * 4 + 1] = e(g); data[q * 4 + 2] = e(b); data[q * 4 + 3] = Math.round(a * 255);
+      const h = (v) => H(Math.sqrt(Math.min(1, Math.max(0, v) / MAXE))); half[q * 4] = h(r); half[q * 4 + 1] = h(g); half[q * 4 + 2] = h(b); half[q * 4 + 3] = H(Math.min(1, a)); };
     const F = new Float32Array(n * 4);
     for (let q = 0; q < n * 4; q++) F[q] = q % 4 === 3 ? E[q] * 0.7 + bounce[q] * 0.7 : E[q] + bounce[q];
     for (let k = 0; k < nz; k++) for (let j = 0; j < NY; j++) for (let i = 0; i < nx; i++) {
@@ -376,8 +378,8 @@ export class Turbo {
       if (c) put(q, s[0] / c * 0.7, s[1] / c * 0.7, s[2] / c * 0.7, s[3] / c * 0.7);
     }
     // Data3DTexture: Breite x, Hoehe y, Tiefe z -> Reihenfolge x, dann y, dann z (wie at())
-    const t = new THREE.Data3DTexture(data, nx, NY, nz);
-    t.format = THREE.RGBAFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true;
+    const t = new THREE.Data3DTexture(half, nx, NY, nz);
+    t.format = THREE.RGBAFormat; t.type = THREE.HalfFloatType; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true;
     U.tVol.value = t;
     U.uVMin.value.set(x0 - DX / 2, Y0 - DY / 2, z0 - DX / 2);
     U.uVInv.value.set(1 / (nx * DX), 1 / (NY * DY), 1 / (nz * DX));

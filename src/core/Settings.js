@@ -19,6 +19,8 @@ export const DEFAULTS = {
   crosshair: true,
   minimap: true,
   nameTags: true,
+  hudFade: true,         // Munition und Serienbelohnungen blenden sich aus, wenn nichts passiert
+  killcam: true,         // nach dem Tod die letzten Sekunden mit den Augen des Gegners
   showFps: false,
   lightVolume: false,    // Lampenlicht vorberechnet statt je Bildpunkt (Turbo, Niedrig, Mittel)
   turbo: false,          // vereinfachte Grafik (Stufen Turbo und Niedrig)
