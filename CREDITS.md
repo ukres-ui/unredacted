@@ -144,6 +144,9 @@ Verwendet wurden die HQ-Vorschauen (MP3) und daraus geschnittene Einzelklaenge. 
 - three.js (MIT), Rapier (Apache-2.0), recast-navigation-js (MIT), Yuka (MIT), Vite (MIT), glTF-Transform (MIT)
 
 ## Sketchfab (CC-BY 4.0) – Autor muss genannt werden
+
+- PP-19-01 Vityaz: suspensy · AR-15 style rifle: jeandiz · SV-98: jeandiz (https://sketchfab.com/3d-models/9167543c8cee476a9c027dd9e6f5aee4) · Saiga-12: 42manako · RPK-16: 42manako · Desert Eagle: ELIZION (alle Sketchfab, CC-BY 4.0; verkleinert, neu ausgerichtet, Teile entfernt)
+- Schrift Geist und Geist Mono: Vercel, SIL Open Font License 1.1 (Lizenztexte in `public/assets/ui/fonts/`)
 - "old_leather_armchair" von VoGAn (https://sketchfab.com/radiosoldat.g), https://sketchfab.com/3d-models/old-leather-armchair-ae47fb3d061045569f1089aaabd840ca – CC-BY-4.0 (`sk_armchair.glb`, Texturen verkleinert)
 - "Trash can" von bazz4r (https://sketchfab.com/bazz4r), https://sketchfab.com/3d-models/trash-can-3836ff67877248c2a820e6a969984aac – CC-BY-4.0 (`sk_trashcan.glb`, Texturen verkleinert)
 - "Old Radiator" von thethieme (https://sketchfab.com/thethieme), https://sketchfab.com/3d-models/old-radiator-8a1a2e0263aa401591c1e87d824a79ef – CC-BY-4.0 (`sk_old_radiator.glb`, Texturen verkleinert)

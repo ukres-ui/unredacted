@@ -41,3 +41,14 @@ export function traceBullet(game, origin, dir, { range = 150, power = 0.2, filte
   }
   return hits;
 }
+
+// Schadensabfall mit der Entfernung: bis `ab` Meter voller Schaden, bis `bis` Meter weich bis zum Rest-Faktor, danach Rest.
+// falloff = [ab, bis, rest] aus weapons.json. Der Server rechnet gleich; der Client nur zur Anzeige.
+export function falloffFactor(falloff, dist) {
+  if (!falloff) return 1;
+  const [a, b, rest] = falloff;
+  if (dist <= a) return 1;
+  if (dist >= b) return rest;
+  const t = (dist - a) / Math.max(1e-6, b - a);
+  return 1 + (rest - 1) * t;
+}

@@ -9,7 +9,7 @@ export const BINDINGS = {
   reload: ['KeyR'], flashlight: ['KeyF'], fireMode: ['KeyB'], grenade: ['KeyG'], melee: ['KeyV'],
   w1: ['Digit1'], w2: ['Digit2'], w3: ['Digit3'], w4: ['Digit4'],
   w5: ['Digit5'], w6: ['Digit6'], w7: ['Digit7'], w8: ['Digit8'], inventory: ['Tab'],
-  help: ['KeyH'], resetEnemies: ['KeyN'], use: ['KeyT'], map: ['KeyM'],
+  help: ['KeyH'], resetEnemies: ['KeyN'], use: ['KeyT'], map: ['KeyM'], drone: ['KeyJ'],
 };
 
 export class Input {

@@ -202,15 +202,15 @@ class Particles {
     geo.setDrawRange(0, 0);
     this.mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending,
-      uniforms: { map: { value: tex }, scale: { value: innerHeight / 2 }, lightBoost: { value: 1 }, nearFade: { value: 0 } },
+      uniforms: { map: { value: tex }, scale: { value: innerHeight / 2 }, lightBoost: { value: 1 }, nearFade: { value: 0 }, maxSize: { value: 380 } },
       vertexShader: `
         attribute float size; attribute vec4 color; attribute float rot;
-        uniform float scale; uniform float nearFade; varying vec4 vC; varying float vR;
+        uniform float scale; uniform float nearFade; uniform float maxSize; varying vec4 vC; varying float vR;
         void main(){ vC = color; vR = rot; vec4 mv = modelViewMatrix * vec4(position,1.0);
           float d = max(0.05, -mv.z);
           // nahe Teilchen ausblenden und Groesse deckeln: ein Rauchball direkt vor der Linse wuerde sonst den ganzen Schirm fuellen
           vC.a *= nearFade > 0.0 ? smoothstep(nearFade * 0.35, nearFade, d) : 1.0;
-          gl_PointSize = min(380.0, size * scale / d); gl_Position = projectionMatrix * mv; }`,
+          gl_PointSize = min(maxSize, size * scale / d); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `
         uniform sampler2D map; uniform float lightBoost; varying vec4 vC; varying float vR;
         void main(){ vec2 p = gl_PointCoord - 0.5; float c = cos(vR), s = sin(vR); p = vec2(c*p.x - s*p.y, s*p.x + c*p.y) + 0.5;
@@ -223,7 +223,9 @@ class Particles {
     this.colors = new Float32Array(max * 3);
   }
 
+  // q = Anteil der Teilchen, die wirklich entstehen (Turbo-Grafik: weniger)
   emit(p, v, { life = 1, size0 = 0.1, size1 = 0.3, color = [1, 1, 1], alpha = 1, rot = Math.random() * 6.28 } = {}) {
+    if (this.q < 1 && Math.random() > this.q) return;
     let i = this.n;
     if (i >= this.max) {
       // aeltestes ersetzen
@@ -239,6 +241,9 @@ class Particles {
   }
 
   update(dt) {
+    // nichts in der Luft: nichts rechnen und nichts zur Grafikkarte schicken
+    if (!this.n) { if (this.points.visible) { this.points.visible = false; this.points.geometry.setDrawRange(0, 0); } return; }
+    this.points.visible = true;
     const g = this.gravity, dr = Math.exp(-this.drag * dt);
     let i = 0;
     while (i < this.n) {
@@ -266,7 +271,8 @@ class Particles {
       this.rot[i] += dt * 0.25;
       i++;
     }
-    this.aPos.needsUpdate = this.aCol.needsUpdate = this.aSize.needsUpdate = this.aRot.needsUpdate = true;
+    // nur den benutzten Teil hochladen
+    for (const a of [this.aPos, this.aCol, this.aSize, this.aRot]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; }
     this.points.geometry.setDrawRange(0, this.n);
     this.mat.uniforms.scale.value = (innerHeight * (this.pixelRatio || 1)) / 2 / Math.tan((this.camFov || 68) * Math.PI / 360);
   }
@@ -314,6 +320,7 @@ export class Effects {
     this.holeGeo = new THREE.PlaneGeometry(1, 1);
     this.holeGeo.setAttribute('cell', new THREE.InstancedBufferAttribute(new Float32Array(400 * 2), 2));
     const hm = new THREE.MeshStandardMaterial({ map: this.tex.holes, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: 0.85, metalness: 0 });
+    hm.userData.turboPre = 'loch';
     hm.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 cell;')
         .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = vMapUv * 0.5 + cell * 0.5;\n#endif');
@@ -338,6 +345,12 @@ export class Effects {
     this.boomLight = new THREE.PointLight(0xffa860, 0, 40, 2);
     s.add(this.boomLight);
     this.boomT = 0;
+  }
+
+  // Turbo-Grafik: ein Drittel der Teilchen, keine bildschirmfuellenden Rauchballen
+  setQuality(turbo) {
+    this.turbo = turbo;
+    for (const p of this.systems) { p.q = turbo ? 0.35 : 1; p.mat.uniforms.maxSize.value = turbo ? 90 : 380; }
   }
 
   muzzleFlash(pos, dir, vm, scale = 1) {
@@ -380,15 +393,14 @@ export class Effects {
 
   // Muendungsfeuer eines Gegners (in der Welt)
   muzzleFlashWorld(pos) {
-    let sp = this.worldFlash;
-    if (!sp) { sp = this.worldFlash = []; }
-    const s = new THREE.Sprite(this.flashMat.clone());
+    // feste kleine Sammlung wiederverwenden (frueher entstand je Schuss ein neues Material, das nie freigegeben wurde)
+    const pool = this.worldFlash || (this.worldFlash = Array.from({ length: 10 }, () => { const s = new THREE.Sprite(this.flashMat.clone()); s.visible = false; this.game.engine.scene.add(s); return s; }));
+    const s = pool[this.wfI = ((this.wfI || 0) + 1) % pool.length];
     s.position.copy(pos);
     s.scale.setScalar(0.22 + Math.random() * 0.1);
     s.material.rotation = Math.random() * 6.28;
     s.userData.t = 0.05;
-    this.game.engine.scene.add(s);
-    sp.push(s);
+    s.visible = true;
     // gleiches Licht wie beim Spieler (jede weitere Lichtquelle kostet ueberall Leistung)
     this.muzzleLight.position.copy(pos);
     this.muzzleLight.intensity = 150;
@@ -400,7 +412,8 @@ export class Effects {
   casing(pos, vel, data) {
     const g = this.game;
     const P = g.physics;
-    let c = this.casings.length >= 40 ? this.casings.shift() : null;
+    const maxC = this.game.settings.get('turbo') ? 10 : 40;
+    let c = this.casings.length >= maxC ? this.casings.shift() : null;
     if (c) { P.removeBody(c.body); g.engine.scene.remove(c.mesh); }
     const mesh = new THREE.Mesh(this.casingGeo, data.length > 0.03 ? this.steelCase : this.brass);
     mesh.scale.set(data.radius, data.length, data.radius);
@@ -516,7 +529,7 @@ export class Effects {
       this.game.engine.scene.add(m);
       obj.attach(m);
       this.decals.push(m);
-      if (this.decals.length > 120) { const old = this.decals.shift(); old.removeFromParent(); if (old.geometry !== this.decalGeo) old.geometry.dispose(); }
+      if (this.decals.length > (this.turbo ? 40 : 120)) { const old = this.decals.shift(); old.removeFromParent(); if (old.geometry !== this.decalGeo) old.geometry.dispose(); }
       return;
     }
     const i = this.holeN % 400;
@@ -543,7 +556,7 @@ export class Effects {
     this.game.engine.scene.add(m);
     if (obj) obj.attach(m);
     this.decals.push(m);
-    if (this.decals.length > 220) { const old = this.decals.shift(); old.removeFromParent(); if (old.geometry !== this.decalGeo) old.geometry.dispose(); }
+    if (this.decals.length > (this.turbo ? 40 : 220)) { const old = this.decals.shift(); old.removeFromParent(); if (old.geometry !== this.decalGeo) old.geometry.dispose(); }
   }
 
   blood(point, dir, strength = 1) {
@@ -626,7 +639,7 @@ export class Effects {
     ring.position.copy(pos).setY(pos.y + 0.06);
     ring.userData.t = 0; ring.visible = true;
     // echte Brocken mit Physik (Erde/Beton), verschwinden nach einigen Sekunden
-    this._chunks(pos, 6);
+    this._chunks(pos, this.turbo ? 2 : 6);
     // Brandfleck
     const r = this.game.physics.ray(pos.clone().add(V(0, 0.3, 0)), V(0, -1, 0), 1.5);
     if (r) {
@@ -692,8 +705,7 @@ export class Effects {
       if (sp.userData.t <= 0) { sp.visible = false; sp.removeFromParent(); }
     }
     if (this.worldFlash) {
-      for (const s of this.worldFlash) { s.userData.t -= dt; s.material.opacity = Math.max(0, s.userData.t / 0.05); if (s.userData.t <= 0) s.removeFromParent(); }
-      this.worldFlash = this.worldFlash.filter((s) => s.userData.t > 0);
+      for (const s of this.worldFlash) { if (!s.visible) continue; s.userData.t -= dt; s.material.opacity = Math.max(0, s.userData.t / 0.05); if (s.userData.t <= 0) s.visible = false; }
     }
     this.muzzleT -= dt;
     this.muzzleLight.intensity = this.muzzleT > 0 ? this.muzzleLight.intensity : Math.max(0, this.muzzleLight.intensity * Math.exp(-60 * dt));

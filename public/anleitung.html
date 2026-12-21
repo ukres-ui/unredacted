@@ -3,108 +3,162 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>UNREDACTED – So spielst du mit Freunden</title>
+<title>UNREDACTED – Anleitung</title>
 <style>
-  :root { --ink: #e9e6df; --dim: #8d8a83; --red: #d22a1e; --mono: Consolas, 'Cascadia Mono', 'Courier New', monospace; }
+  @font-face { font-family: 'Geist'; src: url('assets/ui/fonts/geist.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+  @font-face { font-family: 'Geist Mono'; src: url('assets/ui/fonts/geist-mono.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+  :root { --bg: #0a0c0b; --line: #2a312d; --line2: #3d4640; --ink: #ece8db; --dim: #a0a69c; --mute: #6a7068; --mark: #e8cb4a; --mark-ink: #17150a; --red: #e0402f; --ok: #8fc99b;
+    --sans: 'Geist', 'Segoe UI', system-ui, sans-serif; --mono: 'Geist Mono', Consolas, monospace; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: radial-gradient(ellipse at 50% 0%, #1c1b19 0%, #050505 70%); color: var(--ink); font-family: var(--mono); line-height: 1.6; }
-  main { max-width: 760px; margin: 0 auto; padding: 48px 22px 80px; }
-  .case { font-size: 12px; letter-spacing: 0.18em; color: var(--dim); }
-  h1 { font-size: clamp(34px, 7vw, 64px); letter-spacing: 0.08em; margin: 10px 0 6px; display: flex; gap: 14px; align-items: center; }
-  h1 .bar { flex: 1; height: 0.6em; background: #000; border: 1px solid #222; }
-  h2 { font-size: 15px; letter-spacing: 0.18em; color: #ffc24a; margin-top: 42px; border-bottom: 1px solid #2a2926; padding-bottom: 6px; }
-  .play { display: block; text-align: center; margin: 28px 0 8px; padding: 18px; border: 1px solid var(--red); color: var(--ink); text-decoration: none;
-    font-size: 18px; letter-spacing: 0.2em; background: rgba(210,42,30,0.12); }
-  .play:hover { background: rgba(210,42,30,0.25); }
-  .play::before { content: '● '; color: var(--red); }
-  ol { padding-left: 22px; } li { margin: 8px 0; }
-  .box { border-left: 3px solid var(--red); background: rgba(255,255,255,0.03); padding: 10px 14px; margin: 14px 0; }
-  .ok { border-left-color: #6fbf73; } .warn { border-left-color: #e0a040; }
-  kbd { border: 1px solid #555; border-bottom-width: 2px; padding: 0 6px; font-family: var(--mono); font-size: 13px; }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; } td { padding: 5px 4px; border-bottom: 1px solid #23221f; vertical-align: top; }
-  td:first-child { color: var(--dim); width: 38%; }
-  a { color: #ffc24a; }
-  .small { color: var(--dim); font-size: 13px; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--sans); }
+  :focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+  .wrap { display: grid; grid-template-columns: 230px minmax(0, 720px); gap: 56px; max-width: 1100px; margin: 0 auto; padding: 40px 24px 90px; }
+  aside { position: sticky; top: 32px; align-self: start; }
+  .small { font: 11.5px var(--mono); color: var(--mute); letter-spacing: 0.04em; margin-bottom: 6px; }
+  .wm { display: flex; font-weight: 800; font-size: 30px; line-height: 1; text-transform: uppercase; margin-bottom: 26px; }
+  .wm .un { background: var(--mark); color: var(--mark-ink); padding: 5px 7px 4px; }
+  .wm .rd { position: relative; padding: 5px 8px 4px; background: var(--ink); color: #0b0d0c; overflow: hidden; }
+  .wm .rd::after { content: ''; position: absolute; left: -4px; right: -4px; top: 36%; height: 32%; background: #000; transform: rotate(-1.4deg); }
+  nav { display: flex; flex-direction: column; }
+  nav a { color: var(--dim); text-decoration: none; padding: 7px 10px; font-weight: 600; font-size: 14.5px; border-left: 3px solid var(--line); }
+  nav a:hover { color: var(--ink); border-left-color: var(--mark); background: rgba(255,255,255,0.04); }
+  .play { display: block; margin-top: 22px; text-align: center; background: var(--mark); color: var(--mark-ink); text-decoration: none; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; padding: 13px; }
+  .play:hover { background: #f3d85c; }
+  h1 { margin: 0 0 6px; font-size: 40px; font-weight: 800; text-transform: uppercase; line-height: 1.05; }
+  .lead { color: var(--dim); font-size: 17.5px; margin: 0 0 8px; max-width: 58ch; }
+  h2 { margin: 54px 0 12px; font-size: 25px; font-weight: 800; text-transform: uppercase; display: flex; align-items: center; gap: 14px; scroll-margin-top: 24px; }
+  h2::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+  h3 { margin: 24px 0 6px; font-size: 16px; color: var(--mark); }
+  p, li { max-width: 66ch; }
+  ol, ul { padding-left: 22px; } li { margin: 7px 0; }
+  .box { border-left: 3px solid var(--mark); background: rgba(232,203,74,0.07); padding: 11px 16px; margin: 18px 0; max-width: 66ch; }
+  .box.warn { border-left-color: var(--red); background: rgba(224,64,47,0.07); }
+  .box.ok { border-left-color: var(--ok); background: rgba(143,201,155,0.07); }
+  kbd { font: 600 12.5px var(--mono); background: #181d1a; border: 1px solid var(--line2); border-bottom-width: 2px; padding: 1px 6px; border-radius: 2px; white-space: nowrap; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  td { padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { color: var(--ink); width: 36%; font-weight: 600; }
+  td:last-child { color: var(--dim); }
+  .lock { display: inline-block; background: #000; color: #dedacd; font: 600 12px var(--mono); padding: 0 7px; transform: rotate(-0.6deg); }
+  a { color: var(--mark); }
+  @media (max-width: 860px) { .wrap { grid-template-columns: 1fr; gap: 24px; } aside { position: static; } nav { flex-direction: row; flex-wrap: wrap; gap: 4px; } nav a { border: 1px solid var(--line); } }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 </style>
 </head>
 <body>
+<div class="wrap">
+<aside>
+  <div class="small">Beweismittel 17-0412-B</div>
+  <div class="wm" aria-label="UNREDACTED"><span class="un">UN</span><span class="rd">REDACTED</span></div>
+  <nav aria-label="Inhalt">
+    <a href="#start">Loslegen</a><a href="#freunde">Mit Freunden spielen</a><a href="#modi">Spielmodi</a><a href="#laufbahn">Stufen und Waffen</a>
+    <a href="#karten">Karten</a><a href="#drohne">FPV-Drohne</a><a href="#steuerung">Steuerung</a><a href="#anzeige">Anzeige im Spiel</a><a href="#grafik">Grafik und Leistung</a><a href="#hilfe">Wenn etwas nicht klappt</a>
+  </nav>
+  <a class="play" href="./">Zum Spiel</a>
+</aside>
 <main>
-  <div class="case">BEWEISMITTEL # 17-0412-B · ANLEITUNG</div>
-  <h1><span class="bar"></span>UNREDACTED<span class="bar"></span></h1>
-  <p>Bodycam-Shooter im Browser. So spielst du mit deinen Freunden zusammen auf einem eigenen Server – ohne Bots, wenn ihr wollt.</p>
+  <h1>Anleitung</h1>
+  <p class="lead">UNREDACTED ist ein Bodycam-Shooter im Browser. Du siehst alles durch die Kamera am Körper. Hier steht, wie du loslegst und mit Freunden spielst.</p>
 
-  <a class="play" href="./">ZUM SPIEL</a>
-  <p class="small" style="text-align:center">Diese Seite kannst du einfach weiterschicken.</p>
-
-  <h2>1 · WAS DU BRAUCHST</h2>
+  <h2 id="start">Loslegen</h2>
   <ul>
-    <li>Einen <b>PC oder Laptop</b> (Windows, Mac oder Linux) mit <b>Maus und Tastatur</b>.</li>
-    <li>Den Browser <b>Chrome</b> oder <b>Edge</b> (Firefox geht meist auch).</li>
-    <li>Eine einigermaßen gute Grafikkarte. Beim ersten Start lädt das Spiel eine Weile (viele Modelle und Töne).</li>
+    <li>Ein <b>PC oder Laptop</b> mit <b>Maus und Tastatur</b> und der Browser <b>Chrome</b> oder <b>Edge</b> (Firefox geht meist auch).</li>
+    <li>Beim ersten Start lädt das Spiel eine Weile (viele Modelle und Töne). Danach ist das Menü da.</li>
+    <li>Im Menü: Name eintragen, dann <b>Spielen</b> → <b>Schnell spielen</b>. Oder einen Server in der Liste wählen und <b>Beitreten</b>.</li>
+    <li>Ins Bild klicken, damit die Maus im Spiel ist. <kbd>Esc</kbd> pausiert.</li>
   </ul>
-  <div class="box warn"><b>Handy und Tablet:</b> Die Seite geht dort zwar auf, aber es gibt noch keine Touch-Steuerung. Zum Spielen braucht ihr im Moment Maus und Tastatur.</div>
+  <div class="box warn"><b>Handy und Tablet:</b> Die Seite geht dort zwar auf, aber es gibt noch keine Touch-Steuerung. Zum Spielen braucht ihr Maus und Tastatur.</div>
+  <div class="box ok"><b>Ohne Internet-Server:</b> Unter „Spielen“ gibt es das <b>Training offline</b> gegen Bots. Modus und Karte wählst du selbst.</div>
 
-  <h2>2 · ZUSAMMEN SPIELEN – GANZ EINFACH</h2>
+  <h2 id="freunde">Mit Freunden spielen</h2>
+  <h3>Der einfache Weg: ein Server ohne Bots</h3>
   <ol>
-    <li>Alle öffnen <a href="./">das Spiel</a> und tragen oben ihren Namen ein.</li>
-    <li>Alle klicken auf <b>denselben Server</b>. Server 5 bis 8 haben <b>keine Bots</b> (grün umrandet):
-      <table>
-        <tr><td>Server 5</td><td>Team-Deathmatch · Der Hinterhof</td></tr>
-        <tr><td>Server 6</td><td>Jeder gegen jeden · Die Ruine (gut für 1 gegen 1)</td></tr>
-        <tr><td>Server 7</td><td>Team-Runden · Der Hinterhof</td></tr>
-        <tr><td>Server 8</td><td>Jeder gegen jeden · Der Hinterhof (gut für 1 gegen 1)</td></tr>
-      </table></li>
-    <li>Ins Bild klicken – fertig. Server 1 bis 4 füllen leere Plätze mit Bots auf.</li>
+    <li>Alle öffnen <a href="./">das Spiel</a> und tragen ihren Namen ein.</li>
+    <li>Alle wählen <b>denselben Server</b>. Server mit dem Zeichen „ohne Bots“ sind nur für echte Spieler.</li>
+    <li>Beitreten, ins Bild klicken, fertig.</li>
   </ol>
-  <div class="box ok"><b>Grafik stellt sich selbst ein:</b> Beim ersten Start erkennt das Spiel deinen Rechner. Ohne eigene Grafikkarte nimmt es „Niedrig“ (lädt viel weniger und läuft flüssig, die Waffen bleiben scharf). Ruckelt es im Menü trotzdem, stellt es sich einmal von selbst eine Stufe tiefer. Ändern kannst du das unter EINSTELLUNGEN → Grafikstufe.</div>
-
-  <h2>2b · ODER: EIGENER RAUM MIT LINK (FREIWILLIG)</h2>
+  <h3>Eigener Raum mit Link</h3>
   <ol>
-    <li>Auf <a href="./">ZUM SPIEL</a> klicken und warten, bis das Laden fertig ist.</li>
-    <li>Oben deinen <b>Namen</b> eintragen.</li>
-    <li><b>EIGENEN PRIVATEN RAUM MACHEN (MIT LINK)</b> klicken.</li>
-    <li>Spielmodus und Karte wählen. Den Haken <b>„Bots auffüllen“</b> leer lassen, dann seid ihr nur unter euch.</li>
-    <li><b>RAUM ERSTELLEN</b> → <b>LINK KOPIEREN</b> → den Link per WhatsApp, Discord oder so an deine Freunde schicken.</li>
-    <li><b>JETZT BEITRETEN</b> klicken, ins Bild klicken (dann ist die Maus im Spiel) – fertig.</li>
+    <li>Im Menü <b>Mit Freunden</b> öffnen.</li>
+    <li>Spielmodus und Karte wählen. Den Haken bei „Bots auffüllen“ leer lassen, dann seid ihr unter euch.</li>
+    <li><b>Raum erstellen</b> → <b>Link kopieren</b> → per WhatsApp oder Discord verschicken.</li>
+    <li>Wer den Link anklickt, sieht oben im Menü die Einladung und kommt mit einem Klick rein.</li>
   </ol>
+  <p>Der Raum bleibt offen, solange jemand drin ist. Wer später kommt, nimmt denselben Link.</p>
 
-  <h2>3 · BEITRETEN (DEINE FREUNDE)</h2>
-  <ol>
-    <li>Den Link aus dem Chat anklicken. Das Spiel lädt direkt die richtige Karte.</li>
-    <li>Namen eintragen und auf den roten Knopf <b>RAUM … BEITRETEN</b> klicken.</li>
-    <li>Ins Bild klicken. Los geht’s.</li>
-  </ol>
-  <div class="box ok">Der Raum bleibt offen, solange jemand drin ist. Wer später kommt, nimmt einfach denselben Link.</div>
-
-  <h2>4 · DIE SPIELMODI</h2>
+  <h2 id="modi">Spielmodi</h2>
   <table>
-    <tr><td>Team-Deathmatch</td><td>Zwei Teams, man wird nach 4 s wiederbelebt. Wer zuerst 50 Abschüsse hat, gewinnt. <b>Gut ab 2 Leuten.</b></td></tr>
-    <tr><td>Team-Runden</td><td>Ein Leben pro Runde. Angreifer sichern Ziel A oder B (<kbd>T</kbd> halten), Verteidiger halten dagegen. Sieg bei 7 Runden. Ohne Bots startet die Runde, sobald in beiden Teams jemand ist – bis dahin läuft man frei herum.</td></tr>
+    <tr><td>Team-Runden</td><td>Ein Leben pro Runde. Angreifer sichern Ziel A oder B (<kbd>T</kbd> halten), Verteidiger halten dagegen. Sieg bei 7 Runden.</td></tr>
+    <tr><td>Team-Deathmatch</td><td>Zwei Teams, Wiedereinstieg nach 4 Sekunden. Wer zuerst 50 Abschüsse hat, gewinnt.</td></tr>
+    <tr><td>Eroberung</td><td>Drei Punkte A, B und C. Wer einen Punkt hält, bekommt Punkte. Das erste Team mit 150 gewinnt.</td></tr>
     <tr><td>Jeder gegen jeden</td><td>Alle gegen alle, 25 Abschüsse gewinnen.</td></tr>
+    <tr><td>Waffenspiel</td><td>Jeder Abschuss bringt dir die nächste Waffe. Wer zuletzt mit dem Messer trifft, gewinnt.</td></tr>
   </table>
-  <p class="small">Team wechseln: <kbd>ESC</kbd> → TEAM WECHSELN. Bis 10 Spieler (Team-Runden) bzw. 12 Spieler (die anderen Modi) pro Raum.</p>
+  <p>Team wechseln: <kbd>Esc</kbd> → Team wechseln. Bis zu 10 Spieler (Team-Runden) bzw. 12 (die anderen Modi) pro Raum.</p>
 
-  <h2>5 · STEUERUNG (DAS WICHTIGSTE)</h2>
-  <table>
-    <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Laufen · <kbd>Umschalt</kbd> Sprinten · <kbd>C</kbd> Ducken · <kbd>X</kbd> Hinlegen</td></tr>
-    <tr><td>Linke / rechte Maus</td><td>Schießen / Zielen</td></tr>
-    <tr><td><kbd>R</kbd></td><td>Nachladen (halten = Magazin prüfen)</td></tr>
-    <tr><td><kbd>Q</kbd> / <kbd>E</kbd></td><td>Um die Ecke spähen</td></tr>
-    <tr><td><kbd>1</kbd>–<kbd>4</kbd></td><td>Glock · AK-74M · Messer · Granate</td></tr>
-    <tr><td><kbd>F</kbd></td><td>Taschenlampe</td></tr>
-    <tr><td><kbd>M</kbd></td><td>Taktische Karte (zeigt keine Gegner)</td></tr>
-    <tr><td><kbd>Tab</kbd></td><td>Punkte · <kbd>H</kbd> alle Tasten</td></tr>
-  </table>
-
-  <h2>6 · WENN WAS NICHT KLAPPT</h2>
+  <h2 id="laufbahn">Stufen, Waffen und Aufträge</h2>
+  <p>Für Abschüsse, Ziele und Siege bekommst du <b>XP</b>. Mit genug XP steigt deine <b>Stufe</b> (1 bis 60) und du bekommst einen neuen Rang. Neue Waffen sind erst <span class="lock">geschwärzt</span> und werden mit der Stufe frei.</p>
   <ul>
-    <li><b>„Online-Server gerade nicht erreichbar“:</b> Kurz warten und <b>SERVER AKTUALISIEREN</b> drücken. Solange könnt ihr offline gegen Bots üben.</li>
-    <li><b>Ruckelt:</b> EINSTELLUNGEN → Grafikstufe auf „Niedrig“, dann Seite neu laden (F5).</li>
+    <li><b>Waffenstufe:</b> Jede Waffe wird mit ihren eigenen Abschüssen besser (Stufe 1 bis 10). Stufe 2 bringt das Rotpunktvisier, 3 den Vordergriff, 4 den Schalldämpfer, 5 das große Magazin. Danach gibt es Tarnungen.</li>
+    <li><b>Ausrüstung:</b> Im Menü unter „Ausrüstung“ (auch in der Pause) wählst du Haupt- und Zweitwaffe, Aufsätze und Tarnung. In der Pause gilt die Änderung ab deinem nächsten Leben.</li>
+    <li><b>Tagesaufträge:</b> Jeden Tag gibt es drei neue, zum Beispiel „5 Kopftreffer“. Du findest sie unter „Laufbahn“. Wer sie schafft, bekommt Extra-XP.</li>
+    <li><b>Serienbelohnungen:</b> 3 Abschüsse ohne Tod = Aufklärer (<kbd>5</kbd>), 5 = Versorgung (<kbd>6</kbd>), 7 = Luftschlag (<kbd>7</kbd>).</li>
+  </ul>
+
+  <h2 id="karten">Karten</h2>
+  <table>
+    <tr><td>Die Ruine</td><td>Altes Fabrik-Wohnheim mit Treppen, Schuttberg und Garten. Enge Gänge, viele Ecken.</td></tr>
+    <tr><td>Der Hinterhof</td><td>Berliner Altbau-Block mit Hof, Werkstatt und langem Flur. Kurze Sichtlinien.</td></tr>
+    <tr><td>Der Güterbahnhof</td><td>Die größte Karte (84 × 64 m), weite Wege und viel Deckung. Gut für 1 gegen 1 bis 3 gegen 3.</td></tr>
+  </table>
+
+  <h2 id="drohne">FPV-Drohne</h2>
+  <p>Mit <kbd>J</kbd> schickst du eine Drohne los und fliegst sie selbst. Linksklick zündet sie.</p>
+  <ul>
+    <li>Die Drohne lädt etwa 70 Sekunden. Abschüsse laden sie schneller. Die Ladeanzeige steht unten in der Mitte.</li>
+    <li>Während du fliegst, steht dein eigener Körper ungeschützt da. Such dir vorher Deckung.</li>
+    <li>Drohnen kann man abschießen.</li>
+    <li>In Team-Runden gibt es eine Drohne je Runde, im Waffenspiel keine.</li>
+  </ul>
+
+  <h2 id="steuerung">Steuerung</h2>
+  <table>
+    <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Laufen · <kbd>Umschalt</kbd> Sprinten · <kbd>C</kbd> Ducken · <kbd>X</kbd> Hinlegen · <kbd>Leertaste</kbd> Springen und Überklettern</td></tr>
+    <tr><td>Linke / rechte Maus</td><td>Schießen / Zielen (in den Einstellungen auch „umschalten statt halten“)</td></tr>
+    <tr><td><kbd>R</kbd></td><td>Nachladen (halten = Magazin prüfen) · <kbd>B</kbd> Feuermodus</td></tr>
+    <tr><td><kbd>Q</kbd> / <kbd>E</kbd></td><td>Um die Ecke spähen</td></tr>
+    <tr><td><kbd>1</kbd> – <kbd>4</kbd></td><td>Zweitwaffe · Hauptwaffe · Messer · Granate</td></tr>
+    <tr><td><kbd>5</kbd> <kbd>6</kbd> <kbd>7</kbd></td><td>Serienbelohnung zünden</td></tr>
+    <tr><td><kbd>F</kbd></td><td>Taschenlampe · <kbd>J</kbd> FPV-Drohne</td></tr>
+    <tr><td><kbd>M</kbd></td><td>Taktische Karte (zeigt keine Gegner)</td></tr>
+    <tr><td><kbd>Tab</kbd></td><td>Punktetafel halten · <kbd>H</kbd> zeigt alle Tasten</td></tr>
+  </table>
+
+  <h2 id="anzeige">Anzeige im Spiel</h2>
+  <ul>
+    <li><b>Unten rechts:</b> Munition im Magazin, Reserve und Waffenname. Wird die Zahl orange oder rot, ist das Magazin fast leer.</li>
+    <li><b>Unten links:</b> Mini-Karte (dreht sich mit deinem Blick) und dein Leben. Bei wenig Leben wird der Bildrand rot.</li>
+    <li><b>Gegner auf der Mini-Karte:</b> Nur mit Aufklärer, oder kurz, nachdem sie ohne Schalldämpfer geschossen haben.</li>
+    <li><b>Fadenkreuz:</b> Weitet sich beim Laufen und Schießen und verschwindet beim Zielen. In den Einstellungen abschaltbar.</li>
+    <li><b>Treffermarker:</b> Weißes Kreuz = Treffer, gelb = Kopf, rot = Abschuss. Jeder klingt anders.</li>
+    <li><b>XP-Meldung:</b> Erscheint leicht unter der Bildmitte und zählt sich zusammen.</li>
+  </ul>
+
+  <h2 id="grafik">Grafik und Leistung</h2>
+  <p>Beim ersten Start erkennt das Spiel deinen Rechner und stellt die Grafikstufe selbst ein. Ruckelt es im Menü, geht es einmal von selbst eine Stufe tiefer. Ändern kannst du das unter <b>Einstellungen → Bild → Grafikstufe</b>.</p>
+  <div class="box ok"><b>Schwacher PC?</b> Nimm die Stufe <b>Niedrig</b>. Sie ist für Rechner ohne eigene Grafikkarte gedacht und sieht trotzdem gut aus. Der <b>Potato-Modus</b> ist nur eine Notlösung, wenn selbst Niedrig nicht läuft: Er streicht fast alle Extras und rechnet in niedriger Auflösung.</div>
+  <p>Weitere Hilfen: Die Render-Auflösung lässt sich bis auf 35 % senken, und die Bildrate kannst du dir anzeigen lassen.</p>
+
+  <h2 id="hilfe">Wenn etwas nicht klappt</h2>
+  <ul>
+    <li><b>„Online-Server gerade nicht erreichbar“:</b> Kurz warten und im Menü <b>Server aktualisieren</b> drücken. Solange könnt ihr offline gegen Bots üben.</li>
+    <li><b>Es ruckelt:</b> Einstellungen → Grafikstufe auf „Niedrig“, dann Seite neu laden (<kbd>F5</kbd>).</li>
     <li><b>Maus bewegt die Sicht nicht:</b> Einmal ins Bild klicken.</li>
     <li><b>Seite bleibt beim Laden hängen:</b> Mit <kbd>F5</kbd> neu laden, möglichst Chrome oder Edge nehmen.</li>
   </ul>
-
-  <a class="play" href="./">ZUM SPIEL</a>
+  <a class="play" style="margin-top:40px" href="./">Zum Spiel</a>
 </main>
+</div>
 </body>
 </html>

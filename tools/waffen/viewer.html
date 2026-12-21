@@ -1,0 +1,63 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#2b2e33;overflow:hidden}canvas{display:block}</style></head>
+<body><script type="module">
+// Modell-Betrachter (nur Entwicklung): ?src=<pfad>&view=side|top|front|iso&color=1&transparent=1
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+const q = new URLSearchParams(location.search);
+const W = innerWidth, H = innerHeight;
+const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+r.setSize(W, H); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
+document.body.appendChild(r.domElement);
+if (!q.get('transparent')) r.setClearColor(0x2b2e33, 1); else r.setClearColor(0x000000, 0);
+const scene = new THREE.Scene();
+const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 1.0;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.4));
+const k = new THREE.DirectionalLight(0xffffff, 3.2); k.position.set(2, 3, 2.5); scene.add(k);
+const f = new THREE.DirectionalLight(0xbcd0ff, 1.2); f.position.set(-3, 1, -2); scene.add(f);
+const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+window.__scene = scene; window.__THREE = THREE;
+try {
+  const g = await loader.loadAsync(q.get('src'));
+  const root = g.scene; scene.add(root);
+  const names = [];
+  let i = 0;
+  root.traverse((o) => { if (o.isMesh) { names.push(o.name); if (q.get('color')) { o.material = new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL((i++ * 0.137) % 1, 0.7, 0.55), roughness: 0.6 }); } } });
+  if (q.get('rot')) { const [x, y, z] = q.get('rot').split(',').map(Number); root.rotation.set(x * Math.PI / 180, y * Math.PI / 180, z * Math.PI / 180); }
+  root.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(root), c = bb.getCenter(new THREE.Vector3()), s = bb.getSize(new THREE.Vector3());
+  const view = q.get('view') || 'side';
+  const dirs = { side: [1, 0, 0, 0, 1, 0], top: [0, 1, 0, 0, 0, -1], front: [0, 0, 1, 0, 1, 0], iso: [1, 0.6, 1, 0, 1, 0], side2: [-1, 0, 0, 0, 1, 0] };
+  const d = dirs[view];
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.001, 100);
+  cam.position.copy(c).add(new THREE.Vector3(d[0], d[1], d[2]).normalize().multiplyScalar(10));
+  cam.up.set(d[3], d[4], d[5]); cam.lookAt(c);
+  // Rahmen anpassen
+  cam.updateMatrixWorld(true);
+  const inv = cam.matrixWorldInverse; const pts = [];
+  for (const x of [bb.min.x, bb.max.x]) for (const y of [bb.min.y, bb.max.y]) for (const z of [bb.min.z, bb.max.z]) pts.push(new THREE.Vector3(x, y, z).applyMatrix4(inv));
+  const mnx = Math.min(...pts.map(p => p.x)), mxx = Math.max(...pts.map(p => p.x)), mny = Math.min(...pts.map(p => p.y)), mxy = Math.max(...pts.map(p => p.y));
+  const aspect = W / H; let w = (mxx - mnx) * 1.1, h = (mxy - mny) * 1.1;
+  if (w / h > aspect) h = w / aspect; else w = h * aspect;
+  const cx = (mxx + mnx) / 2, cy = (mxy + mny) / 2;
+  cam.left = cx - w / 2; cam.right = cx + w / 2; cam.top = cy + h / 2; cam.bottom = cy - h / 2; cam.updateProjectionMatrix();
+  // Achsen: x rot, y gruen, z blau (kleine Linien am Ursprung), Maßstab
+  if (q.get('sockets') && g.scene.userData.sockets) {
+    const cols = { fore: 0x00ff00, rear: 0xff0000, front: 0xff8800, muzzle: 0xffff00, eject: 0x00ffff, rail: 0xff00ff, under: 0x8888ff };
+    const sz = Math.max(s.x, s.y, s.z) * 0.006;
+    for (const [k, v] of Object.entries(g.scene.userData.sockets)) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(sz, 12, 8), new THREE.MeshBasicMaterial({ color: cols[k] || 0xffffff, depthTest: false }));
+      m.position.set(v[2], v[1], -v[0]); m.renderOrder = 10; scene.add(m);
+    }
+    const o = new THREE.Mesh(new THREE.SphereGeometry(sz * 1.4, 12, 8), new THREE.MeshBasicMaterial({ color: 0x00aaff, depthTest: false })); o.renderOrder = 10; scene.add(o);
+  }
+  if (q.get('axes')) {
+    const ax = new THREE.AxesHelper(Math.max(s.x, s.y, s.z) * 0.3); scene.add(ax);
+  }
+  r.render(scene, cam);
+  window.__info = 'size ' + [s.x, s.y, s.z].map((v) => v.toFixed(3)) + ' min ' + [bb.min.x, bb.min.y, bb.min.z].map((v) => v.toFixed(3)) + ' meshes ' + names.length + (q.get('names') ? ' ' + names.join(',') : '');
+  window.__ready = true;
+} catch (e) { window.__err = String(e); }
+</script></body></html>

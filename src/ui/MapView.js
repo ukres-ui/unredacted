@@ -260,10 +260,11 @@ export class MapView {
     this.plane.constant = cut;
     const ac = r.autoClear;
     try {
-      r.clippingPlanes = [this.plane];
+      // Schnitt ueber eine schraege vordere Sichtgrenze: braucht keine zweiten Shader (die haben das Laden fast verdoppelt)
       r.setRenderTarget(null);
+      this._cutProjection();
       r.render(s, this.cam);
-      r.clippingPlanes = [];
+      this.cam.updateProjectionMatrix();
       // Bauplan-Schnitt und Marker obendrauf
       r.autoClear = false;
       r.clearDepth();
@@ -273,19 +274,26 @@ export class MapView {
     } finally {
       // immer zuruecksetzen, auch wenn das Rendern eine Ausnahme wirft
       r.autoClear = ac;
-      r.clippingPlanes = [];
+      this.cam.updateProjectionMatrix();
       for (const o of hidden) o.visible = true;
       if (s.fog) s.fog.density = fogD;
       s.environmentIntensity = envI; s.backgroundIntensity = bgI; r.toneMappingExposure = exp; r.shadowMap.autoUpdate = smU;
     }
   }
 
-  // beim Laden einmal mit Schnittebene vorbereiten (sonst ruckelt das erste Oeffnen)
-  async warm() {
-    const g = this.game, r = g.engine.renderer;
-    this.plane.constant = 100;
-    r.clippingPlanes = [this.plane];
-    try { await r.compileAsync(g.engine.scene, g.engine.camera); } catch (e) { /* egal */ }
-    r.clippingPlanes = [];
+  // Vordere Sichtgrenze der Kamera auf die Schnittebene legen (Lengyel): alles ueber dem Schnitt faellt weg
+  _cutProjection() {
+    const c = this.cam;
+    c.updateMatrixWorld();
+    const p = (this._pl || (this._pl = new THREE.Plane())).copy(this.plane).applyMatrix4(c.matrixWorldInverse), n = p.normal;
+    if (p.constant >= 0) return;                    // Kamera unter dem Schnitt: normal zeichnen
+    const e = c.projectionMatrix.elements;
+    const qx = (Math.sign(n.x) + e[8]) / e[0], qy = (Math.sign(n.y) + e[9]) / e[5], qw = (1 + e[10]) / e[14];
+    const k = 2 / (n.x * qx + n.y * qy - n.z + p.constant * qw);
+    if (!Number.isFinite(k)) return;
+    e[2] = n.x * k; e[6] = n.y * k; e[10] = n.z * k + 1; e[14] = p.constant * k;
+    c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
   }
+
+  async warm() { /* braucht nichts mehr vorzubereiten */ }
 }

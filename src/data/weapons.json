@@ -9,7 +9,7 @@
     "rpm": 420,
     "auto": false,
     "damage": 34,
-    "headMult": 5.0,
+    "headMult": 5,
     "limbMult": 0.65,
     "armorMult": 0.45,
     "range": 120,
@@ -17,18 +17,26 @@
     "hipSpreadDeg": 1.6,
     "adsSpreadDeg": 0.25,
     "moveSpreadDeg": 2.2,
-    "recoilPitchDeg": 3.0,
-    "recoilYawDeg": 1.0,
-    "recoilRecover": 9.0,
+    "recoilPitchDeg": 3,
+    "recoilYawDeg": 1,
+    "recoilRecover": 9,
     "kickBack": 0.055,
     "adsFov": 0.78,
-    "adsTime": 0.16,
+    "adsTime": 0.13,
     "adsDistance": 0.34,
     "drawTime": 0.42,
-    "moveSpeedMult": 1.0,
+    "moveSpeedMult": 1,
     "sounds": {
       "shot": "g17_shot",
-      "dry": "dryfire"
+      "rate": 1,
+      "layer": [],
+      "dry": "dryfire",
+      "reload": "g17",
+      "supp": {
+        "rate": 0.8,
+        "volume": 0.28,
+        "lowpass": 2600
+      }
     },
     "reload": [
       {
@@ -67,7 +75,20 @@
       "length": 0.0192,
       "color": "#b5893d"
     },
-    "penetration": 0.16
+    "penetration": 0.16,
+    "cls": "pistol",
+    "klass": "Pistole",
+    "unlock": 1,
+    "falloff": [
+      14,
+      38,
+      0.6
+    ],
+    "desc": "Zuverlässige Dienstpistole. Schnell zur Hand.",
+    "sprintToFire": 0.14,
+    "pattern": "pistol",
+    "bigMag": 6,
+    "switchOut": 0.18
   },
   "ak74m": {
     "name": "AK-74M",
@@ -78,26 +99,35 @@
     "rpm": 650,
     "auto": true,
     "damage": 41,
-    "headMult": 4.0,
+    "headMult": 4,
     "limbMult": 0.7,
     "armorMult": 0.75,
     "range": 400,
     "muzzleVelocity": 900,
     "hipSpreadDeg": 2.4,
     "adsSpreadDeg": 0.12,
-    "moveSpreadDeg": 3.0,
+    "moveSpreadDeg": 3,
     "recoilPitchDeg": 2.15,
     "recoilYawDeg": 1.1,
-    "recoilRecover": 6.0,
+    "recoilRecover": 6,
     "kickBack": 0.05,
     "adsFov": 0.72,
-    "adsTime": 0.24,
+    "adsTime": 0.2,
     "adsDistance": 0.31,
     "drawTime": 0.6,
     "moveSpeedMult": 0.93,
     "sounds": {
       "shot": "ak_shot",
-      "dry": "dryfire"
+      "rate": 1,
+      "layer": [],
+      "dry": "dryfire",
+      "reload": "ak",
+      "supp": {
+        "rate": 0.85,
+        "volume": 0.3,
+        "lowpass": 2200,
+        "shot": "g17_shot"
+      }
     },
     "reload": [
       {
@@ -128,7 +158,19 @@
       "length": 0.039,
       "color": "#7a6a45"
     },
-    "penetration": 0.42
+    "penetration": 0.42,
+    "cls": "ar",
+    "klass": "Sturmgewehr",
+    "unlock": 1,
+    "falloff": [
+      35,
+      90,
+      0.7
+    ],
+    "desc": "Ausgewogenes Sturmgewehr mit viel Wumms.",
+    "sprintToFire": 0.24,
+    "pattern": "ak",
+    "bigMag": 15
   },
   "knife": {
     "name": "Kampfmesser",
@@ -146,15 +188,573 @@
     "count": 3,
     "fuse": 3.8,
     "throwSpeed": 17.5,
-    "tossSpeed": 8.0,
+    "tossSpeed": 8,
     "mass": 0.4,
     "radius": 0.032,
     "restitution": 0.28,
     "friction": 0.9,
-    "lethalRadius": 5.0,
-    "damageRadius": 15.0,
+    "lethalRadius": 5,
+    "damageRadius": 15,
     "maxDamage": 260,
     "impulse": 90,
     "moveSpeedMult": 1.02
+  },
+  "pp19": {
+    "name": "PP-19 Vityaz",
+    "slot": 2,
+    "caliber": "9x19 mm",
+    "magSize": 30,
+    "reserve": 150,
+    "rpm": 750,
+    "auto": true,
+    "damage": 30,
+    "headMult": 3.2,
+    "limbMult": 0.75,
+    "armorMult": 0.8,
+    "range": 200,
+    "muzzleVelocity": 380,
+    "hipSpreadDeg": 1.7,
+    "adsSpreadDeg": 0.22,
+    "moveSpreadDeg": 1.9,
+    "recoilPitchDeg": 1.35,
+    "recoilYawDeg": 0.8,
+    "recoilRecover": 8,
+    "kickBack": 0.032,
+    "adsFov": 0.78,
+    "adsTime": 0.15,
+    "adsDistance": 0.31,
+    "drawTime": 0.45,
+    "moveSpeedMult": 1,
+    "sounds": {
+      "shot": "g17_shot",
+      "rate": 0.86,
+      "layer": [
+        {
+          "name": "ak_shot",
+          "rate": 1.5,
+          "volume": 0.35
+        }
+      ],
+      "dry": "dryfire",
+      "reload": "ak",
+      "supp": {
+        "rate": 0.75,
+        "volume": 0.26,
+        "lowpass": 2400,
+        "shot": "g17_shot"
+      }
+    },
+    "reload": [
+      {
+        "t": 0.25,
+        "sound": "ak_reload"
+      },
+      {
+        "t": 0.62,
+        "event": "refill"
+      }
+    ],
+    "reloadEmpty": [
+      {
+        "t": 0.2,
+        "sound": "ak_reload"
+      },
+      {
+        "t": 0.58,
+        "event": "refill"
+      },
+      {
+        "t": 0.78,
+        "sound": "ak_charge"
+      }
+    ],
+    "casing": {
+      "radius": 0.0049,
+      "length": 0.0192,
+      "color": "#b5893d"
+    },
+    "penetration": 0.18,
+    "cls": "smg",
+    "klass": "Maschinenpistole",
+    "unlock": 3,
+    "falloff": [
+      12,
+      38,
+      0.55
+    ],
+    "desc": "Leicht und flink. Stark auf kurze Distanz.",
+    "sprintToFire": 0.18,
+    "pattern": "smg",
+    "bigMag": 10
+  },
+  "deagle": {
+    "name": "Desert Eagle",
+    "slot": 1,
+    "caliber": ".50 AE",
+    "magSize": 7,
+    "reserve": 35,
+    "rpm": 230,
+    "auto": false,
+    "damage": 66,
+    "headMult": 3,
+    "limbMult": 0.75,
+    "armorMult": 0.85,
+    "range": 160,
+    "muzzleVelocity": 375,
+    "hipSpreadDeg": 2.2,
+    "adsSpreadDeg": 0.25,
+    "moveSpreadDeg": 2.8,
+    "recoilPitchDeg": 6,
+    "recoilYawDeg": 1.6,
+    "recoilRecover": 6.5,
+    "kickBack": 0.09,
+    "adsFov": 0.78,
+    "adsTime": 0.17,
+    "adsDistance": 0.34,
+    "drawTime": 0.52,
+    "moveSpeedMult": 0.97,
+    "sounds": {
+      "shot": "g17_shot",
+      "rate": 0.6,
+      "layer": [
+        {
+          "name": "ak_shot",
+          "rate": 0.62,
+          "volume": 0.55
+        },
+        {
+          "name": "explosion",
+          "rate": 1.6,
+          "volume": 0.22,
+          "lowpass": 2500
+        }
+      ],
+      "dry": "dryfire",
+      "reload": "g17",
+      "supp": {
+        "rate": 0.58,
+        "volume": 0.34,
+        "lowpass": 2000
+      }
+    },
+    "reload": [
+      {
+        "t": 0.18,
+        "sound": "g17_magout"
+      },
+      {
+        "t": 0.52,
+        "sound": "g17_reload"
+      },
+      {
+        "t": 0.7,
+        "event": "refill"
+      }
+    ],
+    "reloadEmpty": [
+      {
+        "t": 0.15,
+        "sound": "g17_magout"
+      },
+      {
+        "t": 0.45,
+        "sound": "g17_reload"
+      },
+      {
+        "t": 0.6,
+        "event": "refill"
+      },
+      {
+        "t": 0.8,
+        "sound": "g17_slide_release"
+      }
+    ],
+    "casing": {
+      "radius": 0.0069,
+      "length": 0.0326,
+      "color": "#b5893d"
+    },
+    "penetration": 0.4,
+    "cls": "pistol",
+    "klass": "Schwere Pistole",
+    "unlock": 5,
+    "falloff": [
+      18,
+      50,
+      0.6
+    ],
+    "desc": "Wuchtig und laut. Zwei Treffer reichen.",
+    "sprintToFire": 0.16,
+    "pattern": "heavy",
+    "bigMag": 2
+  },
+  "saiga": {
+    "name": "Saiga-12",
+    "slot": 2,
+    "caliber": "12/70 Schrot",
+    "magSize": 8,
+    "reserve": 40,
+    "rpm": 210,
+    "auto": false,
+    "damage": 15,
+    "headMult": 1.6,
+    "limbMult": 0.8,
+    "armorMult": 0.9,
+    "range": 45,
+    "muzzleVelocity": 900,
+    "hipSpreadDeg": 1.2,
+    "adsSpreadDeg": 0.2,
+    "moveSpreadDeg": 1.2,
+    "recoilPitchDeg": 4.8,
+    "recoilYawDeg": 1.6,
+    "recoilRecover": 6,
+    "kickBack": 0.085,
+    "adsFov": 0.82,
+    "adsTime": 0.2,
+    "adsDistance": 0.31,
+    "drawTime": 0.6,
+    "moveSpeedMult": 0.95,
+    "sounds": {
+      "shot": "ak_shot",
+      "rate": 0.62,
+      "layer": [
+        {
+          "name": "explosion",
+          "rate": 1.35,
+          "volume": 0.42,
+          "lowpass": 3200
+        },
+        {
+          "name": "g17_shot",
+          "rate": 0.5,
+          "volume": 0.35
+        }
+      ],
+      "dry": "dryfire",
+      "reload": "ak",
+      "supp": {
+        "rate": 0.6,
+        "volume": 0.36,
+        "lowpass": 1800,
+        "shot": "g17_shot"
+      }
+    },
+    "reload": [
+      {
+        "t": 0.25,
+        "sound": "ak_reload"
+      },
+      {
+        "t": 0.62,
+        "event": "refill"
+      }
+    ],
+    "reloadEmpty": [
+      {
+        "t": 0.2,
+        "sound": "ak_reload"
+      },
+      {
+        "t": 0.58,
+        "event": "refill"
+      },
+      {
+        "t": 0.78,
+        "sound": "ak_charge"
+      }
+    ],
+    "casing": {
+      "radius": 0.0102,
+      "length": 0.062,
+      "color": "#8a1f1a"
+    },
+    "penetration": 0.1,
+    "cls": "shotgun",
+    "klass": "Schrotflinte",
+    "unlock": 7,
+    "falloff": [
+      7,
+      22,
+      0.25
+    ],
+    "desc": "Halbautomatik-Flinte. Räumt Flure leer.",
+    "pellets": 9,
+    "pelletSpreadDeg": 2.6,
+    "sprintToFire": 0.28,
+    "pattern": "shotgun",
+    "bigMag": 4
+  },
+  "ar15": {
+    "name": "AR-15",
+    "slot": 2,
+    "caliber": "5.56x45 mm",
+    "magSize": 30,
+    "reserve": 120,
+    "rpm": 780,
+    "auto": true,
+    "damage": 35,
+    "headMult": 4,
+    "limbMult": 0.7,
+    "armorMult": 0.75,
+    "range": 400,
+    "muzzleVelocity": 900,
+    "hipSpreadDeg": 2.2,
+    "adsSpreadDeg": 0.09,
+    "moveSpreadDeg": 2.7,
+    "recoilPitchDeg": 1.6,
+    "recoilYawDeg": 0.7,
+    "recoilRecover": 7.5,
+    "kickBack": 0.036,
+    "adsFov": 0.72,
+    "adsTime": 0.18,
+    "adsDistance": 0.31,
+    "drawTime": 0.55,
+    "moveSpeedMult": 0.95,
+    "sounds": {
+      "shot": "ak_shot",
+      "rate": 1.22,
+      "layer": [
+        {
+          "name": "g17_shot",
+          "rate": 0.62,
+          "volume": 0.3
+        }
+      ],
+      "dry": "dryfire",
+      "reload": "ak",
+      "supp": {
+        "rate": 0.95,
+        "volume": 0.28,
+        "lowpass": 2300,
+        "shot": "g17_shot"
+      }
+    },
+    "reload": [
+      {
+        "t": 0.25,
+        "sound": "ak_reload"
+      },
+      {
+        "t": 0.62,
+        "event": "refill"
+      }
+    ],
+    "reloadEmpty": [
+      {
+        "t": 0.2,
+        "sound": "ak_reload"
+      },
+      {
+        "t": 0.58,
+        "event": "refill"
+      },
+      {
+        "t": 0.78,
+        "sound": "ak_charge"
+      }
+    ],
+    "casing": {
+      "radius": 0.0053,
+      "length": 0.039,
+      "color": "#7a6a45"
+    },
+    "penetration": 0.4,
+    "cls": "ar",
+    "klass": "Sturmgewehr",
+    "unlock": 10,
+    "falloff": [
+      40,
+      100,
+      0.75
+    ],
+    "desc": "Präzise und schnell. Wenig Rückstoß.",
+    "sprintToFire": 0.22,
+    "pattern": "ar",
+    "bigMag": 10
+  },
+  "rpk16": {
+    "name": "RPK-16",
+    "slot": 2,
+    "caliber": "5.45x39 mm",
+    "magSize": 75,
+    "reserve": 150,
+    "rpm": 640,
+    "auto": true,
+    "damage": 42,
+    "headMult": 4,
+    "limbMult": 0.7,
+    "armorMult": 0.75,
+    "range": 400,
+    "muzzleVelocity": 900,
+    "hipSpreadDeg": 3.4,
+    "adsSpreadDeg": 0.14,
+    "moveSpreadDeg": 4.2,
+    "recoilPitchDeg": 1.9,
+    "recoilYawDeg": 1.2,
+    "recoilRecover": 5.5,
+    "kickBack": 0.042,
+    "adsFov": 0.72,
+    "adsTime": 0.28,
+    "adsDistance": 0.31,
+    "drawTime": 0.85,
+    "moveSpeedMult": 0.86,
+    "sounds": {
+      "shot": "ak_shot",
+      "rate": 0.8,
+      "layer": [
+        {
+          "name": "explosion",
+          "rate": 1.7,
+          "volume": 0.18,
+          "lowpass": 2800
+        }
+      ],
+      "dry": "dryfire",
+      "reload": "ak",
+      "supp": {
+        "rate": 0.7,
+        "volume": 0.32,
+        "lowpass": 2000,
+        "shot": "g17_shot"
+      }
+    },
+    "reload": [
+      {
+        "t": 0.25,
+        "sound": "ak_reload"
+      },
+      {
+        "t": 0.62,
+        "event": "refill"
+      }
+    ],
+    "reloadEmpty": [
+      {
+        "t": 0.2,
+        "sound": "ak_reload"
+      },
+      {
+        "t": 0.58,
+        "event": "refill"
+      },
+      {
+        "t": 0.78,
+        "sound": "ak_charge"
+      }
+    ],
+    "casing": {
+      "radius": 0.0053,
+      "length": 0.039,
+      "color": "#7a6a45"
+    },
+    "penetration": 0.45,
+    "cls": "lmg",
+    "klass": "Leichtes MG",
+    "unlock": 14,
+    "falloff": [
+      45,
+      110,
+      0.8
+    ],
+    "desc": "Großes Magazin, schwer. Hält ganze Straßen dicht.",
+    "sprintToFire": 0.34,
+    "pattern": "lmg",
+    "bigMag": 25
+  },
+  "sv98": {
+    "name": "SV-98",
+    "slot": 2,
+    "caliber": "7.62x54R mm",
+    "magSize": 10,
+    "reserve": 30,
+    "rpm": 46,
+    "auto": false,
+    "damage": 118,
+    "headMult": 2.5,
+    "limbMult": 0.7,
+    "armorMult": 1,
+    "range": 500,
+    "muzzleVelocity": 900,
+    "hipSpreadDeg": 5.5,
+    "adsSpreadDeg": 0.03,
+    "moveSpreadDeg": 5,
+    "recoilPitchDeg": 5.5,
+    "recoilYawDeg": 1.2,
+    "recoilRecover": 5,
+    "kickBack": 0.1,
+    "adsFov": 0.25,
+    "adsTime": 0.26,
+    "adsDistance": 0.31,
+    "drawTime": 0.8,
+    "moveSpeedMult": 0.9,
+    "sounds": {
+      "shot": "ak_shot",
+      "rate": 0.5,
+      "layer": [
+        {
+          "name": "explosion",
+          "rate": 1.15,
+          "volume": 0.5,
+          "lowpass": 3800
+        },
+        {
+          "name": "ak_shot",
+          "rate": 0.9,
+          "volume": 0.4
+        }
+      ],
+      "dry": "dryfire",
+      "reload": "ak",
+      "supp": {
+        "rate": 0.5,
+        "volume": 0.38,
+        "lowpass": 1700,
+        "shot": "g17_shot"
+      }
+    },
+    "reload": [
+      {
+        "t": 0.25,
+        "sound": "ak_reload"
+      },
+      {
+        "t": 0.62,
+        "event": "refill"
+      }
+    ],
+    "reloadEmpty": [
+      {
+        "t": 0.2,
+        "sound": "ak_reload"
+      },
+      {
+        "t": 0.58,
+        "event": "refill"
+      },
+      {
+        "t": 0.78,
+        "sound": "ak_charge"
+      }
+    ],
+    "casing": {
+      "radius": 0.0053,
+      "length": 0.039,
+      "color": "#7a6a45"
+    },
+    "penetration": 0.7,
+    "cls": "sniper",
+    "klass": "Scharfschützengewehr",
+    "unlock": 18,
+    "falloff": [
+      200,
+      400,
+      0.9
+    ],
+    "desc": "Repetiergewehr mit Zielfernrohr. Ein Treffer in die Brust reicht.",
+    "bolt": true,
+    "scope": 4,
+    "sprintToFire": 0.34,
+    "pattern": "sniper",
+    "bigMag": 4
   }
 }

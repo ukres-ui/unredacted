@@ -1,12 +1,36 @@
 import * as THREE from 'three';
 import { G } from '../core/Physics.js';
+import { ATT_MODS } from './Attachments.js';
+import { playShot, reloadSet } from './WeaponSounds.js';
 
-// Schusswaffe (Glock 17, AK-74M): Treffer per Strahl (hitscan), Rueckstoss, Nachladen mit Tonmarken,
-// Huelsenauswurf, Muendungsfeuer, Einschlaege, Feuermodus. (UE: AWeapon + GameplayAbility "Fire".)
+// Schusswaffe (alle Schusswaffen ausser Granate/Messer): Treffer per Strahl (hitscan), Rueckstoss mit festem Muster je Waffe,
+// Nachladen mit Tonmarken, Huelsenauswurf, Muendungsfeuer, Schrot, Repetierer, Zielfernrohr, Aufsaetze.
+// Klicks gehen nicht verloren: Schuesse werden kurz gemerkt (Einzelfeuer, Sprint, Repetieren), Zielen wird gemerkt (auch waehrend des Nachladens).
+// (UE: AWeapon + GameplayAbility "Fire".)
 
 const DEG = Math.PI / 180;
 const _o = new THREE.Vector3();
 const _d = new THREE.Vector3();
+const BUF = 0.22;          // so lange wird ein zu frueher Klick gemerkt (s)
+
+// Rueckstoss-Muster: y = seitlich (-1..1, mal recoilYawDeg), p = Hochschlag-Faktor (mal recoilPitchDeg), je Schuss einer Salve.
+// Nach dem Ende wiederholen sich die letzten sechs Eintraege. Das Muster ist fest (lernbar), nur ein kleines Zittern kommt dazu.
+const PATTERN = {
+  ak: { y: [0, 0.1, -0.25, 0.35, -0.55, -0.9, -1, -0.6, 0.2, 0.8, 1.1, 1, 0.4, -0.5, -1.1, -1.2, -0.7, 0.1], p: [1.35, 1.28, 1.18, 1.1, 1.02, 1, 0.95, 0.92, 0.9, 0.86, 0.84, 0.82, 0.8, 0.8, 0.78, 0.78, 0.78, 0.78] },
+  ar: { y: [0, 0.15, 0.3, 0.45, 0.25, -0.1, -0.4, -0.55, -0.3, 0.05, 0.35, 0.5, 0.3, -0.1, -0.4], p: [1.2, 1.1, 1, 0.95, 0.9, 0.86, 0.82, 0.8, 0.78, 0.76, 0.74, 0.72, 0.72, 0.72, 0.72] },
+  smg: { y: [0, -0.25, 0.3, 0.5, 0.2, -0.4, -0.7, -0.3, 0.4, 0.7, 0.3, -0.4, -0.7, -0.2], p: [1.15, 1, 0.92, 0.86, 0.8, 0.76, 0.72, 0.7, 0.68, 0.66, 0.66, 0.66, 0.66, 0.66] },
+  lmg: { y: [0, 0.2, 0.45, 0.8, 0.9, 0.5, -0.2, -0.8, -1.1, -1, -0.4, 0.4, 1, 1.1, 0.6], p: [1.4, 1.3, 1.2, 1.1, 1, 0.95, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9] },
+  pistol: { y: [0, 0.35, -0.3, 0.4, -0.35, 0.2], p: [1, 1.05, 1.05, 1, 1, 1] },
+  heavy: { y: [0, 0.5, -0.5], p: [1, 1.05, 1.05] },
+  shotgun: { y: [0.2, -0.3, 0.4, -0.2], p: [1, 1, 1, 1] },
+  sniper: { y: [0, 0.3], p: [1, 1] },
+};
+function pat(name, i) {
+  const P = PATTERN[name] || PATTERN.ar;
+  const n = P.y.length;
+  const j = i < n ? i : n - 6 + ((i - n) % 6);
+  return { y: P.y[Math.max(0, j)], p: P.p[Math.max(0, j)] };
+}
 
 // Muendung in Weltkoordinaten (fuer Staub, der vom Schuss weggedrueckt wird)
 function muzzleWorld(vm) { const v = new THREE.Vector3(); vm.socketWorld('muzzle', v); return v; }
@@ -19,36 +43,80 @@ export class Firearm {
     this.vm = vm;
     this.data = data;
     this.anims = anims;      // { idle, walk, run?, fire, reload, reloadEmpty, draw? }
+    this.pistol = data.cls === 'pistol';
+    this.magMax = data.magSize;
     this.mag = data.magSize;
     this.reserve = data.reserve;
     this.auto = data.auto;
     this.nextShot = 0;
     this.trigger = false;
     this.reloading = null;
-    this.aiming = false;
+    this.aimHeld = false;    // rechte Maustaste gedrueckt (wird gemerkt, auch waehrend Nachladen/Sprint)
     this.adsT = 0;
     this.heat = 0;           // Streuung waechst bei Dauerfeuer
     this.flash = null;
+    this.buf = 0;            // gemerkter Klick (Zeit bis wann er gilt)
+    this.sprintT = 0;        // Sperrzeit nach dem Sprinten
+    this.patI = 0;           // Schuss im Rueckstoss-Muster (faellt zurueck, wenn man nicht schiesst)
+    this.cycle = null;       // Repetieren
+    this.att = 0; this.camo = 'none'; this.kit = null; this.suppressed = false;
+    this.mods = { recoil: 1, yaw: 1, kick: 1, spread: 1, range: 1, flash: 1, sound: 1 };
     this.vm.adsDist = data.adsDistance ?? 0.24;
   }
 
   get name() { return this.data.name; }
   get hud() { return `${this.mag} / ${this.reserve}${this.data.auto ? (this.auto ? '  AUTO' : '  EINZEL') : ''}`; }
   get speedMult() { return this.data.moveSpeedMult ?? 1; }
+  get aiming() { return this.aimHeld; }
+  set aiming(v) { this.aimHeld = !!v; }
+  get scoped() { return !!this.data.scope && this.adsT > 0.9; }
+
+  // Aufsaetze und Tarnung anwenden (bits: 1 Rotpunkt, 2 Daempfer, 4 Griff, 8 grosses Magazin)
+  setAttachments(bits = 0, camo = 'none') {
+    const d = this.data;
+    if (this.pistol) bits &= ~4;
+    this.att = bits; this.camo = camo || 'none';
+    const m = { recoil: 1, yaw: 1, kick: 1, spread: 1, range: 1, flash: 1, sound: 1 };
+    if (bits & 4) { const g = ATT_MODS.grip; m.recoil *= g.recoil; m.yaw *= g.yaw; m.kick *= g.kick; m.spread *= g.spread; }
+    if (bits & 2) { const s = ATT_MODS.supp; m.recoil *= s.recoil; m.range *= s.range; m.flash = s.flash; m.sound = s.sound; }
+    this.mods = m;
+    this.suppressed = !!(bits & 2);
+    const big = (bits & 8) ? (d.bigMag || 0) : 0;
+    const old = this.magMax;
+    this.magMax = d.magSize + big;
+    this.mag = Math.min(this.magMax, this.mag + (this.magMax - old > 0 ? this.magMax - old : 0));
+    if (this.kit) {
+      const r = this.kit.apply(bits, this.camo);
+      this.vm.adsDist = (d.adsDistance ?? 0.24) * (r.redot ? 0.74 : 1);
+    }
+    return this;
+  }
 
   onEquip() {
     this.trigger = false;
+    this.buf = 0;
     if (this.anims.draw && this.vm.anim.has(this.anims.draw)) this.vm.anim.playOnce(this.anims.draw, { fadeIn: 0.0, fadeOut: 0.15 });
   }
-  onHolster() { this.trigger = false; this.aiming = false; this.reloading = null; this.adsT = 0; this.vm.ads = 0; this.game.player.aiming = false; this.vm.anim.stopOnce(0.1); }
+  // Waffe wegstecken: Abzug, Zielen, Nachladen, Repetieren sofort beenden (nichts bleibt haengen)
+  onHolster() {
+    this.trigger = false; this.aimHeld = false; this.reloading = null; this.checking = null; this.cycle = null; this.buf = 0;
+    this.adsT = 0; this.vm.ads = 0; this.game.player.aiming = false; this.vm.anim.stopOnce(0.1);
+    this.vm.root.visible = true;
+    if (this.rlVar && this.rlVar.once && this.rlVar.once.action) this.rlVar.once.action.timeScale = 1;
+    this.rlVar = null;
+  }
+
+  // Eingabe-Zustand jedes Bild (Wahrheit = Maus); Flanken kommen ueber fireDown/altDown
+  syncInput(left, right) { this.trigger = left; this.aimHeld = right; }
 
   fireDown() {
     this.trigger = true;
     if (!this.auto) this.tryFire();
+    else this.tryFire();
   }
   fireUp() { this.trigger = false; }
-  altDown() { this.aiming = true; }
-  altUp() { this.aiming = false; }
+  altDown() { this.aimHeld = true; }
+  altUp() { this.aimHeld = false; }
   toggleMode() {
     if (!this.data.auto) return;
     this.auto = !this.auto;
@@ -57,7 +125,7 @@ export class Firearm {
   }
 
   reload() {
-    if (this.reloading || this.mag >= this.data.magSize || this.reserve <= 0) return;
+    if (this.reloading || this.mag >= this.magMax || this.reserve <= 0) return;
     const empty = this.mag === 0;
     // AK: abwechselnd zwei Varianten des Magazinwechsels
     let name = empty ? this.anims.reloadEmpty : this.anims.reload;
@@ -65,64 +133,82 @@ export class Firearm {
     // jedes Nachladen etwas anders: Tempo, Kippwinkel, manchmal ein Patzer (wie unter Stress)
     const p = this.game.player;
     const stress = Math.min(1, (performance.now() / 1000 - (p.lastDamage || -99) < 4 ? 0.6 : 0) + Math.min(0.4, this.heat * 0.15));
-    const rate = (0.92 + Math.random() * 0.16) * (1 + stress * 0.08);
+    const slow = (this.att & 8) ? 1 / ATT_MODS.bigmag.reloadSlow : 1;
+    const rate = (0.92 + Math.random() * 0.16) * (1 + stress * 0.08) * slow;
     const once = this.vm.anim.playOnce(name, { fadeIn: 0.08, fadeOut: 0.2, rate });
     this.rlVar = { roll: 0.75 + Math.random() * 0.5, yaw: (Math.random() - 0.5) * 0.6, fumble: Math.random() < 0.1 + stress * 0.12 ? 0.35 + Math.random() * 0.25 : 0, fumbleAt: 0.38 + Math.random() * 0.12, once, rate };
     const cues = (empty ? this.data.reloadEmpty : this.data.reload).map((c) => ({ ...c, done: false }));
     this.reloading = { cues, empty, name, dropped: false };
     this.checking = null;
-    this.aiming = false;
     this.mgr.showHud();
   }
 
   // Magazin pruefen: grobe Schaetzung, wie in echt (kein genaues Zaehlen)
   checkMag() {
     if (this.reloading || this.checking) return;
-    const f = this.mag / this.data.magSize;
-    const text = this.mag === 0 ? 'MAGAZIN LEER' : f > 0.85 ? 'MAGAZIN: VOLL' : f > 0.55 ? 'MAGAZIN: UEBER DIE HAELFTE' : f > 0.3 ? 'MAGAZIN: ETWA HALB' : 'MAGAZIN: FAST LEER';
+    const f = this.mag / this.magMax;
+    const text = this.mag === 0 ? 'MAGAZIN LEER' : f > 0.85 ? 'MAGAZIN: VOLL' : f > 0.55 ? 'MAGAZIN: ÜBER DIE HÄLFTE' : f > 0.3 ? 'MAGAZIN: ETWA HALB' : 'MAGAZIN: FAST LEER';
     this.checking = { t: 0, dur: 1.1, text, shown: false };
-    this.aiming = false;
-    this.game.audio.play(this.id === 'ak74m' ? 'ak_reload' : 'g17_magout', { volume: 0.25, rate: 1.3, reverb: 0.05, offset: 0 });
+    this.game.audio.play(this._rl('magout'), { volume: 0.25, rate: 1.3, reverb: 0.05, offset: 0 });
   }
+  // Nachladeklang je Waffenart (AK-Aufnahmen fuer Langwaffen, Glock fuer Pistolen)
+  _rl(kind) { const s = reloadSet(this.id); return kind === 'magout' ? (s === 'ak' ? 'ak_reload' : 'g17_magout') : (s === 'ak' ? 'ak_charge' : 'g17_slide'); }
 
   // leeres/altes Magazin faellt physikalisch aus der Waffe
   _dropMag() {
     const g = this.game;
     const P = g.physics;
-    const pos = new THREE.Vector3(), dir = new THREE.Vector3();
-    if (!this.vm.socketWorld('eject', pos, dir)) g.engine.camera.getWorldPosition(pos);
+    const pos = new THREE.Vector3();
+    if (!this.vm.socketWorld('eject', pos)) g.engine.camera.getWorldPosition(pos);
     const cam = g.engine.camera;
     const down = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).negate();
     const fwd = cam.getWorldDirection(new THREE.Vector3());
-    pos.addScaledVector(down, 0.12).addScaledVector(fwd, this.id === 'ak74m' ? 0.05 : -0.02);
+    pos.addScaledVector(down, 0.12).addScaledVector(fwd, this.pistol ? -0.02 : 0.05);
     if (!Firearm.magMat) Firearm.magMat = new THREE.MeshStandardMaterial({ color: 0x1b1a18, roughness: 0.55, metalness: 0.6 });
-    const ak = this.id === 'ak74m';
-    const geo = ak ? new THREE.BoxGeometry(0.032, 0.2, 0.075) : new THREE.BoxGeometry(0.024, 0.125, 0.034);
-    if (ak) { const pa = geo.attributes.position; for (let i = 0; i < pa.count; i++) { const y = pa.getY(i); pa.setZ(i, pa.getZ(i) + (y + 0.1) * (y + 0.1) * 1.2); } geo.computeVertexNormals(); }
-    const mesh = ak && this.vm.dropMag ? this.vm.dropMag.clone() : new THREE.Mesh(geo, Firearm.magMat);
-    mesh.castShadow = true;
+    const real = this.vm.dropMag;
+    const sz = this.vm.dropSize;        // echte Groesse (Meter) des Magazinmodells
+    let mesh, geo = null, half;
+    if (real) {
+      mesh = real.clone();
+      half = sz ? [Math.max(0.008, sz.x / 2), Math.max(0.03, sz.y / 2), Math.max(0.012, sz.z / 2)] : [0.016, 0.1, 0.04];
+    } else {
+      geo = new THREE.BoxGeometry(0.024, 0.125, 0.034);
+      mesh = new THREE.Mesh(geo, Firearm.magMat);
+      half = [0.012, 0.062, 0.017];
+    }
+    mesh.traverse((o) => { if (o.isMesh) o.castShadow = true; });
     mesh.position.copy(pos);
     mesh.quaternion.copy(cam.quaternion);
     g.engine.scene.add(mesh);
-    const { body } = P.addDynamic(mesh, P.R.ColliderDesc.cuboid(ak ? 0.016 : 0.012, ak ? 0.1 : 0.062, ak ? 0.04 : 0.017), { mass: ak ? 0.33 : 0.09, restitution: 0.25, friction: 0.7,
+    const big = real && sz ? Math.max(sz.x, sz.y, sz.z) > 0.15 : false;
+    const { body } = P.addDynamic(mesh, P.R.ColliderDesc.cuboid(half[0], half[1], half[2]), { mass: big ? 0.33 : 0.12, restitution: 0.25, friction: 0.7,
       member: G.DEBRIS, filter: G.WORLD | G.DYNAMIC, ccd: true, surface: 'metal' });
     const pv = g.player.vel;
     body.setLinvel({ x: pv.x + down.x * 1.2, y: pv.y + down.y * 1.2, z: pv.z + down.z * 1.2 }, true);
     body.setAngvel({ x: (Math.random() - 0.5) * 6, y: (Math.random() - 0.5) * 4, z: (Math.random() - 0.5) * 6 }, true);
-    setTimeout(() => g.audio.play('casing', { pos: mesh.position.clone(), volume: 0.6, rate: ak ? 0.45 : 0.6, maxDist: 25, reverb: 0.1 }), 420);
-    setTimeout(() => { P.removeBody(body); mesh.removeFromParent(); geo.dispose(); }, 25000);
+    setTimeout(() => g.audio.play('casing', { pos: mesh.position.clone(), volume: 0.6, rate: big ? 0.45 : 0.6, maxDist: 25, reverb: 0.1 }), 420);
+    setTimeout(() => { P.removeBody(body); mesh.removeFromParent(); if (geo) geo.dispose(); }, 25000);
   }
 
+  // Schuss ausloesen, wenn moeglich; sonst kurz merken (nur Sperren, die bald enden)
   tryFire() {
     const t = performance.now() / 1000;
-    if (t < this.nextShot || this.reloading || this.mgr.lowered()) return;
-    this.nextShot = t + 60 / this.data.rpm;
+    const p = this.game.player;
+    if (this.mgr.lowered()) { this.buf = t + BUF; return; }
+    // Sprint: Schiessen beendet den Sprint, nach einer kurzen Zeit (je Waffe) geht der erste Schuss
+    if (p.sprinting || this.sprintT > 0) { p.fireHold = 0.4; this.buf = t + Math.max(BUF, this.sprintT + 0.15); return; }
+    if (this.reloading) { this.buf = t + 0.12; return; }
+    if (this.cycle || t < this.nextShot) { this.buf = t + BUF; return; }
+    this.buf = 0;
     if (this.mag <= 0) {
       this.game.audio.play(this.data.sounds.dry, { volume: 0.6, reverb: 0.05 });
       this.trigger = false;
+      this.nextShot = t + 0.25;
       return;
     }
+    this.nextShot = t + 60 / this.data.rpm;
     this.mag--;
+    p.fireHold = 0.4;
     this.shoot();
     this.mgr.showHud();
   }
@@ -131,40 +217,42 @@ export class Firearm {
     const g = this.game;
     const p = g.player;
     const d = this.data;
+    const M = this.mods;
     // Animation + Ton
     this.vm.anim.playOnce(this.anims.fire, { fadeIn: 0.0, fadeOut: 0.1, rate: this.data.auto ? 1.25 : 1 });
-    g.audio.play(d.sounds.shot, { volume: 1.0, pitch: 0.04, reverb: 0.55 + p.indoor * 0.35 });
-    p.lastMuzzle = performance.now() / 1000;
-    // Rueckstoss (Kamera + Waffe)
-    // Rueckstoss wie Bodycam: kraeftiger Hochschlag, Seitenausschlag, der bei Dauerfeuer wandert (Muster),
-    // Waffe springt im Bild, Kamera ruckt und rollt. Beim Zielen nur wenig weniger (die Waffe arbeitet trotzdem).
+    playShot(g.audio, this.id, { supp: this.suppressed, indoor: p.indoor, volume: 1 });
+    if (!this.suppressed) p.lastMuzzle = performance.now() / 1000;
+    // Rueckstoss nach festem Muster (je Waffe): Hochschlag + Seitenweg, dazu ein kleines Zittern. Beim Zielen etwas weniger.
     const adsK = 1 - this.adsT * 0.2;
     const now = performance.now() / 1000;
-    if (now - (this.lastShotT || 0) > 0.35) { this.burst = 0; this.drift = 0; }
     this.lastShotT = now;
-    this.burst = (this.burst || 0) + 1;
-    // erste Schuesse gehen fast senkrecht hoch, danach wandert die Waffe seitlich (Zufallsweg)
-    this.drift = THREE.MathUtils.clamp((this.drift || 0) + (Math.random() - 0.5) * 0.9 * d.recoilYawDeg, -1.4 * d.recoilYawDeg, 1.4 * d.recoilYawDeg);
-    const firstK = this.burst <= 2 ? 1.25 : 1.0;
-    const yawKick = (Math.random() * 2 - 1) * d.recoilYawDeg * (this.burst <= 2 ? 0.35 : 0.7) + (this.auto ? this.drift * 0.6 : 0);
-    p.addRecoil(d.recoilPitchDeg * adsK * firstK * (1 + this.heat * 0.18) * (0.85 + Math.random() * 0.3), yawKick * adsK);
-    this.vm.kick(d.kickBack * (0.85 + Math.random() * 0.3), d.recoilPitchDeg * 0.035 * (1 - this.adsT * 0.4), yawKick * 0.007);
-    p.addPunch(0, 0, (Math.random() - 0.5) * d.recoilPitchDeg * 9);   // Kamera rollt kurz
-    p.addShake(this.id === 'ak74m' ? 0.34 : 0.26);
-    if (g.dust) g.dust.blast(muzzleWorld(this.vm), g.engine.camera.getWorldDirection(new THREE.Vector3()), this.id === 'ak74m' ? 1.2 : 0.9);
-    const bk = g.engine.bodycam.u.uKick; bk.value = Math.min(1.2, bk.value + (this.id === 'ak74m' ? 0.75 : 0.55) * (1 - this.adsT * 0.4));
+    const pt = pat(d.pattern, Math.floor(this.patI));
+    this.patI += 1;
+    const jit = () => (Math.random() * 2 - 1);
+    const pitchDeg = d.recoilPitchDeg * pt.p * M.recoil * adsK * (1 + this.heat * 0.1) * (1 + jit() * 0.07);
+    const yawKick = (pt.y * d.recoilYawDeg + jit() * d.recoilYawDeg * 0.12) * M.yaw * adsK;
+    p.addRecoil(pitchDeg, yawKick);
+    this.vm.kick(d.kickBack * M.kick * (0.92 + Math.random() * 0.16), d.recoilPitchDeg * 0.035 * (1 - this.adsT * 0.4), yawKick * 0.007);
+    p.addPunch(0, 0, jit() * d.recoilPitchDeg * 6 * M.recoil);   // Kamera rollt kurz
+    const heavy = this.id === 'ak74m' || d.cls === 'lmg' || d.cls === 'sniper' || d.cls === 'shotgun' || this.id === 'deagle';
+    p.addShake((heavy ? 0.34 : 0.26) * (this.suppressed ? 0.8 : 1));
+    if (g.dust) g.dust.blast(muzzleWorld(this.vm), g.engine.camera.getWorldDirection(new THREE.Vector3()), (heavy ? 1.2 : 0.9) * (this.suppressed ? 0.5 : 1));
+    const bk = g.engine.bodycam.u.uKick; bk.value = Math.min(1.2, bk.value + (heavy ? 0.75 : 0.55) * (1 - this.adsT * 0.4));
     this.heat = Math.min(4, this.heat + 0.6);
 
     // Muendungsfeuer + Rauch + Huelse
     const muzzle = new THREE.Vector3(), mdir = new THREE.Vector3();
     this.vm.socketWorld('muzzle', muzzle, mdir);
-    g.fx.muzzleFlash(muzzle, mdir, this.vm, this.id === 'ak74m' ? 1.25 : 1.0);
+    g.fx.muzzleFlash(muzzle, mdir, this.vm, (heavy ? 1.25 : 1.0) * M.flash);
     const ej = new THREE.Vector3(), ejDir = new THREE.Vector3();
     this.vm.socketWorld('eject', ej, ejDir);
     const right = new THREE.Vector3().setFromMatrixColumn(g.engine.camera.matrixWorld, 0);
     const up = new THREE.Vector3().setFromMatrixColumn(g.engine.camera.matrixWorld, 1);
-    const vel = right.multiplyScalar(1.6 + Math.random() * 1.2).addScaledVector(up, 1.0 + Math.random() * 0.8).add(p.vel.clone().multiplyScalar(0.9));
-    g.fx.casing(ej, vel, d.casing);
+    // Repetierer: Huelse kommt erst beim Durchladen
+    if (!d.bolt) {
+      const vel = right.multiplyScalar(1.6 + Math.random() * 1.2).addScaledVector(up, 1.0 + Math.random() * 0.8).add(p.vel.clone().multiplyScalar(0.9));
+      g.fx.casing(ej, vel, d.casing);
+    } else this.cycle = { t: 0, dur: Math.min(1.15, 60 / d.rpm * 0.88), anim: false, snd: false, casing: false };
 
     // Strahl: Kamera + Streuung
     const cam = g.engine.camera;
@@ -172,33 +260,63 @@ export class Firearm {
     cam.getWorldDirection(_d);
     // freies Zielen: Kugel fliegt dorthin, wohin die Waffe zeigt
     if (p.aimOff && (p.aimOff.x || p.aimOff.y)) {
-      const up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1), rt = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+      const upv = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1), rt = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
       const cf = p.camFollow || { x: 0, y: 0 };
-      _d.applyAxisAngle(up, p.aimOff.x - cf.x).applyAxisAngle(rt, p.aimOff.y - cf.y);
+      _d.applyAxisAngle(upv, p.aimOff.x - cf.x).applyAxisAngle(rt, p.aimOff.y - cf.y);
     }
     const moveSpread = Math.min(1, p.speedH / 4) * d.moveSpreadDeg;
-    const base = THREE.MathUtils.lerp(d.hipSpreadDeg, d.adsSpreadDeg, this.adsT) + moveSpread * (1 - this.adsT * 0.6) + this.heat * 0.25 + (p.grounded ? 0 : 3);
+    const base = (THREE.MathUtils.lerp(d.hipSpreadDeg, d.adsSpreadDeg, this.adsT) + moveSpread * (1 - this.adsT * 0.6) + this.heat * 0.25 + (p.grounded ? 0 : 3)) * M.spread;
     const spread = base * DEG * Math.sqrt(Math.random());
     const ang = Math.random() * Math.PI * 2;
     const ax = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
     const ay = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
     _d.addScaledVector(ax, Math.cos(ang) * Math.tan(spread)).addScaledVector(ay, Math.sin(ang) * Math.tan(spread)).normalize();
-    this.mgr.hitscan(_o.clone(), _d.clone(), d, this.id);
+    this.mgr.fire(_o.clone(), _d.clone(), d, this.id, { range: (d.range || 120) * M.range });
   }
 
   update(dt, active) {
     if (!active) return;
     const d = this.data;
     const p = this.game.player;
-    // Zielen
-    const canAim = this.aiming && !this.reloading && !p.sprinting && !this.mgr.lowered();
-    this.adsT = THREE.MathUtils.clamp(this.adsT + (canAim ? 1 : -1) * dt / (d.adsTime || 0.2), 0, 1);
+    const t = performance.now() / 1000;
+    // Rueckstoss-Muster faellt zurueck, wenn man nicht schiesst
+    if (t - (this.lastShotT || 0) > 0.12) this.patI = Math.max(0, this.patI - dt * (d.auto ? 7 : 4));
+    // Sprint-zu-Schuss
+    if (p.sprinting) this.sprintT = d.sprintToFire ?? 0.2;
+    else this.sprintT = Math.max(0, this.sprintT - dt);
+    // Repetieren (Durchladen nach jedem Schuss): Verschluss zurueck und vor, Huelse fliegt, Zielen kurz unterbrochen
+    const cyc = this.cycle;
+    if (cyc) {
+      cyc.t += dt;
+      if (!cyc.anim && cyc.t > 0.26) { cyc.anim = true; this.vm.anim.playOnce(this.anims.fire, { fadeIn: 0.05, fadeOut: 0.12, rate: 0.42 }); }
+      if (!cyc.snd && cyc.t > 0.42) { cyc.snd = true; this.game.audio.play('ak_charge', { volume: 0.55, rate: 1.15, reverb: 0.1 }); this.vm.kick(0.012, 0.02, 0); }
+      if (!cyc.casing && cyc.t > 0.46) {
+        cyc.casing = true;
+        const ej = new THREE.Vector3();
+        this.vm.socketWorld('eject', ej);
+        const right = new THREE.Vector3().setFromMatrixColumn(this.game.engine.camera.matrixWorld, 0);
+        const upv = new THREE.Vector3().setFromMatrixColumn(this.game.engine.camera.matrixWorld, 1);
+        this.game.fx.casing(ej, right.multiplyScalar(1.8).addScaledVector(upv, 1.3).add(p.vel.clone().multiplyScalar(0.9)), d.casing);
+      }
+      if (cyc.t >= cyc.dur) this.cycle = null;
+    }
+    // Zielen (gemerkt: bleibt gedrueckt, auch wenn kurz nicht moeglich)
+    const cycBlock = this.cycle && this.cycle.t < this.cycle.dur * 0.7;
+    const canAim = this.aimHeld && !this.reloading && !p.sprinting && !this.mgr.lowered() && !cycBlock && !this.checking;
+    // schneller rein, noch schneller raus
+    this.adsT = THREE.MathUtils.clamp(this.adsT + (canAim ? 1 : -1.35) * dt / (d.adsTime || 0.2), 0, 1);
     const k = this.adsT * this.adsT * (3 - 2 * this.adsT);
     this.vm.ads = k;
     p.aiming = this.adsT > 0.5;
     this.mgr.fov = 1 - (1 - (d.adsFov || 0.8)) * k;
+    // Zielfernrohr: Waffe im Bild ausblenden, solange man hindurchschaut
+    if (d.scope) this.vm.root.visible = !(this.adsT > 0.93);
     this.heat = Math.max(0, this.heat - dt * 3.5);
-    // Dauerfeuer
+    // gemerkter Klick / Dauerfeuer
+    if (this.buf > 0) {
+      if (t > this.buf) this.buf = 0;
+      else if (!this.reloading) this.tryFire();
+    }
     if (this.trigger && this.auto) this.tryFire();
     // Nachladen: Tonmarken + Munition
     if (this.reloading) {
@@ -208,9 +326,10 @@ export class Firearm {
           c.done = true;
           if (c.sound) this.game.audio.play(c.sound, { volume: 0.75, reverb: 0.15 });
           // altes Magazin faellt beim ersten Griff zu Boden
-          if (!this.reloading.dropped && (c.sound || '').includes('magout' ) || (!this.reloading.dropped && this.id === 'ak74m' && c === this.reloading.cues[0])) { this.reloading.dropped = true; this._dropMag(); }
+          const first = c === this.reloading.cues[0];
+          if (!this.reloading.dropped && ((c.sound || '').includes('magout') || (!this.pistol && first))) { this.reloading.dropped = true; this._dropMag(); }
           if (c.event === 'refill') {
-            const need = d.magSize - this.mag + (this.reloading.empty ? 0 : 0);
+            const need = this.magMax - this.mag;
             const take = Math.min(need, this.reserve);
             this.mag += take; this.reserve -= take;
             this.mgr.showHud();
@@ -235,7 +354,7 @@ export class Firearm {
           p.addShake(0.08);
         } else {
           v.fumbling -= dt;
-          if (v.fumbling <= 0) { v.fumble = 0; v.once.action.timeScale = v.rate * 1.1; this.game.audio.play(this.id === 'ak74m' ? 'ak_reload' : 'g17_magout', { volume: 0.3, rate: 1.4, reverb: 0.05 }); }
+          if (v.fumbling <= 0) { v.fumble = 0; v.once.action.timeScale = v.rate * 1.1; this.game.audio.play(this._rl('magout'), { volume: 0.3, rate: 1.4, reverb: 0.05 }); }
         }
       }
     }
@@ -249,7 +368,8 @@ export class Firearm {
     this.tiltS = (this.tiltS || 0) + (tilt - (this.tiltS || 0)) * Math.min(1, dt * 10);
     const T = this.tiltS;
     const V = this.rlVar && this.reloading ? this.rlVar : { roll: 1, yaw: 0 };
-    this.vm.extraRot.set(-T * 0.12, T * (0.06 + V.yaw * 0.1), T * (this.id === 'ak74m' ? 0.42 : 0.3) * V.roll);
+    const long = !this.pistol;
+    this.vm.extraRot.set(-T * 0.12, T * (0.06 + V.yaw * 0.1), T * (long ? 0.42 : 0.3) * V.roll);
     this.vm.extraPos.set(-T * 0.02, -T * 0.025, T * 0.02);
     p.reloadLook = T;
     // Grundschleife: Stehen, Gehen, Rennen

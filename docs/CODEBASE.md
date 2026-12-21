@@ -406,3 +406,27 @@ Grafikkarte gibt auf (`webglcontextlost`) → Einstellungen senken, neu laden.
 | HUD, Menü, Einstellungen | `src/ui/Hud.js`, `src/ui/Menu.js`, `src/core/Settings.js`, `index.html`, `src/style.css` |
 | Töne | `tools/build_audio.py` → `public/assets/audio/`, abspielen über `game.audio.play(name, opts)` |
 | Waffenhaltung in der Hand | `vm.hipPos/hipRot` in `WeaponManager.js` / `Viewmodel.js` |
+
+## 18. Stand nach dem großen Update (21.12.2026)
+Wo dieser Abschnitt älteren Abschnitten widerspricht, gilt dieser. Bauplan mit allen Schnittstellen: `docs/UPDATE_6.md`.
+
+**Licht und Grafikstufen**
+- `src/render/Turbo.js` schreibt das Licht aller Lampen beim Laden einmal in ein 3D-Raster (Strahlen gegen die Wände). Alle Stufen lesen es aus.
+  `patch` = Potato, `patchQ` = Niedrig (Relief, Glanz, Pfützen), `patchPbr` = Mittel und Hoch (normale Materialien plus Raster; Mond, Taschenlampe und Mündungsfeuer bleiben echte Lichter).
+- Eigene Shader-Zusätze an einem Material gehen auf Potato/Niedrig verloren, außer es trägt `userData.turboPre = '<schlüssel>'` (Tarnungen, Einschusslöcher, Graffiti).
+- Materialien mit `colorWrite = false` (Schattenkörper) werden dort unsichtbar geschaltet, sonst sieht man sie.
+- Hinterhof-Lightmap (`public/assets/lightmaps/hof.*`) wird nicht mehr geladen, solange `lightVolume` an ist.
+- `Game._warmUp()` zeichnet im Ladebildschirm alles einmal und lädt alle Texturen hoch: keine Shader-Ruckler beim Einstieg.
+- `src/world/lodList.js` (erzeugt von `tools/make_lodlist.mjs`): welche Kleinteile auf Mittel/Hoch als `*_lod.glb` geladen werden. Neue Modelle: erst `tools/make_lods.mjs`, dann `make_lodlist.mjs`.
+- Karte (M): Der Schnitt läuft über eine schräge Sichtgrenze (`MapView._cutProjection`), nicht über Clipping-Shader.
+
+**Neu im Spiel**
+- `src/player/Mover.js` eigene Stufen- und Kollisionsbewegung (ersetzt Rapiers Autostep, der an Bordsteinen hing).
+- `src/core/Progress.js` XP, Stufen, Waffenstufen, Aufträge (nur im Browser gespeichert). `src/ui/{Menu,Loadout,Career,Hud,MiniMap,NameTags}.js`.
+- Waffen: Nummern in `Room.WEAPON_IDS` (nur anhängen). Modelle `w_<id>.glb` aus `tools/waffen/specs.mjs` + `prep.mjs`; Hüftposition in `src/weapons/GunModels.js` (`FIT`).
+- `src/shared/drones.js` (Server) und `src/weapons/Drone.js` (Bild und Steuerung).
+- `src/world/Life.js` Tauben, Ratten, Radio, Zerstörbares, Geheimnisse; Daten je Karte in `export const LIFE`.
+- `src/core/FigureAnim.js` Bewegung der Figuren.
+
+**Prüfen ohne Spielstart:** `node tools/test_room.mjs`, `test_net.mjs`, `test_mover.mjs`, `test_drone.mjs`, `test_life.mjs <karte>`, `check_map.mjs <karte>`.
+**Prüfen mit Spielstart:** `node tools/bench_weak_pc.mjs <url> <stufe> <bild.jpg> <b> <h> [--gpu]`, dazu die Umgebungsvariablen `POSEN`, `SCHRITTE`, `PROFIL`, `EVAL`. Liegt `tools/SPIEL_GESPERRT`, startet nichts.

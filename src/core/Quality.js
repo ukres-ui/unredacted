@@ -3,15 +3,18 @@
 // Unbekannt oder schwach -> lieber "niedrig": das Spiel soll auf jedem PC laufen, Waffen bleiben trotzdem scharf.
 
 export const PRESETS = {
-  // Laptop ohne eigene Grafikkarte, alter PC, Software-Grafik
-  low: { textureMax: 1024, renderScale: 0.75, shadows: 1, lampShadows: false, ao: false, bloom: false, detail: 0, autoRes: true },
+  // "Potato-Modus": gar keine Grafikkarte (der Prozessor malt das Bild), siehe src/render/Turbo.js. Nur Notloesung.
+  turbo: { turbo: true, lightVolume: true, textureMax: 1024, renderScale: 0.5, shadows: 0, lampShadows: false, ao: false, bloom: false, detail: 0, autoRes: true },
+  // Laptop mit einfacher eingebauter Grafik, alter PC, Handy: gleiche Technik, aber mit Relief, Glanz und Pfuetzen,
+  // voller Schaerfe und Kantenglaettung: soll gut aussehen
+  low: { turbo: true, lightVolume: true, textureMax: 1024, renderScale: 0.9, shadows: 0, lampShadows: false, ao: false, bloom: false, detail: 0, autoRes: true },
   // eingebaute Grafik der neueren Art (Intel Iris Xe, AMD Radeon Graphics, Apple M)
-  medium: { textureMax: 1024, renderScale: 0.9, shadows: 1, lampShadows: true, ao: false, bloom: true, detail: 1, autoRes: true },
+  medium: { turbo: false, lightVolume: true, textureMax: 1024, renderScale: 0.85, shadows: 1, lampShadows: false, ao: false, bloom: true, detail: 1, autoRes: true },
   // eigene Grafikkarte (NVIDIA RTX/GTX, AMD RX, Arc)
-  high: { textureMax: 2048, renderScale: 1.0, shadows: 2, lampShadows: true, ao: true, bloom: true, detail: 2, autoRes: true },
+  high: { turbo: false, lightVolume: true, textureMax: 2048, renderScale: 1.0, shadows: 2, lampShadows: false, ao: true, bloom: true, detail: 2, autoRes: true },
 };
-export const PRESET_ORDER = ['low', 'medium', 'high'];
-export const PRESET_NAME = { low: 'Niedrig (schnell, für jeden PC)', medium: 'Mittel', high: 'Hoch (eigene Grafikkarte)' };
+export const PRESET_ORDER = ['turbo', 'low', 'medium', 'high'];
+export const PRESET_NAME = { turbo: 'Potato-Modus (Notlösung für PCs ohne Grafikkarte)', low: 'Niedrig (schnell und trotzdem schön)', medium: 'Mittel', high: 'Hoch (eigene Grafikkarte)' };
 
 // Name der Grafik, wie der Browser sie meldet (z. B. "ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 ...)")
 export function gpuName() {
@@ -33,14 +36,15 @@ export function detectPreset() {
   const mem = navigator.deviceMemory || 8;            // nur Chrome/Edge, gerundet, max. 8
   const mobile = /android|iphone|ipad|mobile/i.test(navigator.userAgent);
   let p = 'low';                                        // unbekannt -> sicher ist sicher
-  if (!g || /swiftshader|llvmpipe|software|basic render|microsoft basic|mesa offscreen/.test(g)) p = 'low';
+  if (!g || /swiftshader|llvmpipe|software|basic render|microsoft basic|mesa offscreen/.test(g)) p = 'turbo';
   else if (mobile || /mali|adreno|powervr|apple gpu/.test(g)) p = 'low';
+  else if (/rtx [23]050|gtx (9|10|16)[05]0|\bmx ?\d{3}/.test(g)) p = 'medium';          // kleine Grafikkarten (oft Laptop, 4 GB): fluessig vor schoen
   else if (/rtx|gtx [1-9]\d{2,3}|quadro|radeon rx|rx [5-9]\d{3}|radeon pro|arc a|arc\(tm\)|titan/.test(g)) p = 'high';
   else if (/apple m\d/.test(g)) p = 'medium';
   else if (/iris xe|iris\(r\) xe|radeon\(tm\) (graphics|7\d0m|8\d0m)|radeon graphics|vega/.test(g)) p = 'medium';
   else if (/intel|uhd|hd graphics/.test(g)) p = 'low';
   else if (/nvidia|geforce/.test(g)) p = 'medium';      // ältere oder unbekannte NVIDIA
-  if (p !== 'low' && (cores <= 2 || mem <= 2)) p = 'low';
+  if (p !== 'low' && p !== 'turbo' && (cores <= 2 || mem <= 2)) p = 'low';
   if (p === 'high' && (cores <= 4 || mem <= 4)) p = 'medium';
   return { preset: p, gpu: gpuName() };
 }

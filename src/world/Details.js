@@ -13,7 +13,7 @@ const WARM = new Set(['wohnen', 'schlafen', 'kinder', 'kueche', 'bad', 'kiosk', 
 
 // Einrichtung je Raumart: [Modell, Groesse, Achse, Ort, min, max, Kollision]
 // Ort: wall = mit dem Ruecken an die Wand, floor = irgendwo am Boden (zufaellig gedreht), hang = an der Wand haengend, edge = am Wandrand liegend
-const CATALOG = {
+export const CATALOG = {
   wohnen: [
     ['ph_ArmChair_01', 0.95, 'y', 'wall', 0, 1, true], ['ph_sofa_03', 2.0, 'maxXZ', 'wall', 0, 1, true], ['ph_CoffeeTable_01', 0.45, 'y', 'floor', 0, 1, true],
     ['ph_Television_01', 0.5, 'y', 'edge', 0, 1, false], ['ph_painted_wooden_shelves', 1.8, 'y', 'wall', 0, 1, true], ['ph_side_table_01', 0.6, 'y', 'wall', 0, 1, true],
@@ -517,7 +517,8 @@ export class Details {
             occ.push([bb.min.x, bb.min.z, bb.max.x, bb.max.z, bb.min.y, bb.max.y]);
             if (collide) {
               const c = bb.getCenter(new THREE.Vector3()), s = bb.getSize(new THREE.Vector3()).multiplyScalar(0.5);
-              L.physics.addStaticBox(c, s, null, { surface: name.includes('metal') || name.includes('rack') || name.includes('shelves') || name.includes('stove') ? 'metal' : 'wood' });
+              const col = L.physics.addStaticBox(c, s, null, { surface: name.includes('metal') || name.includes('rack') || name.includes('shelves') || name.includes('stove') ? 'metal' : 'wood' });
+              const ci = L.physics.colliderInfo.get(col.handle); if (ci) { ci.src = 'clutter'; ci.model = name; }
             }
             root.traverse((o) => { if (o.isMesh) o.matrixAutoUpdate = false; });
             this.roots.push(root);

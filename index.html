@@ -8,28 +8,15 @@
 <body>
   <div id="app"></div>
 
-  <!-- Bodycam-Einblendung (Teil des Kameralooks) -->
+  <!-- Bodycam-Einblendung (Teil des Kameralooks); der Inhalt wird von Hud.js gefüllt -->
   <div id="osd" class="hidden">
-    <div class="osd-left"><span class="rec">●</span> REC <span id="osd-time">--:--:--</span></div>
+    <div class="osd-left"><span class="rec"></span><b>REC</b> <span id="osd-time">--:--:--</span></div>
     <div class="osd-right"><span id="osd-date">----.--.--</span> · UNIT 07 · CAM B</div>
     <div class="osd-mode" id="osd-mode"></div>
   </div>
 
-  <!-- Spiel-Anzeige (bewusst sparsam) -->
+  <!-- Spiel-Anzeige: Hud.js baut alles Weitere hier hinein. #mapui gehört der taktischen Karte (MapView.js) -->
   <div id="hud" class="hidden">
-    <div id="dot"></div>
-    <div id="ammo"><span id="ammo-weapon"></span><span id="ammo-count"></span></div>
-    <div id="hotbar"><div id="hb-slots"></div></div>
-    <div id="vitals"></div>
-    <div id="feed"></div>
-    <div id="banner"><div class="t"></div><div class="s"></div></div>
-    <div id="hint"></div>
-    <div id="round"><span id="r-a">0</span><span id="r-mid"><b id="r-time">0:00</b><i id="r-info"></i></span><span id="r-b">0</span></div>
-    <div id="killfeed"></div>
-    <div id="secure"><div class="l" id="secure-l"></div><div class="bar"><div id="secure-fill"></div></div></div>
-    <div id="spec"></div>
-    <div id="hitmark"></div>
-    <div id="board" class="hidden"><div class="case" id="board-title"></div><div id="board-body"></div></div>
     <div id="mapui">
       <div class="mframe"></div>
       <div class="mhead"><span class="mt">TAKTISCHE KARTE</span><span id="map-name"></span><span class="sep">·</span><span id="map-level"></span></div>
@@ -37,61 +24,10 @@
       <div class="mhelp">MAUS drehen · MAUSRAD zoomen · LINKSKLICK Etage wechseln · M schließen<br><i>Gegner werden nicht angezeigt</i></div>
       <div class="mlegend"><span class="lme">▲ DU</span><span class="lmate">● TEAM</span><span class="lobj">▢ ZIEL</span></div>
     </div>
-    <div id="damage"></div>
-    <div id="fade"></div>
   </div>
 
-  <!-- Titel / Laden -->
-  <div id="menu" class="screen">
-    <div class="evidence">
-      <div class="case">BEWEISMITTEL&nbsp;&nbsp;#&nbsp;17-0412-B&nbsp;&nbsp;·&nbsp;&nbsp;KÖRPERKAMERA&nbsp;&nbsp;·&nbsp;&nbsp;UNGESCHNITTEN</div>
-      <h1 class="title"><span class="bar"></span>UNREDACTED<span class="bar"></span></h1>
-      <div class="sub">Online · Die Ruine · Der Hinterhof · Team-Runden, Team-Deathmatch, Jeder gegen jeden</div>
-      <div id="load-wrap">
-        <div id="load-label">Aufnahme wird geladen …</div>
-        <div id="load-bar"><div id="load-fill"></div></div>
-      </div>
-      <div id="lobby" class="hidden">
-        <div class="row name"><label for="name">DEIN NAME</label><input id="name" maxlength="16" spellcheck="false" autocomplete="off"></div>
-        <div id="invite" class="hidden"></div>
-        <div id="servers"></div>
-        <div id="lobby-status"></div>
-      </div>
-      <div class="buttons">
-        <button id="btn-refresh" disabled>SERVER AKTUALISIEREN</button>
-        <button id="btn-friends" disabled>EIGENEN PRIVATEN RAUM MACHEN (MIT LINK)</button>
-        <button id="btn-offline" disabled>OFFLINE ÜBEN (BOTS)</button>
-        <button id="btn-controls">STEUERUNG</button>
-        <button id="btn-settings">EINSTELLUNGEN</button>
-        <button id="btn-credits">QUELLEN</button>
-        <button id="btn-guide">ANLEITUNG: SO SPIELST DU MIT FREUNDEN</button>
-      </div>
-      <div class="foot">Im Spiel: Klick ins Bild sperrt die Maus · ESC pausiert · H zeigt die Tastenhilfe</div>
-    </div>
-  </div>
-
-  <!-- Pause -->
-  <div id="pause" class="screen hidden">
-    <div class="evidence small">
-      <div class="case">AUFNAHME ANGEHALTEN</div>
-      <div class="buttons">
-        <button id="btn-resume">WEITER</button>
-        <button id="btn-team">TEAM WECHSELN</button>
-        <button id="btn-leave">SERVER VERLASSEN</button>
-        <button id="btn-pcontrols">STEUERUNG</button>
-        <button id="btn-psettings">EINSTELLUNGEN</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Unterseiten -->
-  <div id="panel" class="screen hidden">
-    <div class="evidence panel">
-      <div class="case" id="panel-title"></div>
-      <div id="panel-body"></div>
-      <div class="buttons"><button id="btn-back">ZURÜCK</button></div>
-    </div>
-  </div>
+  <!-- Hauptmenü und Pause (Menu.js baut den Inhalt) -->
+  <div id="menu" class="screen"></div>
 
   <script type="module" src="/src/main.js"></script>
 </body>

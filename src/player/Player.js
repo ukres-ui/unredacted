@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import M from '../data/movement.json';
 import { G, groups } from '../core/Physics.js';
+import { Mover } from './Mover.js';
 
 // Spielerfigur: Bewegung, Haltungen, Rutschen, Ueberklettern, Lehnen, Kopfwippen, Ausdauer, Schritte, Gesundheit.
 // (UE: ACharacter + CharacterMovementComponent; Werte in src/data/movement.json, in UE mal 100 fuer cm.)
@@ -23,6 +24,7 @@ const STANCE = {
 class Spring {
   constructor(k = 120, zeta = 0.75) { this.x = 0; this.v = 0; this.k = k; this.c = 2 * zeta * Math.sqrt(k); }
   update(dt, target = 0) {
+    if (dt > 0.02) { const n = Math.ceil(dt / 0.016); for (let i = 0; i < n; i++) this.update(dt / n, target); return this.x; }
     const a = -this.k * (this.x - target) - this.c * this.v;
     this.v += a * dt; this.x += this.v * dt;
     return this.x;
@@ -103,31 +105,20 @@ export class Player {
     const R = this.physics.R;
     const w = this.physics.world;
     this.body = w.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+    this.mover = new Mover(R, w, this.body, groups(G.PLAYER, G.WORLD | G.DYNAMIC | G.ENEMY | G.BLOCK), groups(G.PLAYER, G.WORLD | G.DYNAMIC | G.BLOCK));
     this._makeCollider('stand');
-    this.cc = w.createCharacterController(0.02);
-    this.cc.setUp({ x: 0, y: 1, z: 0 });
-    this.cc.setMaxSlopeClimbAngle(50 * DEG);
-    this.cc.setMinSlopeSlideAngle(55 * DEG);
-    this.cc.enableAutostep(0.34, 0.15, false);
-    this.cc.enableSnapToGround(0.3);
-    this.cc.setApplyImpulsesToDynamicBodies(true);
-    if (this.cc.setCharacterMass) this.cc.setCharacterMass(85);
     this.respawn();
   }
 
   _makeCollider(kind) {
     const s = STANCE[kind];
-    const R = this.physics.R;
-    if (this.collider) this.physics.world.removeCollider(this.collider, false);
-    const hh = Math.max(0.001, s.height / 2 - s.radius);
-    this.collider = this.physics.world.createCollider(
-      R.ColliderDesc.capsule(hh, s.radius).setCollisionGroups(groups(G.PLAYER, G.WORLD | G.DYNAMIC | G.ENEMY | G.BLOCK)).setFriction(0),
-      this.body);
+    this.mover.setShape(s.height, s.radius, groups(G.PLAYER, G.WORLD | G.DYNAMIC | G.ENEMY | G.BLOCK));
+    this.collider = this.mover.collider;
     this.shape = kind;
     this.half = s.height / 2;
   }
 
-  center(out = _v) { return out.copy(this.feet).addScaledVector(UP, this.half); }
+  center(out = _v) { return out.copy(this.feet).addScaledVector(UP, this.mover.mid); }
 
   respawn() {
     const sp = this.game.level.spawn;
@@ -149,6 +140,7 @@ export class Player {
     this.grounded = true; this.airTime = 0; this.fallStartY = this.feet.y; this.minVy = 0;
     this.voidSent = false; this.sprinting = false;
     this.wantJump = false; this.wantCrouchToggle = false; this.wantProneToggle = false; this.crouchHoldChanged = false;
+    this.tacOn = false; this.tac = M.tacSprintTime; this.slideOnLand = false; this.stepOff = 0; this.jumpBuf = 0; this.fireHold = 0;
     this.leanTarget = 0; this.peekUpTarget = 0;
   }
 
@@ -208,10 +200,10 @@ export class Player {
   look(dx, dy) {
     if (this.dead) return;
     const s = this.game.settings;
-    const sens = 0.0021 * s.get('sensitivity') * (this.aiming ? 0.62 : 1);
+    const sens = 0.0021 * s.get('sensitivity') * (this.aiming ? 0.62 * (s.get('adsSensitivity') ?? 1) * Math.max(0.3, Math.min(1, (this.fovMult || 1) * 1.25)) : 1);
     const ddx = -dx * sens, ddy = -dy * sens * (s.get('invertY') ? -1 : 1);
     // Freies Zielen (wie Unrecord): kleine Bewegungen schwenken erst nur die Waffe, darueber dreht die Kamera mit
-    const dz = this.aiming ? 0 : (s.get('freeAim') ?? true) ? 0.045 : 0;
+    const dz = this.aiming ? 0 : s.get('freeAim') ? 0.04 : 0;
     const ox = this.aimOff.x + ddx, oy = this.aimOff.y + ddy;
     const cx = THREE.MathUtils.clamp(ox, -dz, dz), cy = THREE.MathUtils.clamp(oy, -dz * 0.7, dz * 0.7);
     this.yaw += ox - cx;
@@ -229,13 +221,17 @@ export class Player {
     const a = i.axis();
     if (this.frozen) { a.x = 0; a.y = 0; }
     this.moveInput.set(a.x, a.y);
-    if (i.hit('jump') && !this.frozen) this.wantJump = true;
+    if (i.hit('jump') && !this.frozen) { this.wantJump = true; this.jumpBuf = 0.14; }
+    this.jumpHeld = i.is('jump');
     if (i.hit('crouch')) this.wantCrouchToggle = true;
     if (i.hit('prone')) this.wantProneToggle = true;
     const held = i.is('crouchHold');
     if (held !== this.crouchHeld) { this.crouchHeld = held; this.crouchHoldChanged = true; }
     this.sneaking = i.is('sneak');
-    const wantSprint = i.is('sprint') && a.y > 0 && !this.aiming && this.stance !== 'prone';
+    // Zielen oder Schiessen bricht den Sprint sofort ab
+    const wantSprint = i.is('sprint') && a.y > 0 && !this.aiming && !(this.fireHold > 0) && this.stance !== 'prone';
+    // Umschalt zweimal tippen (oder direkt beim Losrennen): kurzer Spurt mit gesenkter Waffe
+    if (i.hit('sprint')) { const n = performance.now(); if (n - (this.lastSprintTap || 0) < 320 && this.tac > 0.4) this.tacOn = true; this.lastSprintTap = n; }
     this.sprintKey = wantSprint;
     const lq = i.is('leanLeft'), le = i.is('leanRight');
     // Q + E zusammen (geduckt): ueber die Deckung hochspaehen
@@ -252,15 +248,17 @@ export class Player {
     // Haltungswechsel
     if (this.wantCrouchToggle) {
       this.wantCrouchToggle = false;
-      if (this.sprinting && this.grounded && this.speedH > 4.2 && this.stance === 'stand') this._startSlide();
-      else if (this.sliding) this._endSlide();
+      if (this.sliding) this._endSlide();
+      else if (this.speedH > 4.6 && this.grounded && this.stance === 'stand') this._startSlide();
+      else if (!this.grounded && this.speedH > 4.6) this.slideOnLand = true;
       else if (this.stance === 'crouch') this.setStance('stand');
       else this.setStance('crouch');
     }
     if (this.crouchHoldChanged) {
       this.crouchHoldChanged = false;
       if (this.crouchHeld) {
-        if (this.sprinting && this.grounded && this.speedH > 4.2 && this.stance === 'stand') this._startSlide();
+        if (this.grounded && this.speedH > 4.6 && this.stance === 'stand') this._startSlide();
+        else if (!this.grounded && this.speedH > 4.6) this.slideOnLand = true;
         else if (this.stance === 'stand') this.setStance('crouch');
       } else if (this.stance === 'crouch' && !this.sliding) this.setStance('stand');
     }
@@ -276,8 +274,15 @@ export class Player {
     if (this.mantle) { this._mantleFixed(h); return; }
 
     // Sprinten + Ausdauer
-    const canSprint = this.sprintKey && this.stance === 'stand' && !this.exhausted && this.grounded;
+    // im Sprint aufstehen: aus der Hocke direkt losrennen
+    if (this.sprintKey && this.stance === 'crouch' && !this.sliding && !this.crouchHeld && this.grounded) this.setStance('stand');
+    const canSprint = this.sprintKey && this.stance === 'stand' && !this.exhausted;
     this.sprinting = canSprint && this.moveInput.y > 0;
+    this.fireHold = Math.max(0, (this.fireHold || 0) - h);
+    if (this.tac === undefined) this.tac = M.tacSprintTime;
+    if (!this.sprinting) this.tacOn = false;
+    if (this.tacOn) { this.tac -= h; if (this.tac <= 0) { this.tac = 0; this.tacOn = false; } }
+    else this.tac = Math.min(M.tacSprintTime, this.tac + h * M.tacSprintTime / M.tacSprintRecover);
     if (this.sprinting) {
       this.stamina -= M.sprintDrain * h;
       this.staminaDelay = M.staminaDelay;
@@ -289,23 +294,29 @@ export class Player {
     }
 
     // Sprung oder Klettern
+    this.jumpBuf = Math.max(0, (this.jumpBuf || 0) - h);
+    this.coyote = this.grounded ? 0.1 : Math.max(0, (this.coyote || 0) - h);
     if (this.wantJump) {
-      this.wantJump = false;
-      if (this.stance === 'prone') this.setStance('crouch');
-      else if (this.stance === 'crouch' && !this.sliding) this.setStance('stand');
-      else if (this.grounded) {
-        if (this.sliding) this._endSlide();
+      if (this.stance === 'prone') { this.setStance('crouch'); this.wantJump = false; this.jumpBuf = 0; }
+      else if (this.stance === 'crouch' && !this.sliding) { this.setStance('stand'); this.wantJump = false; this.jumpBuf = 0; }
+      else if (this.coyote > 0 && this.vel.y <= 0.01) {
+        this.wantJump = false; this.jumpBuf = 0; this.coyote = 0;
+        const slid = !!this.sliding;
+        if (slid) this._endSlide();
         if (!this._tryMantle()) {
-          if (this.stamina > M.jumpCost * 0.5) {
-            this.vel.y = Math.sqrt(2 * M.gravity * M.jumpHeight);
-            this.stamina = Math.max(0, this.stamina - M.jumpCost);
-            this.staminaDelay = M.staminaDelay;
-            this.grounded = false;
-            this.audio.play('land_gear', { volume: 0.25, reverb: 0.05 });
-          }
+          this.vel.y = Math.sqrt(2 * M.gravity * M.jumpHeight) * (this.stamina > M.jumpCost ? 1 : 0.8);
+          this.stamina = Math.max(0, this.stamina - M.jumpCost);
+          this.staminaDelay = M.staminaDelay;
+          this.grounded = false;
+          this.audio.play('land_gear', { volume: 0.25, reverb: 0.05 });
         }
         if (this.mantle) return;
-      }
+      } else if (this.jumpBuf <= 0) this.wantJump = false;   // kurz vor der Landung gedrueckt: springt beim Aufkommen
+    }
+    // Leertaste gehalten und Kante vor der Nase: im Sprung hochziehen
+    if (!this.grounded && this.jumpHeld && this.moveInput.y > 0 && this.vel.y < 1.5) {
+      this.grabT = (this.grabT || 0) - h;
+      if (this.grabT <= 0) { this.grabT = 0.07; if (this._tryMantle()) return; }
     }
 
     // gewuenschte Geschwindigkeit
@@ -316,11 +327,11 @@ export class Player {
     let speed;
     if (this.stance === 'prone') speed = M.proneSpeed;
     else if (this.stance === 'crouch') speed = this.sneaking ? M.crouchSneakSpeed : M.crouchSpeed;
-    else speed = this.sprinting ? M.sprintSpeed : this.sneaking ? M.sneakSpeed : M.walkSpeed;
+    else speed = this.sprinting ? (this.tacOn ? M.tacSprintSpeed : M.sprintSpeed) : this.sneaking ? M.sneakSpeed : M.walkSpeed;
     // rueckwaerts/seitwaerts langsamer
     const fwdAmt = this.moveInput.y;
     const dirMult = fwdAmt < -0.1 ? M.backwardMult : Math.abs(this.moveInput.x) > 0.1 && fwdAmt < 0.5 ? M.strafeMult : 1;
-    speed *= dirMult * this.speedMult * (this.aiming ? 0.68 : 1) * (this.exhausted ? 0.85 : 1) * (this.health < 35 ? 0.85 : 1);
+    speed *= dirMult * this.speedMult * (this.aiming ? M.adsMult : 1) * (this.exhausted ? 0.92 : 1);
     const target = wish.multiplyScalar(speed);
 
     if (this.sliding) {
@@ -329,7 +340,7 @@ export class Player {
       const cur = new THREE.Vector3(this.vel.x, 0, this.vel.z);
       const diff = target.clone().sub(cur);
       let rate;
-      if (!this.grounded) rate = M.groundAccel * M.airControl;
+      if (!this.grounded) rate = target.lengthSq() < 0.01 ? 1.5 : M.groundAccel * M.airControl;
       else if (target.lengthSq() > cur.lengthSq() * 1.0001) rate = this.sprinting ? M.sprintAccel : M.groundAccel;
       else rate = M.groundDecel;
       const maxStep = rate * h;
@@ -339,24 +350,24 @@ export class Player {
     }
 
     // Schwerkraft
-    if (this.grounded && this.vel.y <= 0) this.vel.y = -1.0;
+    if (this.grounded && this.vel.y <= 0) this.vel.y = 0;
     else this.vel.y -= M.gravity * h;
 
     this._move(h);
   }
 
   _move(h) {
-    const desired = { x: this.vel.x * h, y: this.vel.y * h, z: this.vel.z * h };
     const wasGrounded = this.grounded;
-    this.cc.computeColliderMovement(this.collider, desired, this.physics.R.QueryFilterFlags.EXCLUDE_SENSORS, groups(G.PLAYER, G.WORLD | G.DYNAMIC | G.ENEMY | G.BLOCK));
-    const mv = this.cc.computedMovement();
-    this.grounded = this.cc.computedGrounded();
-    this.feet.x += mv.x; this.feet.y += mv.y; this.feet.z += mv.z;
+    const vy = this.vel.y;
+    const mv = this.mover.move(this.feet, this.vel.x * h, vy * h, this.vel.z * h, wasGrounded && vy <= 0);
+    this.grounded = mv.grounded;
+    // Stufen: der Koerper steht sofort oben, die Kamera zieht weich nach
+    if (Math.abs(mv.stepped) > 0.015 && wasGrounded) this.stepOff = THREE.MathUtils.clamp((this.stepOff || 0) - mv.stepped, -0.45, 0.45);
     this.body.setNextKinematicTranslation(this.center());
     // tatsaechliche Geschwindigkeit (Waende bremsen)
     if (h > 0) {
       this.vel.x = mv.x / h; this.vel.z = mv.z / h;
-      if (desired.y > 0 && mv.y < desired.y * 0.5) this.vel.y = 0; // Kopf an der Decke
+      if (mv.headHit) this.vel.y = 0; // Kopf an der Decke
     }
     this.speedH = Math.hypot(this.vel.x, this.vel.z);
     // Landen
@@ -376,6 +387,7 @@ export class Player {
   }
 
   _landed() {
+    if (this.slideOnLand) { this.slideOnLand = false; if (this.speedH > 4.2 && this.stance === 'stand') { this.grounded = true; this._startSlide(); } }
     const impact = -this.minVy;
     const drop = this.fallStartY - this.feet.y;
     if (impact > 1.2) {
@@ -389,7 +401,7 @@ export class Player {
       if (this.game.net && this.game.net.connected) this.game.net.send({ t: 'fall', d: +dmg.toFixed(1) });
       else this.damage(dmg, null);
     }
-    this.vel.y = -1;
+    this.vel.y = 0;
   }
 
   // ------------------------------------------------------------ Rutschen
@@ -397,7 +409,7 @@ export class Player {
     if (!this.setStance('crouch')) return;
     this._makeCollider('slide');
     const dir = new THREE.Vector3(this.vel.x, 0, this.vel.z).normalize();
-    this.sliding = { t: 0, dir, speed: this.speedH + M.slideBoost };
+    this.sliding = { t: 0, dir, speed: Math.min(8.2, this.speedH + (performance.now() - (this.lastSlide || 0) > 1600 ? M.slideBoost : 0.2)) };
     this.audio.play('slide', { volume: 0.85, reverb: 0.1 });
     this.audio.play('cloth', { volume: 0.5 });
     this.dip.v -= 1.5;
@@ -417,6 +429,7 @@ export class Player {
   _endSlide() {
     if (!this.sliding) return;
     this.sliding = null;
+    this.lastSlide = performance.now();
     this._makeCollider('crouch');
     this.stance = 'crouch';
     this.body.setNextKinematicTranslation(this.center());
@@ -500,7 +513,7 @@ export class Player {
       this.mantle = null;
       this.fallStartY = this.feet.y; this.minVy = 0; this.airTime = 0;
       if (m.type === 'onto-crouch') this.setStance('crouch');
-      this.vel.copy(m.fwd).multiplyScalar(m.type === 'over' ? 2.2 : 0.8);
+      this.vel.copy(m.fwd).multiplyScalar(this.sprintKey ? 4.6 : m.type === 'over' ? 3.2 : 2.0);
       this.grounded = m.type !== 'over';
       this.dip.v -= 0.8;
       this.audio.play('step_concrete', { volume: 0.5 });
@@ -523,11 +536,12 @@ export class Player {
     const targetEye = (this.dead ? 0.25 : this.sliding ? STANCE.slide.eye : STANCE[this.stance].eye) + this.peekUp * 0.36;
     this.eyeH += (targetEye - this.eyeH) * (1 - Math.exp(-(this.stance === 'prone' ? 5 : 9) * dt));
 
+    this.stepOff = (this.stepOff || 0) * Math.exp(-16 * dt);
+
     // Lehnen (mit Wandpruefung)
     {
-      const k = 150, c = 2 * 0.82 * Math.sqrt(k);
-      this.leanV += (-k * (this.lean - this.leanTarget) - c * this.leanV) * dt;
-      this.lean += this.leanV * dt;
+      const k = 190, c = 2 * 0.85 * Math.sqrt(k), n = Math.max(1, Math.ceil(dt / 0.016)), e = dt / n;
+      for (let i = 0; i < n; i++) { this.leanV += (-k * (this.lean - this.leanTarget) - c * this.leanV) * e; this.lean += this.leanV * e; }
       this.lean = THREE.MathUtils.clamp(this.lean, -1.08, 1.08);
     }
     if (Math.abs(this.lean) > 0.01) {
@@ -550,7 +564,7 @@ export class Player {
       const target = Math.round(this.phase / Math.PI) * Math.PI;
       this.phase += (target - this.phase) * Math.min(1, dt * 6);
     }
-    const amp = !moving ? 0 : this.stance === 'prone' ? 0.03 : this.sprinting ? 0.042 : this.stance === 'crouch' ? 0.012 : this.sneaking ? 0.01 : 0.02;
+    const amp = !moving ? 0 : this.stance === 'prone' ? 0.03 : this.sprinting ? 0.034 : this.stance === 'crouch' ? 0.012 : this.sneaking ? 0.008 : 0.014;
     const s = Math.sin(this.phase);
     this.bob.set(Math.cos(this.phase * 0.5) * amp * 0.55, -Math.abs(s) * amp + amp * 0.5, 0);
     this.bobRoll = Math.cos(this.phase * 0.5) * (this.sprinting ? 0.9 : 0.35) * DEG * (amp > 0 ? 1 : 0);
@@ -577,7 +591,7 @@ export class Player {
     const leanAmt = this.lean * this.leanLimit;
     const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     const fwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-    cam.position.copy(this.renderFeet).addScaledVector(UP, this.eyeH + this.bob.y + dipY)
+    cam.position.copy(this.renderFeet).addScaledVector(UP, this.eyeH + this.bob.y + dipY + (this.stepOff || 0))
       .addScaledVector(right, this.bob.x + leanAmt * M.leanOffset)
       .addScaledVector(fwd, this.stance === 'prone' ? 0.3 : 0.06);
     // Lehnen senkt den Kopf etwas

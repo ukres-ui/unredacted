@@ -6,8 +6,12 @@ import { Firearm } from './Firearm.js';
 import { Knife } from './Knife.js';
 import { Grenade } from './Grenade.js';
 import { pistolFrame, mainAxis, project, centroid, meshPoints, dominantBone, centerTop } from '../core/geom.js';
-import { traceBullet } from './Ballistics.js';
+import { traceBullet, falloffFactor } from './Ballistics.js';
 import { MedItem } from './MedItem.js';
+import { WEAPON_IDS } from '../shared/Room.js';
+import { MODEL_IDS, FIT, rigClone, akRigFrame, pistolRigFrame, fitLong, fitPistol, placeGun, addGunSockets, gunModelFromScene, toModel } from './GunModels.js';
+import { Kit, makeRearSight } from './Attachments.js';
+import { Scope } from './Scope.js';
 
 // Waffenverwaltung: laedt die Ego-Rigs, setzt die Glock 17 in das Pistolen-Rig ein, legt Anschlusspunkte an
 // (Muendung, Auswurf, Lampe, Kimme, Korn), wechselt Waffen und wertet Treffer aus. (UE: UInventoryComponent.)
@@ -16,6 +20,9 @@ const G17_OVER_XD = 186 / 157; // Schlittenlaenge Glock 17 / Springfield XD Sub-
 
 const PISTOL_CLIPS = { FPS_Pistol_Idle: 'idle', FPS_Pistol_Walk: 'walk', FPS_Pistol_Fire: 'fire', FPS_Pistol_Reload_easy: 'reload', FPS_Pistol_Reload_full: 'reload_empty' };
 const AK_CLIPS = { AK_Idle: 'idle', AK_Draw: 'draw', AK_Walk: 'walk', AK_Run: 'run', AK_Shot: 'fire', AK_Reload: 'reload', AK_Reload_var2: 'reload_var2', AK_Reload_full: 'reload_empty' };
+const DEG = Math.PI / 180;
+// Reihenfolge der Plaetze: 0 Zweitwaffe, 1 Hauptwaffe, 2 Messer, 3 Granate
+const DEFAULT_LOADOUT = { primary: 'ak74m', secondary: 'g17', att: {}, camo: {} };
 const renamer = (map) => (n) => { const s = n.split('|').pop(); return map[s] || s; };
 
 export class WeaponManager {
@@ -29,6 +36,22 @@ export class WeaponManager {
     this.lowerUntil = 0;
     this.hudUntil = 0;
     this.quick = null;
+    this.firearms = {};          // id -> Firearm (gebaut, bei Bedarf)
+    this.models = {};            // id -> Promise (Modell + Figuren-Daten)
+    this.loadout = null;
+    this.clickBuf = 0;
+    this.needRelease = false;
+    this._buildQ = Promise.resolve();
+    this._mv = { strafe: 0, fwd: 0 };
+    this._v1 = new THREE.Vector3(); this._v2 = new THREE.Vector3();
+    this.scope = new Scope(game);
+  }
+
+  // Ego-Rig bereitstellen: das erste Mal das Original, danach Kopien (mehrere Waffen teilen sich ein Rig)
+  _rig(kind) {
+    const r = this.rigs[kind];
+    if (!r.used) { r.used = true; return r.g; }
+    return rigClone(r.g);
   }
 
   async load() {
@@ -38,29 +61,130 @@ export class WeaponManager {
       A.gltf('assets/models/vm_knife_rig.glb'), A.gltf('assets/models/m67.glb'),
     ]);
     this.g17G = g17G;
+    this.akHQ = akHQ;
     this.m67G = m67G;
-    const pistol = this._buildPistol(pistolG, g17G);
-    const rifle = this._buildRifle(akG, akHQ);
-    // gleiche Arme -> gleiche Texturen (spart Grafikspeicher)
-    this._shareArms(rifle.vm, pistol.vm);
+    this.rigs = { pistol: { g: pistolG, used: false }, rifle: { g: akG, used: false } };
     // Das Messer-Rig hat keinen Kamera-Knochen: Augenpunkt ueber den Schultern (Rig in cm, Arme zeigen nach +Z)
     const KNIFE_CAM = { pos: [1, 25, -35], fwd: [0, -0.06, 1], scale: 0.01 };
     const knifeVm = new Viewmodel(this.game, knifeG, { gunBone: (n) => /^R_wrist/i.test(n), camFrame: KNIFE_CAM, rename: (n) => n.split('|').pop() });
     knifeVm.calibrate('__none__');
     const knife = new Knife(this, knifeVm, W.knife);
+    knife.id = 'knife';
     const grenVm = new Viewmodel(this.game, { scene: SkeletonUtils.clone(knifeG.scene), animations: knifeG.animations }, { gunBone: (n) => /^R_wrist/i.test(n), camFrame: KNIFE_CAM, rename: (n) => n.split('|').pop() });
     grenVm.calibrate('__none__');
     const grenade = new Grenade(this, grenVm, W.m67, m67G);
-    // PvP-Ausruestung: Pistole, Sturmgewehr, Messer, Granate (keine Medizin)
-    this.list = [pistol, rifle, knife, grenade];
+    grenade.id = 'm67';
+    // PvP-Ausruestung: Zweitwaffe, Hauptwaffe, Messer, Granate (keine Medizin). Die Schusswaffen kommen aus setLoadout.
+    this.list = [null, null, knife, grenade];
     this.weaponCount = 4;
+    const lo = (this.game.progress && this.game.progress.loadout) || DEFAULT_LOADOUT;
+    await this.setLoadout(lo);
   }
 
-  _shareArms(from, to) {
-    let a = null, b = null;
-    from.root.traverse((o) => { if (o.isMesh && /arms/i.test(o.material.name)) a = o; });
-    to.root.traverse((o) => { if (o.isMesh && /arms/i.test(o.material.name)) b = o; });
-    if (a && b && a.geometry.attributes.position.count === b.geometry.attributes.position.count) b.material = a.material;
+  // Netznummer (Room.WEAPON_IDS) einer Waffe bzw. der aktuellen
+  netIdOf(w) { const i = w && w.id ? WEAPON_IDS.indexOf(w.id) : -1; return i < 0 ? 0 : i; }
+  get netId() { return this.netIdOf(this.current); }
+  // Nachricht {t:'lo'} fuer den Server: Netznummern Haupt-/Zweitwaffe, Bits der Aufsaetze der Hauptwaffe
+  loadoutNet() {
+    const p = this.list[1], s = this.list[0];
+    return { t: 'lo', p: this.netIdOf(p), s: this.netIdOf(s), a: p ? p.att | 0 : 0 };
+  }
+
+  // Ausruestung anwenden: laedt fehlende Modelle nach (nur die gewaehlten), baut Plaetze 0/1 um. Im Spiel erst beim naechsten Spawn aufrufen.
+  async setLoadout(lo) {
+    lo = { ...DEFAULT_LOADOUT, ...(lo || {}) };
+    const okId = (id, pistol) => W[id] && WEAPON_IDS.includes(id) && (W[id].cls === 'pistol') === pistol && id !== 'knife' && id !== 'm67';
+    const prim = okId(lo.primary, false) ? lo.primary : 'ak74m';
+    const sec = okId(lo.secondary, true) ? lo.secondary : 'g17';
+    const [p, s] = [await this.getFirearm(prim), await this.getFirearm(sec)];
+    const att = lo.att || {}, camo = lo.camo || {};
+    for (const [f, id] of [[p, prim], [s, sec]]) f.setAttachments(att[id] | 0, camo[id] || 'none');
+    // aktuelle Waffe wird ersetzt: sauber wegstecken, damit Game die neue wieder zieht
+    const old = [this.list[0], this.list[1]];
+    if (this.current && (this.current === old[0] || this.current === old[1]) && this.current !== s && this.current !== p) {
+      this.current.onHolster(); this.current.vm.setVisible(false);
+      this.index = -1; this.current = null; this.switching = null;
+    }
+    for (const f of [p, s]) { f.mag = f.magMax; f.reserve = f.data.reserve; f.reloading = null; }
+    this.list[0] = s; this.list[1] = p;
+    this.loadout = { primary: prim, secondary: sec, att: { ...att }, camo: { ...camo } };
+    return this.loadout;
+  }
+
+  // Schusswaffe bauen (einmal je id; Bauen laeuft nacheinander)
+  getFirearm(id) {
+    if (this.firearms[id]) return this.firearms[id] instanceof Promise ? this.firearms[id] : Promise.resolve(this.firearms[id]);
+    const pr = this._buildQ.then(async () => {
+      let f;
+      if (id === 'g17') f = this._buildPistol(this._rig('pistol'), this.g17G);
+      else if (id === 'ak74m') f = this._buildRifle(this._rig('rifle'), this.akHQ);
+      else if (W[id].cls === 'pistol') f = await this._buildModelPistol(id);
+      else f = await this._buildLong(id);
+      this._unifyArms(f.vm);
+      this.firearms[id] = f;
+      return f;
+    });
+    this._buildQ = pr.catch(() => {});
+    this.firearms[id] = pr;
+    pr.catch(() => { delete this.firearms[id]; });
+    return pr;
+  }
+
+  // gleiche Arme -> gleiche Texturen (spart Grafikkarten-Speicher)
+  _unifyArms(vm) {
+    let arms = null;
+    vm.root.traverse((o) => { if (o.isMesh && /arms/i.test(o.material.name)) arms = o; });
+    if (!arms) return;
+    if (!this._arms) { this._arms = arms; return; }
+    if (this._arms.geometry.attributes.position.count === arms.geometry.attributes.position.count) arms.material = this._arms.material;
+  }
+
+  // Modelldatei + Figuren-Daten einer Waffe (Promise); fuer die Waffen anderer Spieler
+  gunModel(id) {
+    if (this.models[id]) return this.models[id];
+    const A = this.game.assets;
+    let p;
+    if (MODEL_IDS.includes(id)) p = this._modelFile(id).then((g) => gunModelFromScene(g.scene, g.scene.userData));
+    else if (id === 'ak74m') p = Promise.resolve(this.akHQ || A.gltf('assets/models/ak74m_fjh.glb')).then((g) => this._akModel(g));
+    else if (id === 'g17') p = Promise.resolve(this._pistolModel());
+    else p = Promise.resolve(null);
+    this.models[id] = p;
+    return p;
+  }
+
+  // AK-74M fuer Figuren: HQ-Modell (cm, x rechts, y oben, z -vorn) in Meter, Ursprung Pistolengriff
+  _akModel(g) {
+    g.scene.updateMatrixWorld(true);
+    const grip = new THREE.Vector3(-0.008, -0.0865, 0.157).multiplyScalar(100);
+    const M = new THREE.Matrix4().makeScale(0.01, 0.01, 0.01).multiply(new THREE.Matrix4().makeTranslation(-grip.x, -grip.y, -grip.z));
+    const meshes = [];
+    g.scene.traverse((o) => { if (o.isMesh && !/^shell/i.test(o.name)) meshes.push({ geometry: o.geometry, material: o.material, matrix: new THREE.Matrix4().multiplyMatrices(M, o.matrixWorld) }); });
+    return { meshes, frame: { L: new THREE.Vector3(0, 0, -1), U: new THREE.Vector3(0, 1, 0), R: new THREE.Vector3(1, 0, 0) }, muzzle: toModel([0.661, 0.0905, 0]), fore: toModel([0.307, 0.0615, 0]), kind: 'long', length: 0.943 };
+  }
+
+  // Glock fuer Figuren: wie bisher (Ursprung im Griff, 186 mm Schlitten)
+  _pistolModel() {
+    const g17 = this.g17G;
+    g17.scene.updateMatrixWorld(true);
+    const parts = {};
+    g17.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const n = o.name.toLowerCase();
+      if (n.includes('slide')) parts.slide = o; else if (n.includes('frame')) parts.frame = o; else if (n.startsWith('mag_full_')) parts.mag = o;
+      else if (n.includes('lens')) parts.lens = o; else if (n.includes('olight')) parts.light = o;
+    });
+    const sp = meshPoints(parts.slide, 3), mp = meshPoints(parts.mag, 4);
+    const fr = pistolFrame(sp, mp);
+    const [l0, l1] = project(sp, fr.L), [u0, u1] = project(sp, fr.U), [r0, r1] = project(sp, fr.R);
+    const s = 0.186 / (l1 - l0);
+    const grip = centroid(mp);
+    // Quellkoordinaten -> Waffen-Koordinaten (x rechts, y oben, z -vorn): erst Griff in den Ursprung, dann Meter, dann drehen
+    const Mfull = new THREE.Matrix4().makeBasis(fr.R, fr.U, fr.L.clone().negate()).transpose()
+      .multiply(new THREE.Matrix4().makeScale(s, s, s)).multiply(new THREE.Matrix4().makeTranslation(-grip.x, -grip.y, -grip.z));
+    const meshes = [];
+    for (const k of ['frame', 'slide', 'mag', 'light', 'lens']) { const m = parts[k]; if (m) meshes.push({ geometry: m.geometry, material: m.material, matrix: new THREE.Matrix4().multiplyMatrices(Mfull, m.matrixWorld) }); }
+    const mz = fr.L.clone().multiplyScalar(l1).addScaledVector(fr.U, u0 + (u1 - u0) * 0.42).addScaledVector(fr.R, (r0 + r1) / 2).applyMatrix4(Mfull);
+    return { meshes, frame: { L: new THREE.Vector3(0, 0, -1), U: new THREE.Vector3(0, 1, 0), R: new THREE.Vector3(1, 0, 0) }, muzzle: mz, fore: null, kind: 'pistol', length: 0.186 };
   }
 
   // ---------------------------------------------------------------- Glock 17 in das Pistolen-Rig einsetzen
@@ -125,11 +249,8 @@ export class WeaponManager {
       (bone || vm.root).attach(m);
       return m;
     };
-    place(parts.frame, bones.PBody);
-    place(parts.light, bones.PBody);
-    place(parts.lens, bones.PBody);
-    place(parts.slide, bones.Rif || bones.PBody);
-    place(parts.mag, bones.Pmag || bones.PBody);
+    const gm1 = [place(parts.frame, bones.PBody), place(parts.light, bones.PBody), place(parts.lens, bones.PBody), place(parts.slide, bones.Rif || bones.PBody)].filter(Boolean);
+    const gmag = place(parts.mag, bones.Pmag || bones.PBody);
     for (const k of Object.keys(xd)) xd[k].visible = false;
     // Anschlusspunkte aus dem eingesetzten Schlitten (in Rig-Koordinaten)
     const sp = gs.map((p) => p.clone().applyMatrix4(T));
@@ -158,7 +279,13 @@ export class WeaponManager {
     // Waffe minimal unter die Augenlinie: Korn steht sichtbar in der Kimme
     vm.adsDrop = 0.0010;
     const data = W.g17;
-    return new Firearm(this, 'g17', vm, data, { idle: 'idle', walk: 'walk', fire: 'fire', reload: 'reload', reloadEmpty: 'reload_empty' });
+    const fire = new Firearm(this, 'g17', vm, data, { idle: 'idle', walk: 'walk', fire: 'fire', reload: 'reload', reloadEmpty: 'reload_empty' });
+    // Aufsaetze: Rotpunkt auf dem Schlitten (35 % von hinten), Daempfer an der Muendung
+    const prf = pistolRigFrame(fx, xs);
+    vm.gunMeshes = [...gm1, gmag].filter(Boolean);
+    fire.kit = new Kit(this.game, vm, { bones: { body: bones.PBody, rail: bones.Rif || bones.PBody }, frame: { L, U, R, k: prf.k }, kind: 'pistol', gunMeshes: vm.gunMeshes, magMeshes: gmag ? [gmag] : [],
+      anchors: { rail: P(l0 + len * 0.3, u1, rc), muzzle: P(l1 + len * 0.01, u0 + (u1 - u0) * 0.42, rc), under: null } });
+    return fire;
   }
 
   // ---------------------------------------------------------------- AK-74M
@@ -177,6 +304,7 @@ export class WeaponManager {
       if (n > most) { most = n; body = o; }
     });
     const gun = vm.findBone((n) => /^PBody/.test(n));
+    this.akFrame = akRigFrame(vm, body);           // Handpunkte und Massstab des Rigs (fuer alle Langwaffen)
     let pts = meshPoints(body, 3);
     const L = mainAxis(pts);
     const [l0, l1] = project(pts, L);
@@ -229,7 +357,16 @@ export class WeaponManager {
     vm.hipPos.set(0.012, -0.038, -0.03);
     vm.hipRot.set(0.02, 0, 0.06);
     vm.adsDrop = 0.0012;
-    return new Firearm(this, 'ak74m', vm, W.ak74m, { idle: 'idle', walk: 'walk', run: 'run', fire: 'fire', reload: 'reload', reloadAlt: 'reload_var2', reloadEmpty: 'reload_empty', draw: 'draw' });
+    const ak = new Firearm(this, 'ak74m', vm, W.ak74m, { idle: 'idle', walk: 'walk', run: 'run', fire: 'fire', reload: 'reload', reloadAlt: 'reload_var2', reloadEmpty: 'reload_empty', draw: 'draw' });
+    // Aufsaetze: Punkte aus den Handpunkten des Rigs (Griff = Mitte Pistolengriff des HQ-Modells)
+    const F = this.akFrame;
+    if (F.grip) {
+      const at = (l, u, r) => F.grip.clone().addScaledVector(F.L, (l + 0.157) * F.k).addScaledVector(F.U, (u + 0.0865) * F.k).addScaledVector(F.R, (r + 0.008) * F.k);
+      const mags = vm.magMeshes || [];
+      ak.kit = new Kit(this.game, vm, { bones: { body: gun }, frame: F, kind: 'long', gunMeshes: vm.gunMeshes || [], magMeshes: mags,
+        anchors: { rail: at(-0.05, 0.043, -0.008), muzzle, under: at(0.205, -0.034, -0.008) } });
+    }
+    return ak;
   }
 
   // Neues AK-Modell auf die alte Waffe ausrichten (Laenge, Oberkante Gehaeuse, Mitte) und Teile an die Knochen haengen:
@@ -294,22 +431,26 @@ export class WeaponManager {
       placed.push(m);
       return m;
     };
+    const magPlaced = [];
     for (const o of parts) {
       const k = kind(o);
       if (k === 'skip') continue;
-      put(o, bone[k] || bone.body);
+      const m = put(o, bone[k] || bone.body);
+      if (k === 'mag') magPlaced.push(m);
     }
     // zweites Magazin (wird beim Nachladen eingesetzt): gleiche Lage relativ zu Pmag2 wie das erste relativ zu Pmag
     if (bone.mag && bone.mag2) {
       vm.root.updateMatrixWorld(true);
       const rel = new THREE.Matrix4().multiplyMatrices(bone.mag2.matrixWorld, new THREE.Matrix4().copy(bone.mag.matrixWorld).invert());
-      for (const o of magParts) put(o, bone.mag2, rel);
+      for (const o of magParts) magPlaced.push(put(o, bone.mag2, rel));
     }
     // alte Waffe ausblenden (Arme bleiben)
     vm.root.traverse((o) => { if (o.isSkinnedMesh && !/arms/i.test(o.material.name)) o.visible = false; });
     // Material: Metall glaenzt etwas, damit die Taschenlampe Kanten zeichnet
     for (const m of placed) { m.castShadow = false; m.receiveShadow = true; if (m.material.envMapIntensity !== undefined) m.material.envMapIntensity = 0.6; }
     vm.hqParts = placed.filter((m) => m.parent !== bone.mag2);
+    vm.gunMeshes = placed;
+    vm.magMeshes = magPlaced;
     // echtes Magazin als Fallteil (beim Nachladen faellt es auf den Boden), auf 20 cm Hoehe normiert
     const mg = new THREE.Group();
     const bb = new THREE.Box3();
@@ -328,9 +469,120 @@ export class WeaponManager {
     return np.map((p) => p.clone().applyMatrix4(T));
   }
 
+  // ---------------------------------------------------------------- Langwaffen aus aufbereiteten Modellen (w_<id>.glb) im AK-Rig
+  // Waffenmodell laden
+  async _modelFile(id) {
+    return this.game.assets.gltf(`assets/models/w_${id}.glb`);
+  }
+
+  async _buildLong(id) {
+    const gltf = await this._modelFile(id);
+    const ud = gltf.scene.userData;
+    const rigG = this._rig('rifle');
+    const vm = new Viewmodel(this.game, rigG, {
+      camBone: (n) => /^Head_Cam/.test(n) && !/end/i.test(n),
+      gunBone: (n) => /^PBody/.test(n),
+      gunDist: 0.36,
+      rename: renamer(AK_CLIPS),
+    });
+    vm.calibrate('idle');
+    let body = null, most = 0;
+    vm.root.traverse((o) => {
+      if (!o.isSkinnedMesh || /arms/i.test(o.material.name)) return;
+      const n = o.geometry.attributes.position.count;
+      if (n > most) { most = n; body = o; }
+    });
+    const F = this.akFrame || akRigFrame(vm, body);
+    const sock = ud.sockets;
+    const fit = fitLong(F, sock.fore);
+    const bones = {
+      body: vm.findBone((n) => /^PBody/.test(n)),
+      bolt: vm.findBone((n) => /^Rif/.test(n) && !/end/i.test(n)),
+      trigger: vm.findBone((n) => /^Trigger/.test(n) && !/end/i.test(n)),
+      mag: vm.findBone((n) => /^Pmag_/.test(n) || n === 'Pmag'),
+      mag2: vm.findBone((n) => /^Pmag2/.test(n) && !/end/i.test(n)),
+    };
+    const res = placeGun(vm, gltf.scene, fit.M, bones, { prefix: id.toUpperCase() + '_' });
+    // alte Waffe ausblenden (Arme bleiben)
+    vm.root.traverse((o) => { if (o.isSkinnedMesh && !/arms/i.test(o.material.name)) o.visible = false; });
+    // Modell ohne Kimme: selbst gebaute Kimme auf die Schiene setzen
+    if (ud.buis) {
+      const rs = makeRearSight(ud.buis.type, ud.buis.height); vm.foldSight = rs;
+      const Mb = new THREE.Matrix4().multiplyMatrices(fit.M, new THREE.Matrix4().makeTranslation(...toModel(ud.buis.base).toArray()));
+      Mb.decompose(rs.position, rs.quaternion, rs.scale);
+      vm.root.add(rs); rs.updateMatrixWorld(true); bones.body.attach(rs);
+      rs.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; res.placed.push(o); o.userData.role = 'sight'; } });
+    }
+    const pts = addGunSockets(vm, sock, fit.M, bones, F);
+    const tune = FIT[id] || {};
+    if (tune.hip) vm.hipPos.set(...tune.hip); else vm.hipPos.set(0.012, -0.038, -0.03);
+    if (tune.hipRot) vm.hipRot.set(...tune.hipRot); else vm.hipRot.set(0.02, 0, 0.06);
+    vm.adsDrop = tune.adsDrop ?? 0.0012;
+    vm.hqParts = res.placed.filter((m) => m.userData.role !== 'mag2' && m.userData.role !== 'sight');
+    vm.gunMeshes = res.placed;
+    vm.magMeshes = res.placed.filter((m) => m.userData.role === 'mag' || m.userData.role === 'mag2');
+    vm.dropMag = res.dropMag; vm.dropSize = res.dropSize;
+    vm.rigPerM = fit.k;
+    const data = { ...W[id] };
+    if (tune.adsDist) data.adsDistance = tune.adsDist;
+    const f = new Firearm(this, id, vm, data, { idle: 'idle', walk: 'walk', run: 'run', fire: 'fire', reload: 'reload', reloadAlt: 'reload_var2', reloadEmpty: 'reload_empty', draw: 'draw' });
+    f.kit = new Kit(this.game, vm, { bones: { body: bones.body }, frame: { L: F.L, U: F.U, R: F.R, k: fit.k }, kind: 'long', gunMeshes: vm.gunMeshes, magMeshes: vm.magMeshes,
+      anchors: { rail: pts.rail, muzzle: pts.muzzle, under: pts.under }, suppLen: id === 'sv98' ? 0.26 : 0.2 });
+    return f;
+  }
+
+  // ---------------------------------------------------------------- Pistolen aus aufbereiteten Modellen (Desert Eagle) im Pistolen-Rig
+  async _buildModelPistol(id) {
+    const gltf = await this._modelFile(id);
+    const ud = gltf.scene.userData;
+    const rigG = this._rig('pistol');
+    const vm = new Viewmodel(this.game, rigG, {
+      camBone: (n) => /^Head_Cam/.test(n) && !/end/i.test(n),
+      gunBone: (n) => /^PBody/.test(n),
+      gunDist: 0.42,
+      rename: renamer(PISTOL_CLIPS),
+    });
+    vm.calibrate('idle');
+    // Teile der alten XD-Pistole (Schlitten, Magazin) -> Rahmen des Rigs
+    const xd = {};
+    vm.root.traverse((o) => {
+      if (!o.isSkinnedMesh || /arms/i.test(o.material.name)) return;
+      const b = dominantBone(o);
+      if (!b) return;
+      if (/^Rif/.test(b.name)) xd.slide = o;
+      else if (/^Pmag/.test(b.name)) xd.mag = o;
+    });
+    const xs = meshPoints(xd.slide, 2), xm = meshPoints(xd.mag, 2);
+    const fx = pistolFrame(xs, xm);
+    const F = pistolRigFrame(fx, xs);
+    const bones = {
+      body: vm.findBone((n) => /^PBody/.test(n)),
+      bolt: vm.findBone((n) => /^Rif/.test(n) && !/end/i.test(n)),
+      mag: vm.findBone((n) => /^Pmag/.test(n) && !/end/i.test(n)),
+    };
+    const fit = fitPistol(F, ud.sockets.anchor);
+    const res = placeGun(vm, gltf.scene, fit.M, bones, { prefix: id.toUpperCase() + '_' });
+    for (const k of Object.keys(xd)) xd[k].visible = false;
+    vm.root.traverse((o) => { if (o.isSkinnedMesh && !/arms/i.test(o.material.name)) o.visible = false; });
+    const sock = ud.sockets;
+    const pts = addGunSockets(vm, sock, fit.M, { body: bones.body }, { L: F.L, U: F.U, R: F.R }, { ejectBone: bones.bolt, sightBone: bones.bolt });
+    const tune = FIT[id] || {};
+    vm.adsDrop = tune.adsDrop ?? 0.001;
+    vm.gunMeshes = res.placed;
+    vm.magMeshes = res.placed.filter((m) => m.userData.role === 'mag');
+    vm.dropMag = res.dropMag; vm.dropSize = res.dropSize;
+    vm.rigPerM = fit.k;
+    const data = { ...W[id] };
+    if (tune.adsDist) data.adsDistance = tune.adsDist;
+    const f = new Firearm(this, id, vm, data, { idle: 'idle', walk: 'walk', fire: 'fire', reload: 'reload', reloadEmpty: 'reload_empty' });
+    f.kit = new Kit(this.game, vm, { bones: { body: bones.body, rail: bones.bolt }, frame: { L: F.L, U: F.U, R: F.R, k: fit.k }, kind: 'pistol', gunMeshes: vm.gunMeshes, magMeshes: vm.magMeshes,
+      anchors: { rail: pts.rail, muzzle: pts.muzzle, under: null } });
+    return f;
+  }
+
   // ---------------------------------------------------------------- Wechseln
   switchTo(i) {
-    if (i < 0 || i >= this.list.length || i === this.index) return;
+    if (i < 0 || i >= this.list.length || i === this.index || !this.list[i]) return;
     if (this.list[i] instanceof Grenade && this.list[i].count <= 0) return;
     if (this.list[i] instanceof MedItem) {
       if (this.list[i].count <= 0) { this.showHud(); return; }
@@ -384,10 +636,12 @@ export class WeaponManager {
     const g = this.game;
     const i = g.input;
     const p = g.player;
+    const now = performance.now() / 1000;
     // Tod: Abzug, Zielen und gespannte Granate sofort loslassen (sonst feuert die Waffe nach dem Respawn von allein weiter)
     if (p.dead) {
-      if (!this._deadHandled && this.current) { this._deadHandled = true; this.current.onHolster(); this.rHeld = null; }
+      if (!this._deadHandled && this.current) { this._deadHandled = true; this.current.onHolster(); this.rHeld = null; this.needRelease = true; }
     } else this._deadHandled = false;
+    if (!i.mouse.left) this.needRelease = false;      // nach Tod/Respawn muss die Taste erst losgelassen werden
     // Eingaben
     if (!p.dead && g.state === 'play' && !(g.mapView && g.mapView.open)) {
       if (i.hit('w1')) this.switchTo(0);
@@ -410,12 +664,20 @@ export class WeaponManager {
       }
       if (i.hit('grenade')) this.quickGrenade();
       if (i.hit('melee')) this.quickMelee();
+      // Klick waehrend des Wechselns: merken, nach dem Ziehen feuern
+      if (i.mouse.leftPressed && this.switching) this.clickBuf = now + 0.45;
       const w = this.current;
       if (w && !this.switching) {
-        if (i.mouse.leftPressed) w.fireDown();
+        // Schusswaffen: Zustand der Maus ist die Wahrheit (Zielen/Abzug bleiben nie haengen), Flanken zusaetzlich
+        // Einstellung "Zielen umschalten": ein Rechtsklick schaltet an, der naechste aus (Sprint beendet es)
+        const tog = w.syncInput && g.settings.get('adsToggle');
+        if (tog && i.mouse.rightPressed) this.adsOn = !this.adsOn;
+        if (!tog || i.is('sprint') || p.dead) this.adsOn = false;
+        if (w.syncInput) w.syncInput(i.mouse.left && !this.needRelease, tog ? this.adsOn : i.mouse.right);
+        if (i.mouse.leftPressed) { this.needRelease = false; w.fireDown(); }
         if (i.mouse.leftReleased) w.fireUp();
-        if (i.mouse.rightPressed) w.altDown();
-        if (i.mouse.rightReleased) w.altUp();
+        if (i.mouse.rightPressed && !tog) w.altDown();
+        if (i.mouse.rightReleased && !tog) w.altUp();
         // R kurz: nachladen, R halten: Magazin pruefen (wie in Bodycam-Spielen)
         if (i.hit('reload')) this.rHeld = 0;
         if (i.is('reload') && this.rHeld !== null && this.rHeld !== undefined) {
@@ -453,6 +715,7 @@ export class WeaponManager {
           this.switching = null;
           if (this.quick && this.quick.stage === 'equip') { this.quick.stage = 'throw'; this.current.fireDown(); setTimeout(() => this.current && this.current.fireUp && this.current.fireUp(), 120); }
           if (this.quickKnife) { this.quickKnife = false; this.current.fireDown(); }
+          if (this.current instanceof Firearm && !p.dead && (this.clickBuf > now || (i.mouse.left && !this.needRelease))) { this.clickBuf = 0; this.current.fireDown(); }
         }
       }
     }
@@ -461,20 +724,102 @@ export class WeaponManager {
       const back = this.quick.back; this.quick = null; this.switchTo(back);
     }
 
-    for (const w of this.list) w.update(dt, w === this.current && !this.switching ? true : w === this.current);
+    for (const w of this.list) if (w) w.update(dt, w === this.current && !this.switching ? true : w === this.current);
     this.fov = this.current && !this.switching ? this.fov : 1;
     if (!(this.current instanceof Firearm)) p.aiming = false;
     p.fovMult = this.fov;
     p.speedMult = this.current ? this.current.speedMult : 1;
-    const ctx = { lookDelta: p.lookDelta, bob: p.bob, lean: p.lean * p.leanLimit };
+    // Bewegung relativ zur Blickrichtung (fuer Waffenschwung)
+    const cam = g.engine.camera, mv = this._mv;
+    cam.matrixWorld.extractBasis(this._v1, this._v2, this._v3 || (this._v3 = new THREE.Vector3()));
+    this._v1.y = 0; this._v3.y = 0;
+    if (this._v1.lengthSq() > 1e-6 && this._v3.lengthSq() > 1e-6) {
+      this._v1.normalize(); this._v3.normalize();
+      const air = p.grounded ? 1 : 0.4;
+      mv.strafe = p.vel.dot(this._v1) * air; mv.fwd = -p.vel.dot(this._v3) * air;
+    }
+    const ctx = { lookDelta: p.lookDelta, bob: p.bob, lean: p.lean * p.leanLimit, move: mv };
     if (this.current) this.current.vm.update(dt, ctx);
+    // Zielfernrohr (nur Waffen mit scope)
+    const sw = this.current instanceof Firearm && this.current.data.scope && !this.switching && !p.dead ? this.current : null;
+    this.scope.update(dt, sw ? sw.adsT : 0, sw ? sw.data.scope : 0, !!sw);
   }
 
   // ---------------------------------------------------------------- Treffer
-  // Kugel verfolgen: Holz und Pappe werden durchschlagen (mit Energieverlust), Gegner dahinter werden getroffen.
-  hitscan(o, d, data, id) {
+  // Schuss abgeben: Einzelkugel oder Schrot. Meldet den Schuss (eine Linie, bei Schrot mit n = Kugelzahl) und danach die Treffer.
+  fire(o, d, data, id, { range } = {}) {
+    const R = range ?? data.range ?? 120;
+    const n = data.pellets | 0;
+    if (!n) { this.hitscan(o, d, data, id, R); return; }
     const g = this.game;
-    const range = data.range || 120;
+    // Streuung der Kugeln: gleichmaessig ueber die Scheibe, die erste Kugel genau in der Mitte
+    const spr = Math.tan((data.pelletSpreadDeg || 3) * DEG);
+    const ax = this._pa || (this._pa = new THREE.Vector3()), ay = this._pb || (this._pb = new THREE.Vector3());
+    ax.crossVectors(d, Math.abs(d.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0)).normalize();
+    ay.crossVectors(ax, d).normalize();
+    const lines = [];
+    for (let k = 0; k < n; k++) {
+      const r = k === 0 ? 0 : spr * Math.sqrt(Math.random()), a = Math.random() * Math.PI * 2;
+      const dir = d.clone().addScaledVector(ax, Math.cos(a) * r).addScaledVector(ay, Math.sin(a) * r).normalize();
+      lines.push(dir);
+    }
+    const groups = new Map();       // Gegner -> { n, parts:{part:count}, best, energy }
+    let centerEnd = R, fxLeft = 6;
+    lines.forEach((dir, k) => {
+      const hits = traceBullet(g, o, dir, { range: R, power: data.penetration ?? 0.2 });
+      const e = g.enemies ? g.enemies.raycast(o, dir, R) : null;
+      let endT = R, en = 1;
+      for (const h of hits) { if (e && e.distance < h.total) break; endT = h.total; if (!h.exit) break; en = h.energyAfter; }
+      if (e && e.distance < endT) endT = e.distance;
+      if (k === 0) centerEnd = endT;
+      let energy = 1, enemyDone = false;
+      for (const h of hits) {
+        if (e && e.distance < h.total) break;
+        if (fxLeft > 0 || k === 0) { this._hitSurface(h, dir, data, id, energy); fxLeft--; }
+        if (!h.exit) break;
+        energy = h.energyAfter;
+      }
+      if (e && !enemyDone) {
+        let G = groups.get(e.enemy);
+        if (!G) { G = { n: 0, parts: {}, best: e, energy: 1, dir }; groups.set(e.enemy, G); }
+        G.n++; G.parts[e.part] = (G.parts[e.part] || 0) + 1; G.energy = Math.min(G.energy, energy);
+        if (e.distance < G.best.distance) G.best = e;
+      }
+    });
+    const end = o.clone().addScaledVector(d, centerEnd);
+    if (g.net && g.net.connected) g.net.send({ t: 'shot', w: Math.max(0, WEAPON_IDS.indexOf(id)), n, o: [o.x, o.y, o.z].map((v) => +v.toFixed(3)), e: [end.x, end.y, end.z].map((v) => +v.toFixed(2)) });
+    for (const [enemy, G] of groups) {
+      // Zone: Kopf, wenn mindestens die Haelfte der Treffer am Kopf sass, sonst die haeufigste andere Zone
+      let part = 'chest', cnt = -1;
+      for (const [pn, c] of Object.entries(G.parts)) if (pn !== 'head' && c > cnt) { cnt = c; part = pn; }
+      if ((G.parts.head || 0) * 2 >= G.n) part = 'head';
+      this.lastShot = { t: performance.now(), o: o.clone(), energy: G.energy };
+      this._hitEnemyBundle(enemy, G, part, o, data, id);
+    }
+  }
+
+  // Schrot: eine Meldung je Gegner (n Treffer-Kugeln), Anzeige wie bei einer Kugel
+  _hitEnemyBundle(enemy, G, part, o, data, id) {
+    const g = this.game;
+    const e = G.best;
+    if (!enemy.alive || enemy.dead) return;
+    const w = Math.max(0, WEAPON_IDS.indexOf(id));
+    const p = e.point;
+    const dist = e.distance;
+    if (g.net) g.net.send({ t: 'hit', v: enemy.id, part, w, o: [o.x, o.y, o.z].map((x) => +x.toFixed(3)), p: [p.x, p.y, p.z].map((x) => +x.toFixed(3)), en: +G.energy.toFixed(3), heavy: 0, n: Math.min(9, G.n) });
+    const mult = part === 'head' ? data.headMult : (part === 'arm' || part === 'leg') ? data.limbMult : part === 'chest' ? data.armorMult : 1;
+    const amount = data.damage * G.n * mult * G.energy * falloffFactor(data.falloff, dist);
+    enemy.kick(part, G.dir, amount);
+    g.fx.blood(p, G.dir.clone().negate(), part === 'head' ? 1.6 : 1.1);
+    g.fx.blood(p, G.dir.clone(), 0.8);
+    g.audio.play('impact_flesh', { pos: p, volume: 0.9, maxDist: 60, reverb: 0.1 });
+    const behind = g.physics.ray(p.clone().addScaledVector(G.dir, 0.3), G.dir, 3);
+    if (behind) g.fx.bloodDecal(behind.point, behind.normal);
+  }
+
+  hitscan(o, d, data, id, rangeIn) {
+    const g = this.game;
+    const range = rangeIn ?? data.range ?? 120;
     const hits = traceBullet(g, o, d, { range, power: data.penetration ?? 0.2 });
     const e = g.enemies ? g.enemies.raycast(o, d, range) : null;
     // Ende der Flugbahn bestimmen und den Schuss zuerst melden (der Server prueft Treffer danach)
@@ -482,7 +827,7 @@ export class WeaponManager {
     for (const h of hits) { if (e && e.distance < h.total) break; endT = h.total; if (!h.exit) break; en = h.energyAfter; }
     if (e && e.distance < endT) endT = e.distance;
     const end = o.clone().addScaledVector(d, endT);
-    if (g.net && g.net.connected) g.net.send({ t: 'shot', w: Math.max(0, ['g17', 'ak74m', 'knife', 'm67'].indexOf(id)), o: [o.x, o.y, o.z].map((v) => +v.toFixed(3)), e: [end.x, end.y, end.z].map((v) => +v.toFixed(2)) });
+    if (g.net && g.net.connected) g.net.send({ t: 'shot', w: Math.max(0, WEAPON_IDS.indexOf(id)), o: [o.x, o.y, o.z].map((v) => +v.toFixed(3)), e: [end.x, end.y, end.z].map((v) => +v.toFixed(2)) });
     let energy = 1;
     for (const h of hits) {
       if (e && e.distance < h.total) { this.lastShot = { t: performance.now(), o: o.clone(), energy }; this._hitEnemy(e, d, data, id, energy); return; }
@@ -493,12 +838,11 @@ export class WeaponManager {
     if (e) { this.lastShot = { t: performance.now(), o: o.clone(), energy }; this._hitEnemy(e, d, data, id, energy); }
   }
 
-
   _hitEnemy(e, d, data, id, energy) {
     const g = this.game;
     const part = e.part;
     const mult = part === 'head' ? data.headMult : (part === 'arm' || part === 'leg') ? data.limbMult : part === 'chest' ? data.armorMult : 1;
-    e.enemy.damage(data.damage * mult * energy, part, d, e.point, id, e.bone);
+    e.enemy.damage(data.damage * mult * energy * falloffFactor(data.falloff, e.distance), part, d, e.point, id, e.bone);
     g.fx.blood(e.point, d.clone().negate(), part === 'head' ? 1.6 : 1);
     g.fx.blood(e.point, d.clone(), 0.6);
     g.audio.play('impact_flesh', { pos: e.point, volume: 0.9, maxDist: 60, reverb: 0.1 });
@@ -510,6 +854,8 @@ export class WeaponManager {
   _hitSurface(h, d, data, id, energy) {
     const g = this.game;
     const info = h.info;
+    // Tauben, Flaschen, Radio usw.: eigene Wirkung, kein Einschussloch
+    if (info.src === 'life' && g.level.onHit && g.level.onHit(info, h.point, d)) return;
     const wood = info.surface === 'wood' || info.surface === 'crate' || info.surface === 'cardboard';
     g.fx.impact(h.point, h.normal, info.surface, d, energy);
     if (info.kind === 'target') {
@@ -525,23 +871,24 @@ export class WeaponManager {
     }
     // Stoss auf bewegliche Teile und Leichen (klein: eine Kugel hat nur wenige Newtonsekunden)
     if ((info.kind === 'dynamic' || info.kind === 'ragdoll') && info.body) {
-      const imp = (data.damage || 30) * (id === 'ak74m' ? 0.07 : 0.05) * energy;
+      const imp = (data.damage || 30) * (data.cls === 'pistol' || data.cls === 'smg' ? 0.05 : 0.07) * (data.pellets ? 0.35 : 1) * energy;
       info.body.applyImpulseAtPoint({ x: d.x * imp, y: d.y * imp, z: d.z * imp }, h.point, true);
     }
     if (info.kind !== 'ragdoll') {
       g.fx.bulletHole(h.point, h.normal, info.surface, info.kind === 'dynamic' ? info.obj : null, { panel: info.kind === 'panel' });
-      if (info.kind === 'panel') g.level.panelHole(info.panel, h.point, id === 'ak74m' ? 0.014 : 0.012);
+      if (info.kind === 'panel') g.level.panelHole(info.panel, h.point, data.cls === 'pistol' || data.cls === 'smg' ? 0.012 : 0.014);
     }
     if (h.exit) {
       g.fx.exitWound(h.exit.point, h.exit.normal, d, info.surface);
       if (info.kind !== 'ragdoll') g.fx.bulletHole(h.exit.point, h.exit.normal, info.surface, info.kind === 'dynamic' ? info.obj : null, { panel: info.kind === 'panel', exit: true });
-      if (info.kind === 'panel') g.level.panelHole(info.panel, h.exit.point, id === 'ak74m' ? 0.026 : 0.021, true);
+      if (info.kind === 'panel') g.level.panelHole(info.panel, h.exit.point, data.cls === 'pistol' || data.cls === 'smg' ? 0.021 : 0.026, true);
     }
   }
 
   // Munitionskiste: Reserven und Granaten auffuellen, ein Verband falls keiner mehr da ist
   refillAmmo() {
     for (const w of this.list) {
+      if (!w) continue;
       if (w instanceof Firearm) w.reserve = Math.max(w.reserve, w.data.reserve);
       if (w instanceof Grenade) { w.count = Math.max(w.count, w.data.count); if (w.state === 'empty') w.state = 'ready'; w.inHand.visible = true; }
       if (w instanceof MedItem && w.type === 'bandage' && w.count < 1) w.count = 1;
@@ -551,7 +898,8 @@ export class WeaponManager {
 
   refill() {
     for (const w of this.list) {
-      if (w instanceof Firearm) { w.mag = w.data.magSize; w.reserve = w.data.reserve; w.reloading = null; }
+      if (!w) continue;
+      if (w instanceof Firearm) { w.mag = w.magMax; w.reserve = w.data.reserve; w.reloading = null; }
       if (w instanceof Grenade) { w.count = w.data.count; w.state = 'ready'; w.inHand.visible = true; }
       if (w instanceof MedItem) { w.count = w.def.count; w.using = null; }
     }

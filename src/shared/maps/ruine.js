@@ -267,8 +267,17 @@ wall('y', 6.95, 24, 28, 0, 2.4, 0.1, 'iron', { holes: [door(25.3, 26.7, 2.0)], s
 pbox(1.8, 23.8, 7.2, 28.2, 2.4, 2.5, 'iron', 'prop');
 prop('crate', 2.3, 26.6, 3.5, 27.8, 0, 1.1);
 // Zaun Sued mit Einfahrt
-pbox(0, 0.25, 25.5, 0.35, 0, 2.0, null, 'fence');
-pbox(34.5, 0.25, 60, 0.35, 0, 2.0, null, 'fence');
+// Zaun rundherum (statt unsichtbarer Kartengrenze); die Einfahrt Sued ist mit einem geschlossenen Tor zu
+pbox(0, 0.25, 60, 0.35, 0, 2.0, null, 'fence');
+pbox(0.25, 0, 0.35, 48, 0, 2.0, null, 'fence');
+pbox(59.65, 0, 59.75, 48, 0, 2.0, null, 'fence');
+pbox(0, 47.65, 60, 47.75, 0, 2.0, null, 'fence');
+// Neue Deckung (Welt-Update): Baumstamm-Stapel und Kisten auf den langen Geraden
+prop('log', 14.0, 5.2, 17.8, 6.0, 0, 0.6, 'ghostwood');                // Zufahrt West
+prop('log', 41.0, 6.6, 45.0, 7.4, 0, 0.6, 'ghostwood');                // Zufahrt Ost
+prop('crate', 44, 43.8, 45.2, 45.0, 0, 1.1);                           // Nordseite: Kisten
+prop('crate', 45.3, 43.9, 46.5, 45.1, 0, 1.1);
+prop('crate', 44.6, 44.1, 45.8, 45.3, 1.1, 1.1);
 // Baeume (Stamm)
 const TREES = [[5, 44], [46, 44.5], [57, 45], [2.2, 38], [55.5, 3.5]];
 for (const [x, y] of TREES) pbox(x - 0.25, y - 0.25, x + 0.25, y + 0.25, 0, 4, null, 'ghost');
@@ -334,7 +343,7 @@ const N = 0, S = Math.PI, E = -Math.PI / 2, WEST = Math.PI / 2;     // yaw: 0 = 
 export const SPAWNS = {
   A: [sp(24, 2.2, N), sp(27, 3.4, N), sp(30, 2.0, N), sp(33, 3.4, N), sp(36, 2.2, N), sp(25.5, 5.6, N), sp(29, 6, N), sp(35.5, 7.2, N)],
   B: [sp(22, 45.5, S), sp(25, 46.5, S), sp(28, 45, S), sp(31, 46.5, S), sp(34, 45.5, S), sp(37, 46.2, S), sp(26.5, 43.8, S), sp(32.5, 43.8, S)],
-  FREE: [sp(5, 4, N), sp(56, 4, WEST), sp(3, 19, E), sp(57, 41, WEST), sp(11, 46, S), sp(50, 46, S), sp(30, 46.5, S), sp(30, 2.5, N),
+  FREE: [sp(5, 4, N), sp(57.2, 5.6, WEST), sp(3, 19, E), sp(57, 41, WEST), sp(11, 46, S), sp(50, 46, S), sp(30, 46.5, S), sp(30, 2.5, N),
     sp(17, 15, N), sp(44, 33, WEST), sp(16, 31, E, FLOOR2), sp(40, 33, WEST, FLOOR2), sp(4, 26, E), sp(54, 25, WEST)],
 };
 export const OBJECTIVES = [
@@ -397,7 +406,8 @@ export const DECOR = [
   ['ph_portable_generator', 39.2, 34.8, 0, 0.62, 'maxXZ'], ['ph_barrel_01', 53.6, 12.5, 0, 0.9, 'y'],
 ];
 // Zaunfelder (Modell): [von px, bis px, py]
-export const FENCES = [[0, 25.5, 0.3], [34.5, 60, 0.3]];
+// Zaunfelder (Modell): [von px, bis px, py] waagerecht, [von py, bis py, px, 'v'] senkrecht
+export const FENCES = [[0, 60, 0.3], [0, 60, 47.7], [0, 48, 0.3, 'v'], [0, 48, 59.7, 'v']];
 const OPEN_ROOF = [[22, 38, 20, 28], [24, 48, 12, 20], [38, 48, 20, 28]];
 export function isIndoor(x, y, z) {
   const px = x + 30, py = 24 - z;
@@ -405,3 +415,30 @@ export function isIndoor(x, y, z) {
   if (y < FLOOR2 - 0.3) for (const [a, b, c, d] of OPEN_ROOF) if (px > a && px < b && py > c && py < d) return false;
   return true;
 }
+
+// ===================================================================== Lebendige Welt (src/world/Life.js)
+export const LIFE = {
+  fly: { alt: 15 },
+  doves: [
+    [W(29), 0, Z(8), 2.2], [W(18), 6.42, Z(24), 3, 5], [W(4.5), 2.5, Z(26), 2.2, 1.6], [W(30), 0, Z(44.5), 2],
+    [W(53), 2.6, Z(15.2), 2.5, 1], [W(36), 6.42, Z(32), 6, 2.5], [W(24.5), 1.2, Z(40.5), 1.5, 0.12], [W(54), 0, Z(18), 1.6],
+  ],
+  rats: [
+    [[W(14), Z(11.4)], [W(26), Z(11.4)]],
+    [[W(11.4), Z(20)], [W(11.4), Z(33)]],
+    [[W(15), Z(37.2)], [W(24), Z(37.2)]],
+  ],
+  cat: [[W(28.5), 1.0, Z(40.5)], [W(21), 1.0, Z(40.5)], [W(18), 0, Z(40.5)]],
+  gullies: [[W(28.8), Z(8)], [W(52), Z(26.5)]],
+  drips: [[W(15), 3.1, Z(30.5)], [W(21), 3.1, Z(33)], [W(37), 3.1, Z(29.5)]],
+  radio: { p: [W(15.5), 0.78, Z(16.7)], yaw: 0.6 },
+  extinguishers: [[W(26.6), Z(12.55), 0, 0], [W(44), Z(28.6), 0, Math.PI]],
+  barrels: [[W(55.2), Z(19.8), 0], [W(56.3), Z(20.6), 0]],
+  items: [
+    ['bottle', W(9), 0.6, Z(8.8)], ['bottle2', W(10.2), 0.6, Z(8.8)], ['glass', W(11.4), 0.6, Z(8.8)], ['bottle', W(15), 0.78, Z(16.3)],
+    ['pumpkin', W(37.2), 0.76, Z(14)], ['melon', W(38.4), 0.76, Z(14)],
+  ],
+  // Geheimnisse: goldener Kuerbis im Schuppen, Quietscheente auf dem Waschbecken
+  eggs: [['golden', W(6.2), 0, Z(24.8)], ['duck', W(12.6), 0.9, Z(31)]],
+  panes: [],
+};

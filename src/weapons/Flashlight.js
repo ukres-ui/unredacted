@@ -105,11 +105,11 @@ export class Flashlight {
     this.pos.copy(pos);
     const I = this.intensity;
     this.spot.intensity = 1900 * I;   // cd; bei 2200 brannten nahe Waende aus
-    this.spot.visible = I > 0.01;
+    // Lampe bleibt immer in der Szene (nur dunkel): Ein- und Ausschalten der Sichtbarkeit wuerde alle Shader neu bauen (Ruckler)
+    this.spot.shadow.autoUpdate = I > 0.01;
     this.spot.position.copy(pos);
     this.spot.target.position.copy(pos).addScaledVector(dir, 10);
     this.spill.intensity = 120 * I;
-    this.spill.visible = I > 0.01;
     this.spill.position.copy(pos);
     this.spill.target.position.copy(pos).addScaledVector(dir, 10);
     // Kegel: 14 m lang, Oeffnung passend zum Licht
@@ -121,6 +121,6 @@ export class Flashlight {
     // drinnen mehr Staub sichtbar
     this.coneMat.uniforms.uOpacity.value = I * (0.035 + g.player.indoor * 0.03);
     this.coneMat.uniforms.uTime.value += dt;
-    this.cone.visible = I > 0.01;
+    this.cone.visible = I > 0.01 && !g.settings.get('turbo');
   }
 }

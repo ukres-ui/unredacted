@@ -4,6 +4,8 @@ import { SURFACE, createMaterials, boxGeometry } from './Materials.js';
 import { G, groups } from '../core/Physics.js';
 import { getMap } from '../shared/maps/index.js';
 import { Details, clutterModels } from './Details.js';
+import { Life } from './Life.js';
+import { LOD_MID, LOD_HIGH } from './lodList.js';
 
 // Baut eine Karte aus src/shared/maps/<id>.js (dieselben Quader nutzt der Server fuer Sichtlinien und Treffer).
 // Hier: Grafik, Physik, Licht, Modelle. Karten: "Die Ruine" (Fabrik-Wohnheim), "Der Hinterhof" (Altbau-Block).
@@ -63,6 +65,8 @@ export class Level {
     this._glass();
     // Bau-Details (Putz, Fussleisten, Zargen, Tueren, Fenster, Heizkoerper, Schalter, Kabel)
     this.details = new Details(this);
+    this._makeLife();                                   // Life vorab anlegen: braucht Modelle und freie Flaechen (Radio, Fernseher ...)
+    if (this.life) try { this.life.reserve(this.details); } catch (e) { console.warn('[Life] reserve', e); }
     this.details.build();
     await this._graffiti();
     await this._decals();
@@ -70,6 +74,7 @@ export class Level {
     await this._props();
     this._lights();
     this._finalizeStatic();
+    this._buildLife();
     await this._lightmap();
     // erst NACH der Lightmap teilen: die gebackene GLB ordnet pro Mesh-Namen (static_<mat>, detail_<key>) die ganze Geometrie zu
     this._splitStatic();
@@ -82,7 +87,8 @@ export class Level {
   // Zum Licht-Backen (__exportBake braucht ein Mesh pro Material) die Seite mit ?nosplit oeffnen.
   _splitStatic() {
     if (typeof location !== 'undefined' && /[?&]nosplit\b/.test(location.search)) return;
-    const CELL = 12, CELL_Y = 6;
+    // niedrige Stufe: groessere Zellen = weniger Zeichenaufrufe
+    const CELL = (this.game.settings.get('detail') ?? 2) <= 0 ? 24 : 12, CELL_Y = 6;
     const list = [];
     this.scene.traverse((o) => { if (o.isMesh && /^(static|detail)_/.test(o.name) && !Array.isArray(o.material)) list.push(o); });
     let before = 0, after = 0;
@@ -140,7 +146,7 @@ export class Level {
   // Vorberechnetes indirektes Licht (tools/bake_lightmap.py): Licht prallt von Waenden/Decken ab, Ecken werden dunkler.
   // Ersetzt die Geometrie der statischen Meshes durch die gebackene (gleiche Form + 2. UV-Satz).
   async _lightmap() {
-    if (this.game.settings.get('lightmap') === false) return;
+    if (this.game.settings.get('lightmap') === false || this.game.settings.get('lightVolume')) return;   // Raster ersetzt die Lightmap
     const base = `assets/lightmaps/${this.mapId}`;
     let info;
     try { const r = await fetch(base + '.json'); if (!r.ok) return; info = await r.json(); } catch { return; }
@@ -152,6 +158,15 @@ export class Level {
     tex.flipY = false; tex.channel = 1; tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
     const byName = new Map();
     g.scene.traverse((o) => { if (o.isMesh) byName.set(o.name.replace(/\.\d+$/, '').replace(/_\d+$/, ''), o); });
+    // Passt die gebackene Geometrie noch zur Karte? Sonst wuerden neue Waende unsichtbar. Dann lieber ohne Lightmap.
+    let same = true;
+    const tris = (q) => (q.index ? q.index.count : q.attributes.position.count) / 3;
+    this.scene.traverse((o) => {
+      if (!o.isMesh || !/^static_/.test(o.name)) return;
+      const src = byName.get(o.name);
+      if (!src || Math.abs(tris(src.geometry) - tris(o.geometry)) > 2) same = false;
+    });
+    if (!same) { console.info('[Level] Lightmap passt nicht mehr zur Karte, wird uebersprungen'); this.lightmapStale = true; return; }
     const lit = new Set();
     let n = 0;
     this.scene.traverse((o) => {
@@ -193,7 +208,8 @@ export class Level {
     const ms = this.game.settings.get('shadows') > 1 ? 2048 : 1024;
     moon.shadow.mapSize.set(ms, ms);
     const sc = moon.shadow.camera;
-    sc.left = -36; sc.right = 36; sc.top = 32; sc.bottom = -32; sc.near = 1; sc.far = 130;
+    const ext = Math.max(0, this.M.MAP_SIZE.w - 60) / 2;            // groessere Karten: groesserer Mondschatten
+    sc.left = -36 - ext; sc.right = 36 + ext; sc.top = 32 + ext; sc.bottom = -32 - ext; sc.near = 1; sc.far = 130;
     moon.shadow.bias = -0.0004;
     moon.shadow.normalBias = 0.03;
     moon.target.position.set(0, 0, 0);
@@ -207,10 +223,11 @@ export class Level {
 
   // ---------------------------------------------------------------- Quader aus den Kartendaten
   _boxes() {
+    this.boxCol = new Map();       // Quader -> Collider (Life: Autos zu Alarmanlagen machen)
     for (const b of this.M.BOX_LIST) {
       const w = b.max[0] - b.min[0], h = b.max[1] - b.min[1], d = b.max[2] - b.min[2];
       const c = new THREE.Vector3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
-      if (b.vis && b.mat && this.mats[b.mat] && w < 60) {
+      if (b.vis && b.mat && this.mats[b.mat] && (w < 60 || h > 2)) {   // nur riesige Bodenplatten weglassen, nie Waende
         const g = boxGeometry(w, h, d, this.mats[b.mat].userData.tile || 2);
         g.translate(c.x, c.y, c.z);
         if (!this.static.has(b.mat)) this.static.set(b.mat, []);
@@ -219,6 +236,8 @@ export class Level {
       if (!b.col) continue;
       const surface = b.kind === 'wood' || b.kind === 'ghostwood' ? (b.mat === 'mattress' ? 'cardboard' : 'wood') : SURF[b.mat] || 'concrete';
       const col = this.physics.addStaticBox(c, new THREE.Vector3(w / 2, h / 2, d / 2), null, { surface });
+      const ci = this.physics.colliderInfo.get(col.handle); if (ci) { ci.src = 'box'; ci.box = b; }
+      this.boxCol.set(b, col);
       // Zaun, Gelaender, Grenze: Kugeln fliegen durch (nur Bewegung blockieren)
       if (b.kind === 'fence' || b.kind === 'bound' || b.kind === 'rail') {
         col.setCollisionGroups(groups(G.BLOCK, G.PLAYER));
@@ -273,14 +292,20 @@ export class Level {
     tex.colorSpace = THREE.SRGBColorSpace;
     const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.05, metalness: 0.6, envMapIntensity: 2.5, depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -2 });
+    const shardGeos = [];
     for (const gl of this.glass) {
       const w = gl.max[0] - gl.min[0], d = gl.max[2] - gl.min[2];
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
       m.rotation.x = -Math.PI / 2;
       m.rotation.z = Math.random() * 0.4 - 0.2;
       m.position.set((gl.min[0] + gl.max[0]) / 2, gl.min[1] + 0.045, (gl.min[2] + gl.max[2]) / 2);
-      m.receiveShadow = true;
-      this.scene.add(m);
+      m.updateMatrix();
+      shardGeos.push(m.geometry.applyMatrix4(m.matrix));
+    }
+    if (shardGeos.length) {
+      const sm = new THREE.Mesh(BufferGeometryUtils.mergeGeometries(shardGeos, false), mat);
+      sm.receiveShadow = true; sm.matrixAutoUpdate = false; sm.name = 'glass_floor';
+      this.scene.add(sm);
     }
   }
 
@@ -294,16 +319,22 @@ export class Level {
       imgs.push(t || this._paintGraffiti(i));
     }
     const rot = { '+x': Math.PI / 2, '-x': -Math.PI / 2, '+z': 0, '-z': Math.PI };
+    const gmats = [], gplanes = [];
     for (const g of this.M.GRAFFITI) {
       const tex = imgs[g.img % imgs.length];
       const asp = tex.image && tex.image.width ? tex.image.height / tex.image.width : 0.5;
       // schwarzer Hintergrund der Bilder wird ueber die Helligkeit weggerechnet (Spruehfarbe bleibt)
-      const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
-      mat.onBeforeCompile = (sh) => {
-        sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      const gi = g.img % imgs.length;
+      let mat = gmats[gi];
+      if (!mat) {
+        mat = gmats[gi] = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+        mat.userData.turboPre = 'graffiti';
+        mat.onBeforeCompile = (sh) => {
+          sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
           float lum = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
           diffuseColor.a *= smoothstep(0.08, 0.3, lum) * 0.92;`);
-      };
+        };
+      }
       const m = new THREE.Mesh(new THREE.PlaneGeometry(g.w, g.w * asp), mat);
       m.position.set(g.p[0], g.p[1], g.p[2]);
       const n = { '+x': [1, 0, 0], '-x': [-1, 0, 0], '+z': [0, 0, 1], '-z': [0, 0, -1] }[g.side];
@@ -323,8 +354,20 @@ export class Level {
         }
         if (!ok) continue;
       } else continue;
-      this.scene.add(m);
+      m.updateMatrix();
+      (gplanes[gi] = gplanes[gi] || []).push(m.geometry.clone().applyMatrix4(m.matrix));
     }
+    // je Bild ein Mesh (statt eines je Spruch): wenige Zeichenaufrufe
+    gplanes.forEach((list, gi) => {
+      if (!list || !list.length) return;
+      const geo = BufferGeometryUtils.mergeGeometries(list, false);
+      if (!geo) return;
+      const mesh = new THREE.Mesh(geo, gmats[gi]);
+      mesh.name = 'graffiti_' + gi;
+      mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      this.scene.add(mesh);
+    });
   }
 
   _paintGraffiti(i) {
@@ -383,6 +426,7 @@ export class Level {
     const ids = [...LEAK, 'ManholeCover010', 'ManholeCover011', 'AsphaltDamage001', 'TireTracks001'];
     const mats = {};
     (await Promise.all(ids.map(load))).forEach((m, i) => { if (m) mats[ids[i]] = m; });
+    if (mats.AsphaltDamage001) mats.AsphaltDamage001.color.setScalar(0.36);     // Bild ist heller als unser Asphalt: sah wie weisse Platten aus
     const leaks = LEAK.filter((id) => mats[id]);
     // Zufall mit festem Startwert: jede Runde sieht gleich aus
     let seed = 1337;
@@ -454,14 +498,20 @@ export class Level {
   // ---------------------------------------------------------------- Modelle
   async _props() {
     const A = this.assets, MAP = this.M;
-    const load = (n) => A.gltf(`assets/models/${n}.glb`).catch(() => null);
+    // niedrige Stufe (Detail 0 / Turbo): stark vereinfachte Fassung <name>_lod.glb (tools/make_lods.mjs), sonst das Original
+    const lodMode = (this.game.settings.get('detail') ?? 2) <= 0;
+    this.lodMode = lodMode;
+    // Mittel und Hoch: nur kleine Dinge und Dreiecksfresser vereinfacht (Liste: tools/make_lodlist.mjs)
+    const det = this.game.settings.get('detail') ?? 2, slim = det === 1 ? LOD_MID : LOD_HIGH;
+    const load = (n) => (lodMode || slim.has(n) ? A.gltf(`assets/models/${n}_lod.glb`).catch(() => A.gltf(`assets/models/${n}.glb`)) : A.gltf(`assets/models/${n}.glb`)).catch(() => null);
     // nur die Modelle laden, die diese Karte braucht
     const need = new Set(['ph_shrub_01', 'ph_shrub_02', 'ph_shrub_04', 'ph_caged_hanging_light', 'ph_street_lamp_01']);
     for (const pr of MAP.PROP_LIST) if (pr.id && PROP_MODEL[pr.id]) need.add(PROP_MODEL[pr.id]);
     for (const d of MAP.DECOR || []) need.add(d[0]);
     for (const n of clutterModels(MAP, this.game.settings.get('detail'))) need.add(n);
+    if (this.life) for (const n of this.life.models()) need.add(n);
     if (MAP.TREE_LIST.length) need.add('ph_tree_small_02');
-    if ((MAP.FENCES || []).length) need.add('ph_modular_chainlink_fence');
+    if ((MAP.FENCES || []).length && !lodMode) need.add('ph_modular_chainlink_fence');
     if (MAP.LIGHTS.some((l) => l.type === 'bulb' && l.p[1] > 4)) need.add('ph_hanging_industrial_lamp');
     const names = [...need];
     const M = {};
@@ -496,6 +546,7 @@ export class Level {
       }
     }
     if (M.ph_modular_chainlink_fence) this._fence(M.ph_modular_chainlink_fence);
+    else if (lodMode && (MAP.FENCES || []).length) this._fenceLite();
     // Kleinkram (aus den Kartendaten): ohne Kollision, mit Kollision oder beweglich
     (MAP.DECOR || []).forEach(([n, px, py, y, size, axis, dyn], i) => {
       if (!M[n]) return;
@@ -506,31 +557,111 @@ export class Level {
     });
     // Kleinkram in jedem Raum (Scans von Poly Haven)
     if (this.details) this.details.clutter(M);
+    // schwache PCs: alle festen Requisiten je Material und Raster-Zelle zu einem Mesh zusammenfassen (wenige Zeichenaufrufe)
+    if ((this.game.settings.get('detail') ?? 2) <= 1) this._mergeProps();
+  }
+
+  // Feste Requisiten (place/fitInto, nicht beweglich) zu je einem Mesh pro Material, Schattenflag und 12-m-Zelle verschmelzen.
+  // Quantisierte GLB-Attribute werden dabei in Float umgerechnet. Meshes mit Mehrfachmaterial/Vertexfarben bleiben einzeln.
+  _mergeProps() {
+    const CELL = 12, CELL_Y = 6;
+    const roots = this.scene.children.filter((o) => o.userData && o.userData.mergeProp);
+    const buckets = new Map();
+    const toFloat = (src, m) => {
+      const pos = src.attributes.position, n = pos.count;
+      const P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2);
+      const nor = src.attributes.normal, uv = src.attributes.uv;
+      for (let i = 0; i < n; i++) {
+        P[i * 3] = pos.getX(i); P[i * 3 + 1] = pos.getY(i); P[i * 3 + 2] = pos.getZ(i);
+        if (nor) { N[i * 3] = nor.getX(i); N[i * 3 + 1] = nor.getY(i); N[i * 3 + 2] = nor.getZ(i); } else N[i * 3 + 1] = 1;
+        if (uv) { U[i * 2] = uv.getX(i); U[i * 2 + 1] = uv.getY(i); }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+      let idx;
+      if (src.index) idx = new Uint32Array(src.index.array); else { idx = new Uint32Array(n); for (let i = 0; i < n; i++) idx[i] = i; }
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+      g.applyMatrix4(m);
+      return g;
+    };
+    let merged = 0;
+    for (const root of roots) {
+      root.updateMatrixWorld(true);
+      const parts = [];
+      let ok = true;
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        if (o.isSkinnedMesh || o.isInstancedMesh || Array.isArray(o.material) || !o.geometry.attributes.position || o.material.vertexColors) ok = false;
+        else parts.push(o);
+      });
+      if (!ok || !parts.length) continue;
+      const cell = Math.floor(root.position.x / CELL) + ',' + Math.floor(root.position.y / CELL_Y) + ',' + Math.floor(root.position.z / CELL);
+      for (const o of parts) {
+        const key = o.material.uuid + '|' + cell + '|' + (o.castShadow ? 1 : 0);
+        let b = buckets.get(key);
+        if (!b) buckets.set(key, b = { mat: o.material, shadow: o.castShadow, list: [] });
+        b.list.push(toFloat(o.geometry, o.matrixWorld));
+      }
+      root.removeFromParent();
+      merged++;
+    }
+    for (const b of buckets.values()) {
+      const geo = BufferGeometryUtils.mergeGeometries(b.list, false);
+      for (const g of b.list) g.dispose();
+      if (!geo) continue;
+      const mesh = new THREE.Mesh(geo, b.mat);
+      mesh.castShadow = b.shadow; mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.name = 'prop_merged';
+      this.scene.add(mesh);
+    }
+    if (this.details) this.details.roots = this.details.roots.filter((r) => r.parent);
+    this.mergedProps = { roots: merged, meshes: buckets.size };
+    console.info(`[Level] Requisiten: ${merged} Gruppen -> ${buckets.size} Meshes`);
   }
 
   // Modell genau in einen Kartenquader setzen
   fitInto(g, b, { rotate = false } = {}) {
     const w = b.max[0] - b.min[0], h = b.max[1] - b.min[1], d = b.max[2] - b.min[2];
     const obj = g.scene.clone(true);
+    // Ausrichtung selbst waehlen: lange Seite des Modells entlang der langen Seite des Quaders (vorher standen Autos und Betten quer, der
+    // Quader ragte als unsichtbare Wand heraus). Fast quadratische Modelle/Quader behalten die Vorgabe.
+    const nat = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
+    const ra = Math.max(nat.x, nat.z) / Math.max(1e-3, Math.min(nat.x, nat.z)), rb = Math.max(w, d) / Math.max(1e-3, Math.min(w, d));
+    if (ra > 1.25 && rb > 1.25) rotate = (nat.x >= nat.z) !== (w >= d);
     const inner = new THREE.Group();
     inner.add(obj);
     if (rotate) inner.rotation.y = Math.PI / 2;
     inner.updateMatrixWorld(true);
     let bb = new THREE.Box3().setFromObject(inner);
     const sz = bb.getSize(new THREE.Vector3());
-    inner.scale.set(w / Math.max(1e-3, sz.x), h / Math.max(1e-3, sz.y), d / Math.max(1e-3, sz.z));
-    // gleichmaessig wirken lassen: Hoehe exakt, Grundflaeche hoechstens 25 % verzerrt
+    // Hoehe exakt, Grundflaeche 0,5..1,6 x verzerrt; ist das Modell entlang der langen Seite viel zu kurz, wird es mehrfach gekachelt (Regalreihe)
     const s = h / Math.max(1e-3, sz.y);
-    inner.scale.x = THREE.MathUtils.clamp(inner.scale.x, s * 0.8, s * 1.25);
-    inner.scale.z = THREE.MathUtils.clamp(inner.scale.z, s * 0.8, s * 1.25);
+    const LO = 0.5, HI = 1.6, cl = THREE.MathUtils.clamp;
+    const alongX = w >= d, longBox = alongX ? w : d, longModel = (alongX ? sz.x : sz.z) * s;
+    let n = 1;
+    if (longModel * HI < longBox * 0.8) n = Math.min(6, Math.max(1, Math.round(longBox / (longModel * 1.1))));
+    inner.scale.set(cl((alongX ? w / n : w) / Math.max(1e-3, sz.x), s * LO, s * HI), s, cl((alongX ? d : d / n) / Math.max(1e-3, sz.z), s * LO, s * HI));
     inner.updateMatrixWorld(true);
     bb = new THREE.Box3().setFromObject(inner);
     const c = bb.getCenter(new THREE.Vector3());
     const root = new THREE.Group();
-    root.add(inner);
     inner.position.set(-c.x, -bb.min.y, -c.z);
+    if (n === 1) root.add(inner);
+    else {
+      const step = longBox / n;
+      for (let k = 0; k < n; k++) {
+        const part = k === 0 ? inner : inner.clone(true);
+        const off = -longBox / 2 + step * (k + 0.5);
+        part.position.set(-c.x + (alongX ? off : 0), -bb.min.y, -c.z + (alongX ? 0 : off));
+        root.add(part);
+      }
+    }
     root.position.set((b.min[0] + b.max[0]) / 2, b.min[1], (b.min[2] + b.max[2]) / 2);
     root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    root.userData.mergeProp = true;
     this.scene.add(root);
     root.updateMatrixWorld(true);
     if (this.isIndoor(new THREE.Vector3(root.position.x, root.position.y + 0.5, root.position.z))) this._indoorMaterials(root);
@@ -566,6 +697,33 @@ export class Level {
     this._indoorMaterials(grp);
   }
 
+  // Maschendrahtzaun fuer schwache PCs: je Feld nur zwei Dreiecke mit gemalter Raute (Alpha-Test) + Pfosten, zwei Instanz-Meshes je Abschnitt
+  _fenceLite() {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d');
+    x.strokeStyle = '#9aa0a4'; x.lineWidth = 3;
+    for (let i = -128; i < 256; i += 16) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 128, 128); x.stroke(); x.beginPath(); x.moveTo(i + 128, 0); x.lineTo(i, 128); x.stroke(); }
+    x.fillStyle = '#8a9094'; x.fillRect(0, 0, 128, 5); x.fillRect(0, 123, 128, 5);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 2;
+    const wire = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.7, metalness: 0.5 });
+    const postM = new THREE.MeshStandardMaterial({ color: 0x70767a, roughness: 0.6, metalness: 0.6 });
+    const pg = new THREE.PlaneGeometry(2, 1.9); pg.translate(-1, 0.95 + 0.05, 0);
+    const qg = new THREE.BoxGeometry(0.07, 2.0, 0.07); qg.translate(0, 1.0, 0);
+    const MAP = this.M, Mx = new THREE.Matrix4();
+    for (const [a, b, py, dir] of MAP.FENCES || []) {
+      const spots = [], zs = [], rots = [];
+      if (dir === 'v') for (let y = a; y + 2 <= b + 0.01; y += 2) { spots.push(MAP.W(py)); zs.push(MAP.Z(y + 2)); rots.push(Math.PI / 2); }
+      else for (let x0 = a; x0 + 2 <= b + 0.01; x0 += 2) { spots.push(MAP.W(x0 + 2)); zs.push(MAP.Z(py)); rots.push(0); }
+      for (let s0 = 0; s0 < spots.length; s0 += 14) {
+        const n = Math.min(14, spots.length - s0);
+        const pm = new THREE.InstancedMesh(pg, wire, n), qm = new THREE.InstancedMesh(qg, postM, n);
+        for (let i = 0; i < n; i++) { Mx.makeRotationY(rots[s0 + i]); Mx.setPosition(spots[s0 + i], 0, zs[s0 + i]); pm.setMatrixAt(i, Mx); qm.setMatrixAt(i, Mx); }
+        for (const m of [pm, qm]) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); m.name = 'zaun'; this.scene.add(m); }
+      }
+    }
+  }
+
   _fence(fenceG) {
     fenceG.scene.updateMatrixWorld(true);
     let panel = null, post = null;
@@ -575,17 +733,24 @@ export class Level {
       if (o.name === 'modular_chainlink_fence_post') post = o;
     });
     if (!panel || !post) return;
-    const spots = [];
     const MAP = this.M;
-    const zs = [];
-    for (const [a, b, py] of MAP.FENCES || []) for (let x = a; x + 2 <= b + 0.01; x += 2) { spots.push(MAP.W(x + 2)); zs.push(MAP.Z(py)); }
-    if (!spots.length) return;
-    const mk = (src) => { const m = new THREE.InstancedMesh(src.geometry, src.material, spots.length); m.castShadow = true; m.receiveShadow = true; this.scene.add(m); return m; };
-    const pm = mk(panel), qm = mk(post);
-    const Mx = new THREE.Matrix4();
-    spots.forEach((x, i) => { Mx.makeTranslation(x, 0, zs[i]); pm.setMatrixAt(i, Mx); qm.setMatrixAt(i, Mx); });
-    pm.instanceMatrix.needsUpdate = qm.instanceMatrix.needsUpdate = true;
-    pm.computeBoundingSphere(); qm.computeBoundingSphere();
+    // je Zaunabschnitt ein eigenes Instanz-Paar: so wird nur die sichtbare Seite gezeichnet (Sichtkegel-Test je Abschnitt)
+    for (const [a, b, py, dir] of MAP.FENCES || []) {
+      const spots = [], zs = [], rots = [];
+      if (dir === 'v') for (let y = a; y + 2 <= b + 0.01; y += 2) { spots.push(MAP.W(py)); zs.push(MAP.Z(y + 2)); rots.push(Math.PI / 2); }
+      else for (let x = a; x + 2 <= b + 0.01; x += 2) { spots.push(MAP.W(x + 2)); zs.push(MAP.Z(py)); rots.push(0); }
+      if (!spots.length) continue;
+      // Abschnitte von hoechstens 14 Feldern, damit auch lange Seiten teilweise ausgeblendet werden koennen
+      for (let s0 = 0; s0 < spots.length; s0 += 14) {
+        const n = Math.min(14, spots.length - s0);
+        const mk = (src) => { const m = new THREE.InstancedMesh(src.geometry, src.material, n); m.castShadow = !this.lodMode; m.receiveShadow = true; m.name = 'zaun'; this.scene.add(m); return m; };
+        const pm = mk(panel), qm = mk(post);
+        const Mx = new THREE.Matrix4();
+        for (let i = 0; i < n; i++) { Mx.makeRotationY(rots[s0 + i]); Mx.setPosition(spots[s0 + i], 0, zs[s0 + i]); pm.setMatrixAt(i, Mx); qm.setMatrixAt(i, Mx); }
+        pm.instanceMatrix.needsUpdate = qm.instanceMatrix.needsUpdate = true;
+        pm.computeBoundingSphere(); qm.computeBoundingSphere();
+      }
+    }
   }
 
   // ---------------------------------------------------------------- Licht
@@ -735,7 +900,7 @@ export class Level {
     return { scene: grp };
   }
 
-  place(gltf, { pos, rotY = 0, fit = null, collider = 'box', surface = 'concrete', dynamic = null, shadow = true }) {
+  place(gltf, { pos, rotY = 0, fit = null, collider = 'box', surface = 'concrete', dynamic = null, shadow = true, merge = true }) {
     const obj = gltf.scene.clone(true);
     let bb = new THREE.Box3().setFromObject(obj);
     const size = bb.getSize(new THREE.Vector3());
@@ -756,6 +921,7 @@ export class Level {
     root.position.set(pos[0], pos[1], pos[2]);
     root.rotation.y = rotY;
     root.traverse((o) => { if (o.isMesh) { o.castShadow = shadow; o.receiveShadow = true; } });
+    if (!dynamic && merge) root.userData.mergeProp = true;
     this.scene.add(root);
     root.updateMatrixWorld(true);
     if (this.isIndoor(new THREE.Vector3(pos[0], pos[1] + 0.5, pos[2]))) this._indoorMaterials(root);
@@ -784,7 +950,8 @@ export class Level {
         lb.union(o.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)));
       });
       const ls = lb.getSize(new THREE.Vector3()), lc = lb.getCenter(new THREE.Vector3());
-      this.physics.addStaticBox(lc.clone().applyMatrix4(root.matrixWorld), ls.multiplyScalar(0.5), root.quaternion, { surface });
+      const col = this.physics.addStaticBox(lc.clone().applyMatrix4(root.matrixWorld), ls.multiplyScalar(0.5), root.quaternion, { surface });
+      const ci = this.physics.colliderInfo.get(col.handle); if (ci) ci.src = 'place';
     }
     return root;
   }
@@ -844,11 +1011,37 @@ export class Level {
     if (this.objMarks) for (const m of this.objMarks) m.material.opacity = 0.25 + Math.sin(time * 2) * 0.08;
     // zuletzt: das Schattenlicht schaltet die Originallampe ab; Flackern und Feuer duerfen sie vorher nicht wieder anschalten
     this._updateShadowLamp(dt);
+    if (this.life) this.life.update(dt, this.game.engine.camera.position);
   }
 
   hitTarget() { /* keine Stahlziele auf dieser Karte */ }
 
-  panelHole() { /* keine Holzplatten mit Loechern auf dieser Karte */ }
+  // Alte Schnittstelle der Waffen: Treffer auf einen Koerper mit info.kind === 'panel' (WeaponManager._hitSurface, Avatars, Enemy).
+  // Unsere zerstoerbaren Dinge, Autos und Fenster haengen so mit info.kind = 'panel' und info.panel = { life: ... } an der Physik.
+  panelHole(panel, point /* , radius, exit */) {
+    if (panel && panel.life && this.life) this.life.hit(panel.life, point, null);
+  }
+
+  // Bessere Schnittstelle (fuer die Hauptsitzung, siehe Bericht): level.onHit(info, point, dir) VOR den Einschlag-Effekten aufrufen.
+  // Gibt true zurueck, wenn die Welt den Treffer selbst behandelt hat (Glas splittert usw.): dann kein Einschussloch zeichnen.
+  onHit(info, point, dir) {
+    if (!info || !this.life) return false;
+    const L = info.panel && info.panel.life;
+    if (!L) return false;
+    return this.life.hit(L, point, dir);
+  }
+
+  // Schuss/Explosion/Laerm an der Stelle pos (Meter): Tauben fliegen auf, Ratten und Katzen laufen weg
+  noise(pos, radius = 30, kind = 'shot') { if (this.life) this.life.noise(pos, radius, kind); }
+
+  _makeLife() {
+    try { this.life = new Life(this, this.game); } catch (e) { console.warn('[Life] Anlegen fehlgeschlagen:', e); this.life = null; }
+  }
+
+  _buildLife() {
+    if (!this.life) return;
+    try { this.life.build(); } catch (e) { console.warn('[Life] Aufbau fehlgeschlagen, Karte laeuft ohne:', e); try { this.life.dispose(); } catch (e2) { /* egal */ } this.life = null; }
+  }
 
   followShadow() {
     // Mondschatten jedes zweite Bild (Figuren bewegen sich), die Welt selbst steht still

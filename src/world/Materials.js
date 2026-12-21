@@ -29,6 +29,7 @@ const ALBEDO = { ext: 0.92,
   tiles: 1.0,        // large_floor_tiles_02 0.183
   tilesw: 0.75,      // interior_tiles 0.332 (0.25)
   linoleum: 0.9,     // linoleum_brown 0.219 (0.2)
+  metal: 0.5,        // rusty_metal_02: im Lampenlicht sonst fast weiss
   iron: 1.0,         // worn_corrugated_iron 0.186
   rubble: 0.85 };    // concrete_debris 0.249 (0.21)
 
@@ -153,6 +154,7 @@ export async function createMaterials(assets, keys = null) {
     if (nor) m.normalScale.set(1.35, 1.35);
     enhanceSurface(m, LOOK[key] || {});
     m.name = key;
+    m.userData.wet = (LOOK[key] || {}).wet || 0;
     m.userData.tile = d.tile;
     out[key] = m;
   }));

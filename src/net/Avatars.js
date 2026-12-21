@@ -1,23 +1,23 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { AnimBlend } from '../core/AnimBlend.js';
 import { G, groups } from '../core/Physics.js';
 import { Ragdoll } from '../ai/Ragdoll.js';
 import { short, fixClips, splitClips } from '../core/groundFit.js';
 import { pistolFrame, project, centroid, meshPoints, mainAxis } from '../core/geom.js';
+import { FigureAnim } from '../core/FigureAnim.js';
 import { traceBullet } from '../weapons/Ballistics.js';
-import { WEAPON_IDS } from '../shared/Room.js';
+import { WEAPON_IDS, PLAYER_COLORS } from '../shared/Room.js';
 
-// Andere Spieler und Bots: animierte Figuren, gesteuert von den Server-Bildern (100 ms interpoliert).
+// Andere Spieler und Bots: animierte Figuren, gesteuert von den Server-Bildern (100 ms interpoliert, zusaetzlich weich nachgefuehrt).
 // Treffer werden hier am Skelett geprueft und als "hit" an den Server gemeldet (der prueft nach).
-// (UE: Simulated Proxies mit Animation Blueprint, Lag Compensation auf dem Server.)
+// Die Animation selbst steht in core/FigureAnim.js. (UE: Simulated Proxies mit Animation Blueprint, Lag Compensation auf dem Server.)
 
 const UP = new THREE.Vector3(0, 1, 0);
-const _v = new THREE.Vector3();
-const _q = new THREE.Quaternion();
-const _q2 = new THREE.Quaternion();
-const _sphere = new THREE.Sphere(new THREE.Vector3(), 1.3);
+const ONE = new THREE.Vector3(1, 1, 1);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3();
+const _sphere = new THREE.Sphere(new THREE.Vector3(), 1.3);
+const _mat = new THREE.Matrix4(), _q = new THREE.Quaternion();
 
 const HITBOXES = [
   ['Head', 'HeadTop_End', 0.12, 'head'], ['Neck', 'Head', 0.075, 'head'],
@@ -27,30 +27,36 @@ const HITBOXES = [
   ['LeftUpLeg', 'LeftLeg', 0.095, 'leg'], ['LeftLeg', 'LeftFoot', 0.07, 'leg'],
   ['RightUpLeg', 'RightLeg', 0.095, 'leg'], ['RightLeg', 'RightFoot', 0.07, 'leg'],
 ];
+const HB_NAMES = [...new Set(HITBOXES.flatMap((h) => [h[0], h[1]]))];
 
+// Strahl gegen Kapsel a-b (Radius r), ohne neue Objekte
+const _ab = new THREE.Vector3(), _ao = new THREE.Vector3(), _pr = new THREE.Vector3(), _cl = new THREE.Vector3();
 function rayCapsule(o, d, a, b, r, maxT) {
-  const ab = b.clone().sub(a), ao = o.clone().sub(a);
-  const abab = ab.dot(ab), abd = ab.dot(d), abao = ab.dot(ao);
+  _ab.subVectors(b, a); _ao.subVectors(o, a);
+  const abab = _ab.dot(_ab), abd = _ab.dot(d), abao = _ab.dot(_ao);
   const denom = abab - abd * abd;
   let s, t;
-  if (denom < 1e-8) { s = 0; t = -ao.dot(d); } else { s = THREE.MathUtils.clamp((abao - abd * ao.dot(d)) / denom, 0, 1); t = ab.clone().multiplyScalar(s).sub(ao).dot(d); }
+  if (denom < 1e-8) { s = 0; t = -_ao.dot(d); } else { s = THREE.MathUtils.clamp((abao - abd * _ao.dot(d)) / denom, 0, 1); t = (_ab.x * s - _ao.x) * d.x + (_ab.y * s - _ao.y) * d.y + (_ab.z * s - _ao.z) * d.z; }
   if (t < 0 || t > maxT) return -1;
-  const pRay = o.clone().addScaledVector(d, t);
-  const s2 = THREE.MathUtils.clamp(pRay.clone().sub(a).dot(ab) / Math.max(abab, 1e-8), 0, 1);
-  const dist = pRay.distanceTo(a.clone().addScaledVector(ab, s2));
+  _pr.copy(o).addScaledVector(d, t);
+  const s2 = THREE.MathUtils.clamp(_pr.sub(a).dot(_ab) / Math.max(abab, 1e-8), 0, 1);
+  _cl.copy(a).addScaledVector(_ab, s2);
+  _pr.copy(o).addScaledVector(d, t);
+  const dist = _pr.distanceTo(_cl);
   if (dist > r) return -1;
   return Math.max(0, t - Math.sqrt(Math.max(0, r * r - dist * dist)));
 }
 
-class HitSpring {
-  constructor(k = 190, c = 15) { this.k = k; this.c = c; this.a = 0; this.v = 0; this.axis = new THREE.Vector3(1, 0, 0); }
-  kick(axis, vel) { if (this.a || this.v) this.axis.lerp(axis, 0.6).normalize(); else this.axis.copy(axis); this.v += vel; }
-  update(dt) {
-    const n = Math.max(1, Math.ceil(dt / 0.008)), h = dt / n;
-    for (let i = 0; i < n; i++) { this.v += (-this.k * this.a - this.c * this.v) * h; this.a += this.v * h; }
-    if (Math.abs(this.a) < 1e-4 && Math.abs(this.v) < 1e-3) { this.a = 0; this.v = 0; }
-  }
+// Waffenklasse nach Netznummer: 'pistol' (eine Hand + Stuetzhand), 'long' (Langwaffe, Handschutz-IK), 'knife', 'nade'
+const PISTOL_IDS = new Set(['g17', 'deagle']);
+function kindOf(w) {
+  const id = WEAPON_IDS[w];
+  if (id === 'knife') return 'knife';
+  if (id === 'm67') return 'nade';
+  return PISTOL_IDS.has(id) ? 'pistol' : id ? 'long' : 'pistol';
 }
+
+const bandGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1, true);
 
 export class Avatar {
   constructor(mgr, id, kit = 'A') {
@@ -59,135 +65,273 @@ export class Avatar {
     this.id = id;
     this.kit = kit;
     const R = mgr.kits[kit] || mgr.kits.A;
+    this.kitRes = R;
     const model = SkeletonUtils.clone(R.gltf.scene);
-    model.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+    this.hiMeshes = []; this.loMeshes = [];
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      o.material = o.material.clone();
+      // Augen: "Transmission" loest in three.js einen kompletten Extra-Durchlauf der Szene aus -> als normales Blend-Material
+      if (o.material.transmission > 0) { o.material.transmission = 0; o.material.transparent = true; }
+      o.castShadow = !mgr.turbo; o.receiveShadow = !mgr.turbo; o.frustumCulled = false;
+      this.hiMeshes.push(o);
+    });
     this.model = model;
     this.tilt = new THREE.Group();
     this.tilt.add(model);
     this.root = new THREE.Group();
     this.root.add(this.tilt);
     this.game.engine.scene.add(this.root);
-    this.bones = {};
-    model.traverse((o) => { if (o.isBone) { this.bones[short(o.name)] = o; o.userData.rest = { p: o.position.clone(), q: o.quaternion.clone() }; } });
-    this.legs = new AnimBlend(model, R.layers.lower);
-    this.torso = new AnimBlend(model, R.layers.upper);
-    this.fwdLocal = R.fit.fwd.clone();
-    this.yawOffset = -Math.atan2(this.fwdLocal.x, this.fwdLocal.z);
-    this.springs = { chest: new HitSpring(170, 14), head: new HitSpring(230, 16) };
-    this._attachGuns();
+    this.anim = new FigureAnim(model, this.root, this.tilt, R, id);
+    this.bones = this.anim.B;
+    this.legs = this.anim.legs; this.torso = this.anim.torso;
+    this._buildLod(R);
+    this.springs = this.anim.springs;
+    this.guns = new Map();
+    this.cur = null;
+    this._computeHold();
+    this._makeBands();
     // Kapsel: man laeuft nicht durch andere hindurch
     const P = this.game.physics, Rr = P.R;
     this.capsule = P.world.createRigidBody(Rr.RigidBodyDesc.kinematicPositionBased());
     P.world.createCollider(Rr.ColliderDesc.capsule(0.55, 0.3).setTranslation(0, 0.85, 0).setCollisionGroups(groups(G.ENEMY, G.PLAYER)), this.capsule);
     this.pos = new THREE.Vector3();
     this.prev = new THREE.Vector3();
+    this.tgt = new THREE.Vector3();
     this.vel = new THREE.Vector3();
-    this.yaw = 0; this.legYaw = 0; this.pitch = 0; this.lean = 0; this.st = 0; this.w = 0; this.fl = 0; this.hp = 100;
-    this.alive = false;
+    this.tYaw = 0; this.tPitch = 0; this.tLean = 0;
+    this.yaw = 0; this.pitch = 0; this.lean = 0; this.st = 0; this.w = -1; this.fl = 0; this.hp = 100;
+    this.alive = false; this.dead = false;
     this.stepAcc = 0;
     this.team = null;
     this.name = '';
+    this.colorIdx = 0;
     this.tint = null;
+    this.lod = false;
+    this.armed = true; this.long = false;
+    this.I = { vx: 0, vz: 0, eyaw: 0, st: 0, fl: 0, air: false, armed: true, long: false, pitch: 0, lean: 0, barrel: null };
+    this.I.barrel = (out) => this._barrel(out);
+    this._foreFn = (out) => this._fore(out);
+    this.animAcc = 0; this.needPose = true; this.wasIn = false; this.indoorT = 0;
     this.root.visible = false;
   }
 
-  setInfo(name, team, bot) {
+  // ------------------------------------------------------------------ Modell
+  // leichte Fassung (nur normal, nicht Turbo): gleiche Knochen, wenig Dreiecke fuer die Ferne
+  _buildLod(R) {
+    if (!R.lodGltf || this.mgr.turbo) return;
+    const lodSrc = R.lodGltf.scene;
+    const skinned = [];
+    lodSrc.traverse((o) => { if (o.isSkinnedMesh) skinned.push(o); });
+    const hi0 = this.hiMeshes.find((m) => m.isSkinnedMesh);
+    const parent = hi0 ? hi0.parent : this.model;
+    for (const lm of skinned) {
+      const bones = lm.skeleton.bones.map((b) => this.bones[short(b.name)]);
+      if (bones.some((b) => !b)) continue;
+      const mat = lm.material.clone();
+      if (mat.transmission > 0) { mat.transmission = 0; mat.transparent = true; }
+      const m = new THREE.SkinnedMesh(lm.geometry, mat);
+      m.name = lm.name + '_lod';
+      if (hi0) { m.position.copy(hi0.position); m.quaternion.copy(hi0.quaternion); m.scale.copy(hi0.scale); }
+      parent.add(m);
+      m.updateMatrixWorld(true);
+      m.bind(new THREE.Skeleton(bones, lm.skeleton.boneInverses), lm.bindMatrix);
+      m.castShadow = false; m.receiveShadow = !this.mgr.turbo; m.frustumCulled = false;
+      this.loMeshes.push(m);
+    }
+  }
+
+  _setLod(low) {
+    if (!this.loMeshes.length) return;
+    if (this.lod === low && this._lodSet) return;
+    this.lod = low; this._lodSet = true;
+    for (const m of this.hiMeshes) m.visible = !low;
+    for (const m of this.loMeshes) m.visible = low;
+  }
+
+  // Farbiger Akzent: Armbinden an beiden Oberarmen (unbeleuchtet, auch im Dunkeln lesbar)
+  _makeBands() {
+    this.bandMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, fog: false });
+    this.bandMat.userData.band = true;
+    this.bands = [];
+    for (const side of ['Left', 'Right']) {
+      const bone = this.bones[side + 'Arm'], child = this.bones[side + 'ForeArm'];
+      if (!bone || !child) continue;
+      bone.matrixWorld.decompose(_v, _q, _v2);
+      const s = _v2.x || 0.01;                              // Knochen-Massstab (Armature in cm)
+      const len = child.position.length();
+      const m = new THREE.Mesh(bandGeo, this.bandMat);
+      const r = 0.1 / s, h = 0.05 / s;
+      m.scale.set(r, h, r);
+      m.position.copy(child.position).multiplyScalar(0.5);
+      m.quaternion.setFromUnitVectors(UP, _v3.copy(child.position).normalize());
+      m.frustumCulled = false; m.castShadow = false; m.receiveShadow = false;
+      m.userData.band = true;
+      bone.add(m);
+      this.bands.push(m);
+      void len;
+    }
+  }
+
+  setInfo(name, team, bot, colorIdx) {
     this.name = name; this.bot = bot;
+    if (colorIdx !== undefined && colorIdx !== null) {
+      this.colorIdx = colorIdx % PLAYER_COLORS.length;
+      this.bandMat.color.set(PLAYER_COLORS[this.colorIdx]).multiplyScalar(0.42);
+    }
     if (this.team === team && this.tint !== null) return;
     this.team = team;
-    // Team B (Bande): dunklere, braeunliche Kleidung; Team A (SEK): Originalfarben
+    // Team B (Bande): dunklere, braeunliche Kleidung, falls es kein eigenes Modell gibt; Team A (SEK): Originalfarben
     const c = team === 'B' && !this.mgr.kits.B.own ? new THREE.Color(0.62, 0.52, 0.42) : new THREE.Color(1, 1, 1);
-    this.model.traverse((o) => { if (o.isMesh && o.material.color) { if (!o.userData.baseColor) o.userData.baseColor = o.material.color.clone(); o.material.color.copy(o.userData.baseColor).multiply(c); } });
+    const tint = (o) => { if (o.material.color) { if (!o.userData.baseColor) o.userData.baseColor = o.material.color.clone(); o.material.color.copy(o.userData.baseColor).multiply(c); } };
+    this.hiMeshes.forEach(tint); this.loMeshes.forEach(tint);
     this.tint = team;
   }
 
-  _attachGuns() {
-    const R = this.mgr.res;
-    const hand = this.bones.RightHand;
-    this.kitRes = this.mgr.kits[this.kit] || this.mgr.kits.A;
-    if (!hand) return;
-    this.legs.setLoop('idle', { fade: 0 }); this.torso.setLoop('aim', { fade: 0 });
-    this.legs.update(0); this.torso.update(0);
-    this.model.updateMatrixWorld(true);
-    const fa = this.bones.RightForeArm.getWorldPosition(new THREE.Vector3());
+  get color() { return PLAYER_COLORS[this.colorIdx] || '#ffffff'; }
+
+  // ------------------------------------------------------------------ Waffen in der Hand
+  // Griffposition einmal in der Zielhaltung bestimmen (Hand-Koordinaten), damit jede Waffe spaeter passend angelegt werden kann
+  _computeHold() {
+    const hand = this.bones.RightHand, fa = this.bones.RightForeArm;
+    this.hold = null;
+    if (!hand || !fa) return;
+    this.anim.restPose();
+    this.root.updateMatrixWorld(true);
     const hp = hand.getWorldPosition(new THREE.Vector3());
-    const fwd = hp.clone().sub(fa).normalize();
+    const fwd = hp.clone().sub(fa.getWorldPosition(new THREE.Vector3())).normalize();
     const side = new THREE.Vector3().crossVectors(fwd, UP).normalize();
     const up = new THREE.Vector3().crossVectors(side, fwd).normalize();
-    const make = (parts, frame, muzzle, off) => {
-      const grp = new THREE.Group();
-      for (const p of parts) { const m = new THREE.Mesh(p.geometry, p.material); m.matrix.copy(p.matrix); m.matrix.decompose(m.position, m.quaternion, m.scale); m.castShadow = false; grp.add(m); }
-      const Mt = new THREE.Matrix4().makeBasis(fwd, up, side);
-      const Mp = new THREE.Matrix4().makeBasis(frame.L, frame.U, frame.R).transpose();
-      grp.quaternion.setFromRotationMatrix(Mt.multiply(Mp));
-      grp.position.copy(hp).addScaledVector(fwd, off[0]).addScaledVector(up, off[1]);
-      this.game.engine.scene.add(grp);
-      grp.updateMatrixWorld(true);
-      hand.attach(grp);
-      return { grp, muzzle: muzzle.clone(), home: { p: grp.position.clone(), q: grp.quaternion.clone(), s: grp.scale.clone() } };
-    };
-    this.foreLocal = R.rifle && R.rifle.fore ? R.rifle.fore.clone() : null;
-    this.guns = [make(R.pistol.meshes, R.pistol.frame, R.pistol.muzzle, [0.075, -0.035])];
-    this.guns.push(R.rifle ? make(R.rifle.meshes, R.rifle.frame, R.rifle.muzzle, [0.05, -0.04]) : this.guns[0]);
-    this.guns[1].grp.visible = false;
+    this.hold = { hp, fwd, up, Mt: new THREE.Matrix4().makeBasis(fwd, up, side), Hinv: hand.matrixWorld.clone().invert() };
   }
 
-  gunFor(w) { return w === 1 ? this.guns[1] : this.guns[0]; }
+  _makeGun(w, res) {
+    const hand = this.bones.RightHand;
+    if (!hand || !this.hold) return null;
+    const grp = new THREE.Group();
+    for (const p of res.meshes) {
+      const m = new THREE.Mesh(p.geometry, p.material);
+      m.matrix.copy(p.matrix); m.matrix.decompose(m.position, m.quaternion, m.scale);
+      m.castShadow = false; m.frustumCulled = false;
+      grp.add(m);
+    }
+    const H = this.hold;
+    const off = res.kind === 'long' ? [0.05, -0.04] : [0.075, -0.035];
+    const Mp = new THREE.Matrix4().makeBasis(res.frame.L, res.frame.U, res.frame.R).transpose();
+    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().multiplyMatrices(H.Mt, Mp));
+    const pos = H.hp.clone().addScaledVector(H.fwd, off[0]).addScaledVector(H.up, off[1]);
+    new THREE.Matrix4().compose(pos, q, ONE).premultiply(H.Hinv).decompose(grp.position, grp.quaternion, grp.scale);
+    hand.add(grp);
+    grp.visible = false;
+    return { w, grp, src: res, kind: res.kind, home: { p: grp.position.clone(), q: grp.quaternion.clone(), s: grp.scale.clone() }, muzzle: res.muzzle, fore: res.fore || null, body: null };
+  }
+
+  _gun(w) {
+    const e = this.mgr.gunRes(w);
+    let g = this.guns.get(w);
+    if (g && g.src === e.res) return g;
+    if (g) { g.grp.removeFromParent(); this.guns.delete(w); }
+    g = this._makeGun(w, e.res);
+    if (g) this.guns.set(w, g);
+    return g;
+  }
+
+  _switch(w) {
+    this.w = w;
+    if (this.cur && !this.cur.body) this.cur.grp.visible = false;
+    this.cur = this._gun(w);
+    if (this.cur) this.cur.grp.visible = true;
+    const k = kindOf(w);
+    this.armed = k === 'pistol' || k === 'long';
+    this.long = k === 'long';
+    this.I.armed = this.armed; this.I.long = this.long;
+    this.needPose = true;
+  }
+
+  gunFor() { return this.cur; }
+  _barrel(out) {
+    const g = this.cur;
+    if (!g || !g.grp.visible) return false;
+    out.copy(g.src.frame.L).transformDirection(g.grp.matrixWorld);
+    return true;
+  }
+  _fore(out) {
+    const g = this.cur;
+    if (!g || !g.fore || !g.grp.visible) return false;
+    out.copy(g.fore).applyMatrix4(g.grp.matrixWorld);
+    return true;
+  }
 
   muzzle(out = new THREE.Vector3()) {
-    const g = this.gunFor(this.w);
+    const g = this.cur;
     if (!g) return this.head(out);
     return out.copy(g.muzzle).applyMatrix4(g.grp.matrixWorld);
   }
-  head(out = new THREE.Vector3()) { return this.bones.Head ? this.bones.Head.getWorldPosition(out) : out.copy(this.pos).add(new THREE.Vector3(0, 1.6, 0)); }
-
-  spawn(p, yaw) {
-    if (this.ragdoll) { this.ragdoll.dispose(); this.ragdoll = null; }
-    for (const g of this.guns) if (g.grp.parent !== this.bones.RightHand) { if (g.body) { this.game.physics.removeBody(g.body); g.body = null; } this.bones.RightHand.add(g.grp); g.grp.position.copy(g.home.p); g.grp.quaternion.copy(g.home.q); g.grp.scale.copy(g.home.s); }
-    this.model.traverse((o) => { if (o.isBone && o.userData.rest) { o.position.copy(o.userData.rest.p); o.quaternion.copy(o.userData.rest.q); } });
-    this.pos.copy(p); this.prev.copy(p);
-    this.yaw = yaw; this.legYaw = yaw;
-    this.alive = true; this.dead = false; this.deadT = 0;
-    this.root.visible = true;
-    this.legs.stopOnce(0); this.torso.stopOnce(0);
+  head(out = new THREE.Vector3()) {
+    if (this.bones.Head) return out.setFromMatrixPosition(this.bones.Head.matrixWorld);
+    out.copy(this.pos); out.y += 1.6;
+    return out;
   }
 
-  // Bild vom Server anwenden (interpoliert)
+  // ------------------------------------------------------------------ Leben
+  spawn(p, yaw) {
+    if (this.ragdoll) { this.ragdoll.dispose(); this.ragdoll = null; this.mgr.ragdollGone(this); }
+    for (const g of this.guns.values()) {
+      if (g.grp.parent !== this.bones.RightHand) { if (g.body) { this.game.physics.removeBody(g.body); g.body = null; } this.bones.RightHand.add(g.grp); g.grp.position.copy(g.home.p); g.grp.quaternion.copy(g.home.q); g.grp.scale.copy(g.home.s); }
+      g.grp.visible = false;
+    }
+    this.model.visible = true;
+    this.root.visible = true;
+    this.pos.copy(p); this.prev.copy(p); this.tgt.copy(p);
+    this.yaw = this.tYaw = yaw; this.pitch = this.tPitch = 0; this.lean = this.tLean = 0;
+    this.vel.set(0, 0, 0);
+    this.anim.reset();
+    this.anim.legYaw = wrap(yaw + Math.PI);
+    this.anim.restPose();
+    this.alive = true; this.dead = false; this.deadT = 0; this.frozen = false; this.hasTgt = false;
+    this.pooled = false;
+    this._switch(this.w >= 0 ? this.w : 1);
+    this.needPose = true; this.animAcc = 0;
+    this.root.position.copy(p);
+    this.root.updateMatrixWorld(true);
+  }
+
+  // Bild vom Server anwenden (interpoliert); Zielwerte, die Figur folgt weich in update()
   applySample(s, dt) {
     const { a, b, k } = s;
     const kk = Math.min(1, k);
-    this.prev.copy(this.pos);
-    this.pos.set(a[1] + (b[1] - a[1]) * kk, a[2] + (b[2] - a[2]) * kk, a[3] + (b[3] - a[3]) * kk);
-    if (k > 1) { const e = Math.min(0.5, k - 1); this.pos.x += (b[1] - a[1]) * e; this.pos.z += (b[3] - a[3]) * e; }
-    this.yaw = a[4] + wrap(b[4] - a[4]) * kk;
-    this.pitch = a[5] + (b[5] - a[5]) * kk;
-    this.st = b[6]; this.lean += ((a[7] + (b[7] - a[7]) * kk) - this.lean) * Math.min(1, dt * 12);
+    this.tgt.set(a[1] + (b[1] - a[1]) * kk, a[2] + (b[2] - a[2]) * kk, a[3] + (b[3] - a[3]) * kk);
+    if (k > 1) { const e = Math.min(0.5, k - 1); this.tgt.x += (b[1] - a[1]) * e; this.tgt.z += (b[3] - a[3]) * e; }
+    this.tYaw = a[4] + wrap(b[4] - a[4]) * kk;
+    this.tPitch = a[5] + (b[5] - a[5]) * kk;
+    this.tLean = a[7] + (b[7] - a[7]) * kk;
+    this.st = b[6];
+    if (!this.hasTgt) { this.pos.copy(this.tgt); this.prev.copy(this.tgt); this.yaw = this.tYaw; this.pitch = this.tPitch; this.lean = this.tLean; this.hasTgt = true; }
     if (b[8] !== this.w) this._switch(b[8]);
     const prevFl = this.fl;
     this.fl = b[9]; this.hp = b[10];
     if ((this.fl & 8) && !(prevFl & 8) && this.torso.has('reload')) {
       this.torso.playOnce('reload', { fadeIn: 0.1, fadeOut: 0.2 });
-      this.game.audio.play(this.w === 1 ? 'ak_reload' : 'g17_reload', { pos: this.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), volume: 0.55, maxDist: 22, reverb: 0.15 });
+      const id = WEAPON_IDS[this.w], a2 = this.game.audio;
+      const sn = a2.buffers && a2.buffers.has(id + '_reload') ? id + '_reload' : this.long ? 'ak_reload' : 'g17_reload';
+      a2.play(sn, { pos: _v.copy(this.pos).setY(this.pos.y + 1.2), volume: 0.55, maxDist: 22, reverb: 0.15 });
     }
     if (!this.alive && !this.dead) this.spawn(this.pos.clone(), this.yaw);
-  }
-
-  _switch(w) {
-    this.w = w;
-    this.guns[0].grp.visible = w === 0 || w === 3;
-    if (this.guns[1] !== this.guns[0]) this.guns[1].grp.visible = w === 1;
-    if (w === 2 || w === 3) this.guns[0].grp.visible = false;
   }
 
   // Schuss sichtbar/hoerbar machen (Server meldet)
   onShot(w, o, e) {
     const g = this.game;
-    if (this.torso.has('shoot')) this.torso.playOnce('shoot', { fadeIn: 0.02, fadeOut: 0.12, rate: 1.3 });
-    const mz = this.alive && this.root.visible ? this.muzzle(new THREE.Vector3()) : o.clone();
+    if (this.armed && this.torso.has('shoot')) this.torso.playOnce('shoot', { fadeIn: 0.02, fadeOut: 0.12, rate: 1.3 });
+    this.springs.recoil.kick(UP, this.long ? 1.3 : 1.8);
+    const mz = _v2.copy(this.alive && this.root.visible ? this.muzzle(_v3) : o);
     if (mz.distanceTo(o) > 1.5) mz.copy(o);
-    g.fx.muzzleFlashWorld(mz);
+    const quiet = !!(this.fl & 32);
+    if (!quiet) g.fx.muzzleFlashWorld(mz);
     const wid = WEAPON_IDS[w] || 'g17';
-    g.audio.play(wid === 'ak74m' ? 'ak_shot' : 'g17_shot', { pos: mz.clone(), volume: 1.0, maxDist: 500, reverb: 0.6, ref: 4 });
+    const a2 = g.audio;
+    const sn = a2.buffers && a2.buffers.has(wid + '_shot') ? wid + '_shot' : kindOf(w) === 'long' ? 'ak_shot' : 'g17_shot';
+    a2.play(sn, { pos: mz.clone(), volume: quiet ? 0.5 : 1.0, maxDist: quiet ? 120 : 500, reverb: 0.6, ref: 4 });
     // Flugbahn: Einschlaege (nur Optik) + Vorbeifliegen am eigenen Kopf
     const dir = e.clone().sub(o);
     const len = dir.length();
@@ -196,7 +340,8 @@ export class Avatar {
     // weit entfernte Schuesse: nur Ton/Muendungsfeuer, keine teure Flugbahn mit Einschlaegen (spart viel Rechenzeit bei vielen Bots)
     const camPos = g.engine.camera.position;
     const near = Math.min(o.distanceTo(camPos), e.distanceTo(camPos));
-    const hits = near > 70 ? [] : traceBullet(g, o, dir, { range: Math.min(150, len + 1), power: wid === 'ak74m' ? 0.42 : 0.16 });
+    const power = kindOf(w) === 'long' ? 0.42 : 0.16;
+    const hits = near > 70 ? [] : traceBullet(g, o, dir, { range: Math.min(150, len + 1), power });
     for (const h of hits) {
       if (h.total > len + 0.5) break;
       g.fx.impact(h.point, h.normal, h.info.surface, dir, 0.8 * h.energy);
@@ -205,11 +350,10 @@ export class Avatar {
       if (h.info.kind !== 'ragdoll') g.fx.bulletHole(h.point, h.normal, h.info.surface, h.info.kind === 'dynamic' ? h.info.obj : null, {});
       if (!h.exit) break;
     }
-    const eye = g.engine.camera.position;
-    const along = eye.clone().sub(o).dot(dir);
+    const along = camPos.clone().sub(o).dot(dir);
     if (along > 2 && along < len + 2) {
       const closest = o.clone().addScaledVector(dir, along);
-      if (closest.distanceTo(eye) < 1.8 && !g.player.dead) { g.audio.play('flyby', { pos: closest, volume: 0.9, delay: false, reverb: 0 }); g.player.addShake(0.12); }
+      if (closest.distanceTo(camPos) < 1.8 && !g.player.dead) { g.audio.play('flyby', { pos: closest, volume: 0.9, delay: false, reverb: 0 }); g.player.addShake(0.12); }
     }
   }
 
@@ -226,15 +370,20 @@ export class Avatar {
   }
 
   kick(part, dir, amount = 30) {
-    const d = dir.clone().setY(0);
+    const d = _v.copy(dir).setY(0);
     if (d.lengthSq() < 1e-6) d.set(0, 0, 1);
     d.normalize();
-    const axis = new THREE.Vector3().crossVectors(UP, d).normalize();
+    const axis = _v2.crossVectors(UP, d).normalize();
     const k = THREE.MathUtils.clamp(amount / 35, 0.6, 1.25);
-    // kurze Treffer-Reaktion aus der Bewegungsbibliothek (Oberkoerper)
+    // Treffer-Reaktion: kurzer Zucker im Oberkoerper (Clip) plus Federn an Brust und Kopf
     const clip = part === 'head' ? 'hit_head' : 'hit_chest';
-    if (this.alive && !this.torso.busy && this.torso.has(clip) && Math.random() < 0.7) this.torso.playOnce(clip, { fadeIn: 0.04, fadeOut: 0.25, rate: 1.4, end: 0.55 });
+    const t = performance.now();
+    if (this.alive && !this.torso.busy && this.torso.has(clip) && t - (this.lastHitClip || 0) > 250) {
+      this.lastHitClip = t;
+      this.torso.playOnce(clip, { fadeIn: 0.04, fadeOut: 0.25, rate: 1.4, end: 0.55 });
+    }
     if (part === 'head') this.springs.head.kick(axis, 4.5 * k); else this.springs.chest.kick(axis, 2.8 * k);
+    this.needPose = true;
   }
 
   die(dir, weapon, headshot) {
@@ -242,29 +391,46 @@ export class Avatar {
     this.dead = true; this.alive = false; this.deadT = 0;
     this.capsule.setNextKinematicTranslation({ x: 0, y: -100, z: 0 });
     const g = this.game;
-    g.audio.play('enemy_death', { pos: this.head(), volume: 0.7, maxDist: 40 });
-    const fwd = new THREE.Vector3(Math.sin(this.legYaw), 0, Math.cos(this.legYaw));
-    this.model.updateMatrixWorld(true);
-    this.ragdoll = new Ragdoll(g, this.model, fwd);
-    const d = (dir || new THREE.Vector3(0, 0, 1)).clone().normalize();
-    if (weapon === 'm67') this.ragdoll.impulseAll(d.clone().add(new THREE.Vector3(0, 0.6, 0)).multiplyScalar(4));
-    else { this.ragdoll.impulse(headshot ? this.head() : this.pos.clone().add(new THREE.Vector3(0, 1.2, 0)), d.clone().multiplyScalar(weapon === 'ak74m' ? 5 : 3.5)); this.ragdoll.impulseAll(d.clone().setY(0).multiplyScalar(0.35)); }
+    g.audio.play('enemy_death', { pos: this.head(_v4).clone(), volume: 0.7, maxDist: 40 });
+    this.model.visible = true;
+    // Pose sicher aktuell, dann uebergeben
+    this.root.updateMatrixWorld(true);
+    _v.set(Math.sin(this.anim.legYaw), 0, Math.cos(this.anim.legYaw));
+    this.ragdoll = new Ragdoll(g, this.model, _v.clone());
+    this.ragdoll.setVelocity(this.vel.x * 0.8, Math.max(-2, Math.min(2, this.vel.y)), this.vel.z * 0.8);
+    const d = (dir || _v2.set(0, 0, 1)).clone().normalize();
+    if (weapon === 'm67') this.ragdoll.impulseAll(d.clone().add(_v3.set(0, 0.6, 0)).multiplyScalar(4));
+    else {
+      const strong = kindOf(WEAPON_IDS.indexOf(weapon)) === 'long' ? 5 : 3.5;
+      this.ragdoll.impulse(headshot ? this.head(_v3.set(0, 0, 0)) : _v3.copy(this.pos).setY(this.pos.y + 1.2), d.clone().multiplyScalar(strong));
+      this.ragdoll.impulseAll(d.clone().setY(0).multiplyScalar(0.35));
+    }
     this.fallSoundT = 0.5;
+    this.mgr.ragdollAdded(this);
     // Waffe faellt
-    const gun = this.gunFor(this.w);
+    const gun = this.cur;
     if (gun && gun.grp.visible) {
       const P = g.physics;
       gun.grp.updateMatrixWorld(true);
       g.engine.scene.attach(gun.grp);
-      const { body } = P.addDynamic(gun.grp, P.R.ColliderDesc.cuboid(this.w === 1 ? 0.4 : 0.09, 0.06, 0.02), { mass: this.w === 1 ? 3.4 : 0.7, restitution: 0.2, friction: 0.8, angDamp: 0.4, member: G.DEBRIS, filter: G.WORLD | G.DYNAMIC, ccd: true, surface: 'metal' });
+      const half = Math.max(0.07, (gun.src.length || (this.long ? 0.9 : 0.19)) * 0.43);
+      const { body } = P.addDynamic(gun.grp, P.R.ColliderDesc.cuboid(half, 0.06, 0.02), { mass: this.long ? 3.4 : 0.7, restitution: 0.2, friction: 0.8, angDamp: 0.4, member: G.DEBRIS, filter: G.WORLD | G.DYNAMIC, ccd: true, surface: 'metal' });
       body.setLinvel({ x: (Math.random() - 0.5) * 1.5, y: 1.2, z: (Math.random() - 0.5) * 1.5 }, true);
       gun.body = body;
     }
   }
 
+  // aeltester Ragdoll wird eingefroren (Physik raus, Pose bleibt) und etwas spaeter ausgeblendet
+  freezeRagdoll() {
+    if (!this.ragdoll || this.frozen) return;
+    this.ragdoll.sync();
+    this.ragdoll.dispose();
+    this.frozen = true; this.hideAt = this.deadT + 2.5;
+  }
+
   hide() {
-    if (this.ragdoll) { this.ragdoll.dispose(); this.ragdoll = null; }
-    for (const g of this.guns) if (g.body) { this.game.physics.removeBody(g.body); g.body = null; g.grp.visible = false; }
+    if (this.ragdoll) { this.ragdoll.dispose(); this.ragdoll = null; this.mgr.ragdollGone(this); }
+    for (const g of this.guns.values()) if (g.body) { this.game.physics.removeBody(g.body); g.body = null; g.grp.visible = false; }
     this.root.visible = false;
     this.alive = false;
     this.capsule.setNextKinematicTranslation({ x: 0, y: -100, z: 0 });
@@ -272,7 +438,7 @@ export class Avatar {
 
   dispose() {
     this.hide();
-    for (const g of this.guns) g.grp.removeFromParent();
+    for (const g of this.guns.values()) g.grp.removeFromParent();
     this.game.engine.scene.remove(this.root);
     this.game.physics.world.removeRigidBody(this.capsule);
   }
@@ -280,146 +446,78 @@ export class Avatar {
   raycast(o, d, maxDist) {
     if (!this.alive || this.dead || !this.root.visible) return null;
     const c = _v.set(this.pos.x, this.pos.y + 0.9, this.pos.z);
-    const oc = c.clone().sub(o);
+    const oc = _v2.subVectors(c, o);
     const t = oc.dot(d);
     if (t < -1.5 || t > maxDist + 1.5) return null;
     if (oc.lengthSq() - t * t > 1.6 * 1.6) return null;
+    const P = this._bp || (this._bp = Object.fromEntries(HB_NAMES.map((n) => [n, new THREE.Vector3()])));
+    const has = this._bh || (this._bh = {});
+    for (const n of HB_NAMES) { const b = this.bones[n]; has[n] = !!b; if (b) P[n].setFromMatrixPosition(b.matrixWorld); }
     let best = null;
-    const wp = (n) => (this.bones[n] ? this.bones[n].getWorldPosition(new THREE.Vector3()) : null);
     for (const [a, b, r, part] of HITBOXES) {
-      const pa = wp(a);
-      let pb = wp(b);
-      if (!pa) continue;
-      if (!pb) pb = pa.clone().add(new THREE.Vector3(0, 0.18, 0));
-      const th = rayCapsule(o, d, pa, pb, r, maxDist);
+      if (!has[a]) continue;
+      let pb = P[b];
+      if (!has[b]) { pb = _v3.copy(P[a]); pb.y += 0.18; }
+      const th = rayCapsule(o, d, P[a], pb, r, maxDist);
       if (th >= 0 && (!best || th < best.distance)) best = { enemy: this, part, bone: a, distance: th, point: o.clone().addScaledVector(d, th) };
     }
     return best;
   }
 
-  _rotWorld(bone, axis, angle) {
-    if (!bone || Math.abs(angle) < 1e-5) return;
-    bone.parent.getWorldQuaternion(_q);
-    _v.copy(axis).applyQuaternion(_q.invert());
-    _q2.setFromAxisAngle(_v, angle);
-    bone.quaternion.premultiply(_q2);
-    bone.updateMatrixWorld(true);
-  }
-
-  // Zwei-Knochen-IK: linke Hand an den Handschutz der AK (Ellbogen bleibt natuerlich unten/aussen)
-  _leftHandIK(target) {
-    const B = this.bones;
-    const sh = B.LeftArm, el = B.LeftForeArm, ha = B.LeftHand;
-    if (!sh || !el || !ha) return;
-    const a = sh.getWorldPosition(new THREE.Vector3()), b = el.getWorldPosition(new THREE.Vector3()), c = ha.getWorldPosition(new THREE.Vector3());
-    const l1 = a.distanceTo(b), l2 = b.distanceTo(c);
-    const d = THREE.MathUtils.clamp(a.distanceTo(target), Math.abs(l1 - l2) + 0.01, l1 + l2 - 0.005);
-    const want = Math.acos(THREE.MathUtils.clamp((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2), -1, 1));
-    const ba = a.clone().sub(b), bc = c.clone().sub(b);
-    const cur = ba.angleTo(bc);
-    let axis = new THREE.Vector3().crossVectors(ba, bc);
-    if (axis.lengthSq() < 1e-8) axis.set(0, 1, 0);
-    this._rotWorld(el, axis.normalize(), want - cur);
-    const c2 = ha.getWorldPosition(new THREE.Vector3());
-    const ac = c2.sub(a), at = target.clone().sub(a);
-    const ax2 = new THREE.Vector3().crossVectors(ac, at);
-    if (ax2.lengthSq() > 1e-10) this._rotWorld(sh, ax2.normalize(), ac.angleTo(at));
-  }
-
-  _procedural(dt, eyaw) {
-    const B = this.bones;
-    this.model.updateMatrixWorld(true);
-    const fwdAim = new THREE.Vector3(Math.sin(eyaw), 0, Math.cos(eyaw));
-    const twist = THREE.MathUtils.clamp(wrap(eyaw - this.legYaw), -0.7, 0.7);
-    for (const n of ['Spine', 'Spine1', 'Spine2']) this._rotWorld(B[n], UP, twist / 3);
-    const right = new THREE.Vector3().crossVectors(UP, fwdAim).normalize();
-    const pitch = THREE.MathUtils.clamp(this.pitch, -0.9, 0.8);
-    for (const n of ['Spine1', 'Spine2']) this._rotWorld(B[n], right, -pitch / 2);
-    // Lehnen (Peeken): Oberkoerper seitlich kippen
-    if (Math.abs(this.lean) > 0.01) for (const n of ['Spine', 'Spine1', 'Spine2']) this._rotWorld(B[n], fwdAim, this.lean * 0.17);
-    for (const s of Object.values(this.springs)) s.update(dt);
-    const S = this.springs;
-    if (S.chest.a) { this._rotWorld(B.Spine, S.chest.axis, S.chest.a * 0.35); this._rotWorld(B.Spine1, S.chest.axis, S.chest.a * 0.35); }
-    if (S.head.a) { this._rotWorld(B.Neck, S.head.axis, S.head.a * 0.45); this._rotWorld(B.Head, S.head.axis, S.head.a * 0.55); }
-    // AK mit beiden Haenden halten (nicht waehrend Nachladen/Wurf)
-    const rifle = this.guns && this.guns[1];
-    const busy = this.torso.busy && this.torso.onceName !== 'shoot';
-    this.ikW = (this.ikW || 0) + ((this.w === 1 && rifle && rifle.grp.visible && this.foreLocal && !busy ? 1 : 0) - (this.ikW || 0)) * Math.min(1, dt * 8);
-    if (this.ikW > 0.02) {
-      rifle.grp.updateMatrixWorld(true);
-      const tgt = this.foreLocal.clone().applyMatrix4(rifle.grp.matrixWorld);
-      if (this.ikW < 0.98) tgt.lerp(B.LeftHand.getWorldPosition(new THREE.Vector3()), 1 - this.ikW);
-      this._leftHandIK(tgt);
-    }
-  }
-
   update(dt) {
-    const g = this.game;
+    const g = this.game, mgr = this.mgr;
     if (this.dead) {
       this.deadT += dt;
       if (this.ragdoll) {
         this.fallSoundT -= dt;
         if (this.fallSoundT <= 0 && this.fallSoundT > -1) { this.fallSoundT = -2; g.audio.play('bodyfall', { pos: this.pos.clone(), volume: 0.8, maxDist: 30 }); }
-        if (!this.pooled && this.deadT > 1.6 && this.ragdoll.bodies.chest) { this.pooled = true; const c = this.ragdoll.bodies.chest.translation(); g.fx.bloodPool(new THREE.Vector3(c.x, c.y, c.z)); }
+        if (!this.pooled && this.deadT > 1.6 && this.ragdoll.bodies.chest) { this.pooled = true; const c = this.ragdoll.bodies.chest.translation(); g.fx.bloodPool(_v.set(c.x, c.y, c.z)); }
       }
-      if (this.deadT > 25) this.hide();
+      if (this.frozen ? this.deadT > this.hideAt : this.deadT > 25) this.hide();
       return;
     }
     if (!this.alive) return;
     this.pooled = false;
+    // weich zum Server-Ziel (verschluckt die Knicke zwischen den 20 Bildern pro Sekunde)
+    const dtc = Math.max(dt, 0.004);
+    if (this.hasTgt) {
+      if (this.pos.distanceToSquared(this.tgt) > 9) { this.pos.copy(this.tgt); this.prev.copy(this.tgt); }
+      this.prev.copy(this.pos);
+      const k = 1 - Math.exp(-dt * 30);
+      this.pos.x += (this.tgt.x - this.pos.x) * k; this.pos.y += (this.tgt.y - this.pos.y) * k; this.pos.z += (this.tgt.z - this.pos.z) * k;
+      const ka = 1 - Math.exp(-dt * 28);
+      this.yaw = wrap(this.yaw + wrap(this.tYaw - this.yaw) * ka);
+      this.pitch += (this.tPitch - this.pitch) * ka;
+      this.lean += (this.tLean - this.lean) * (1 - Math.exp(-dt * 12));
+    }
     // Geschwindigkeit (geglaettet) fuer Beine und Schritte
-    const inst = this.pos.clone().sub(this.prev).divideScalar(Math.max(1e-3, dt));
-    if (inst.length() > 15) inst.set(0, 0, 0);
-    this.vel.lerp(inst, Math.min(1, dt * 10));
-    const sp = Math.hypot(this.vel.x, this.vel.z);
+    let vx = (this.pos.x - this.prev.x) / dtc, vy = (this.pos.y - this.prev.y) / dtc, vz = (this.pos.z - this.prev.z) / dtc;
+    if (vx * vx + vy * vy + vz * vz > 225) { vx = vy = vz = 0; }
+    const kv = Math.min(1, dt * 10);
+    this.vel.x += (vx - this.vel.x) * kv; this.vel.y += (vy - this.vel.y) * kv; this.vel.z += (vz - this.vel.z) * kv;
     const eyaw = this.yaw + Math.PI;           // Netz-Blickrichtung -> Figur-Blickrichtung
-    let legWant = this.legYaw, backward = false;
-    if (sp > 0.3) {
-      const mv = Math.atan2(this.vel.x, this.vel.z);
-      const diff = wrap(mv - eyaw);
-      if (Math.abs(diff) > 1.9) { legWant = mv + Math.PI; backward = true; } else legWant = mv;
-      const tw = wrap(eyaw - legWant);
-      if (Math.abs(tw) > 1.0) legWant = eyaw - Math.sign(tw) * 1.0;
-    } else if (Math.abs(wrap(eyaw - this.legYaw)) > 0.5) legWant = eyaw;
-    this.legYaw += wrap(legWant - this.legYaw) * Math.min(1, dt * 7);
+    const I = this.I;
+    I.vx = this.vel.x; I.vz = this.vel.z; I.eyaw = eyaw; I.st = this.st; I.fl = this.fl; I.air = (this.fl & 64) !== 0;
+    I.pitch = this.pitch; I.lean = this.lean;
+    this.anim.move(dt, I);
+    const sp = this.anim.sp;
+    // Wurzel (beim Liegen liegt der Koerper um die Position herum, nicht davor)
+    const pk = this.anim.proneK;
     this.root.position.copy(this.pos);
-    this.root.rotation.y = this.legYaw + this.yawOffset;
+    if (pk > 0.01) { this.root.position.x -= Math.sin(eyaw) * 0.7 * pk; this.root.position.z -= Math.cos(eyaw) * 0.7 * pk; }
     this.capsule.setNextKinematicTranslation({ x: this.pos.x, y: this.pos.y, z: this.pos.z });
-    // Hinlegen: ganze Figur nach vorn kippen
-    const proneK = this.st === 2 ? 1 : 0;
-    this.proneS = (this.proneS || 0) + (proneK - (this.proneS || 0)) * Math.min(1, dt * 5);
-    const ax = new THREE.Vector3().crossVectors(UP, this.fwdLocal).normalize();
-    this.tilt.quaternion.setFromAxisAngle(ax, this.proneS * 1.4);
-    this.tilt.position.y = this.proneS * 0.12;
-    // Beine
     const crouch = this.st >= 1;
-    if (!this.legs.busy) {
-      let name, rate = 1;
-      if (crouch) { name = sp > 0.2 ? 'crouch_walk' : 'crouch_idle'; rate = THREE.MathUtils.clamp(sp / 1.1, 0.6, 1.5); }
-      else if (sp > 3.6) { name = 'sprint'; rate = THREE.MathUtils.clamp(sp / 4.8, 0.7, 1.3); }
-      else if (sp > 1.9) { name = 'jog'; rate = THREE.MathUtils.clamp(sp / 3.2, 0.7, 1.3); }
-      else if (sp > 0.25) { name = 'walk'; rate = THREE.MathUtils.clamp(sp / 1.45, 0.55, 1.6); }
-      else name = 'idle';
-      if (!this.legs.has(name)) name = 'idle';
-      if (backward) rate = -rate;
-      this.legs.setLoop(name, { fade: 0.2, rate, sync: true });
-    }
-    if (!this.torso.busy) {
-      let up = sp > 3.6 && !crouch ? 'sprint' : 'aim';
-      if (this.w === 2 || this.w === 3) up = this.legs.loopName || 'idle';
-      if (!this.torso.has(up)) up = 'idle';
-      this.torso.setLoop(up, { fade: 0.25 });
-    }
     // Schritte hoerbar (wichtig zum Orten!)
     if (this.pos.y - this.prev.y > -0.5) {
       this.stepAcc += sp * dt;
-      const stepLen = crouch ? 0.55 : sp > 3.6 ? 1.1 : 0.75;
+      const stepLen = crouch ? 0.6 : this.anim.stepLength;
       if (this.stepAcc > stepLen && sp > 0.4) {
         this.stepAcc = 0;
-        const vol = crouch ? 0.18 : sp > 3.6 ? 0.75 : sp < 1.4 ? 0.22 : 0.42;
-        const p = this.pos.clone().add(new THREE.Vector3(0, 0.05, 0));
-        g.audio.play('step_concrete', { pos: p, volume: vol, maxDist: sp > 3.6 ? 40 : 22, pitch: 0.08, reverb: 0.15 });
-        if (g.level.onGlass(this.pos)) g.audio.play('glass_step', { pos: p, volume: vol * 1.3 + 0.15, maxDist: 30, reverb: 0.1 });
+        const run = sp > 3.6;
+        const vol = crouch ? 0.18 : run ? 0.75 : sp < 1.4 ? 0.22 : 0.42;
+        const p = _v.copy(this.pos).setY(this.pos.y + 0.05);
+        g.audio.play('step_concrete', { pos: p.clone(), volume: vol, maxDist: run ? 40 : 22, pitch: 0.08, reverb: 0.15 });
+        if (g.level.onGlass(this.pos)) g.audio.play('glass_step', { pos: p.clone(), volume: vol * 1.3 + 0.15, maxDist: 30, reverb: 0.1 });
       }
     }
     // Sichtbarkeit und Detailstufe
@@ -428,23 +526,38 @@ export class Avatar {
     _sphere.center.set(this.pos.x, this.pos.y + 0.9, this.pos.z);
     const inView = g.engine.frustum ? g.engine.frustum.intersectsSphere(_sphere) : true;
     this.model.visible = (inView || dist < 3) && !this.hiddenForSpectate;
-    const step = !inView ? 1 / 8 : dist > 40 ? 1 / 20 : dist > 22 ? 1 / 40 : 0;
-    this.animAcc = (this.animAcc || 0) + dt;
-    if (this.animAcc >= step) {
-      const a = this.animAcc;
-      this.animAcc = 0;
-      this.legs.update(a);
-      this.torso.update(a);
-      this._procedural(a, eyaw);
+    if (inView && !this.wasIn) this.needPose = true;
+    this.wasIn = inView;
+    this.dist = dist;
+    // Detailstufe: leichte Fassung in der Ferne (Hysterese), Schatten nur nah
+    if (this.loMeshes.length) this._setLod(dist > (this.lod ? 14 : 17));
+    const shadowNear = !mgr.turbo && dist < (this._shadowOn ? 26 : 22);
+    if (shadowNear !== this._shadowOn) { this._shadowOn = shadowNear; for (const m of this.hiMeshes) m.castShadow = shadowNear; }
+    // Pose: weit entfernte oder unsichtbare Figuren seltener rechnen
+    const turbo = mgr.turbo;
+    const step = !inView ? 0.12 : dist > 40 ? (turbo ? 0.1 : 0.05) : dist > 22 ? (turbo ? 0.05 : 0.033) : (turbo ? 0.033 : 0);
+    this.animAcc += dt;
+    if (this.animAcc >= step || this.needPose) {
+      const a = Math.min(this.animAcc, 0.25);
+      this.animAcc = 0; this.needPose = false;
+      // Waffe nachtraeglich geliefert (Waffen-Modell wurde erst jetzt geladen)?
+      if (this.cur && mgr.gunRes(this.w).res !== this.cur.src) this._switch(this.w);
+      this.anim.pose(a, I, this._foreFn);
     }
-    const indoor = g.level.isIndoor(this.pos.clone().add(new THREE.Vector3(0, 1, 0)));
-    if (indoor !== this.wasIndoor) {
-      this.wasIndoor = indoor;
-      this.model.traverse((o) => { if (o.isMesh) o.material.envMapIntensity = indoor ? 0.12 : 1; });
+    this.indoorT -= dt;
+    if (this.indoorT <= 0) {
+      this.indoorT = 0.25;
+      const indoor = g.level.isIndoor(_v.set(this.pos.x, this.pos.y + 1, this.pos.z));
+      if (indoor !== this.wasIndoor) {
+        this.wasIndoor = indoor;
+        const e = indoor ? 0.12 : 1;
+        for (const m of this.hiMeshes) m.material.envMapIntensity = e;
+        for (const m of this.loMeshes) m.material.envMapIntensity = e;
+      }
     }
   }
 
-  postPhysics() { if (this.ragdoll) this.ragdoll.sync(); }
+  postPhysics() { if (this.ragdoll && !this.frozen) this.ragdoll.sync(); }
 }
 
 // ------------------------------------------------------------------ Verwaltung (ersetzt die alte KI-Verwaltung)
@@ -453,18 +566,41 @@ export class Avatars {
     this.game = game;
     this.map = new Map();
     this.list = [];
-    this.info = new Map();   // id -> { name, team, bot }
+    this.info = new Map();   // id -> { name, team, bot, color }
     this.lights = [];
+    this.turbo = !!game.settings.get('turbo');
+    this.gunCache = new Map();
+    this.ragdolls = [];
+    this.maxRagdolls = 4;
   }
 
   async load() {
     const g = this.game;
-    const [gltf, g17, opfor] = await Promise.all([g.assets.gltf('assets/models/enemy_operator.glb'), g.assets.gltf('assets/models/g17_lod.glb'),
-      g.assets.gltf('assets/models/opfor_operator.glb').catch(() => null)]);
-    const kit = (gl) => ({ gltf: gl, fit: fixClips(gl.scene, gl.animations), layers: splitClips(gl.animations), own: true });
-    // Team A (SEK): schwarzer SWAT-Operator, Team B: Tarnfleck-Operator (falls vorhanden, sonst eingefaerbt)
-    this.kits = { A: kit(gltf), B: opfor ? kit(opfor) : { ...kit(gltf), own: false } };
-    this.res = { pistol: this._pistolParts(g17), rifle: this._rifleParts() };
+    const A = g.assets;
+    const turbo = this.turbo;
+    const opt = (p) => A.gltf(p).catch(() => null);
+    const [eHi, eLo, oHi, oLo, g17, pb] = await Promise.all([opt('assets/models/enemy_operator.glb'), opt('assets/models/enemy_operator_lod.glb'),
+      opt('assets/models/opfor_operator.glb'), opt('assets/models/opfor_operator_lod.glb'), A.gltf('assets/models/g17_lod.glb'), opt('assets/models/player_body.glb')]);
+    // Sprung-Bewegungen stammen aus dem Koerper-Modell (gleiches Skelett)
+    let extra = [];
+    if (pb) {
+      fixClips(pb.scene, pb.animations);
+      extra = splitClips(pb.animations).lower.filter((c) => c.name === 'jump_loop' || c.name === 'jump_land');
+    }
+    const kit = (hi, lo) => {
+      const base = turbo && lo ? lo : hi;
+      const fit = fixClips(base.scene, base.animations);   // zuerst: korrigiert die Hueftspur, danach erst teilen
+      const L = splitClips(base.animations);
+      return { gltf: base, lodGltf: turbo ? null : lo, fit, layers: { lower: [...L.lower, ...extra], upper: L.upper }, own: true };
+    };
+    const hiA = eHi || eLo;
+    if (!hiA) throw new Error('Figuren-Modell fehlt');
+    this.kits = { A: kit(hiA, eLo) };
+    this.kits.B = oHi || oLo ? kit(oHi || oLo, oLo) : { ...this.kits.A, own: false };
+    this.res = { pistol: this._pistolParts(g17), rifle: null, knife: this._knifeRes(), nade: this._nadeRes() };
+    // Lang-Fallback: AK ueber die Waffen-Schnittstelle, sonst aus dem Ego-Rig einfrieren
+    try { const m = await this._modelRes('ak74m'); if (m) this.res.rifle = m; } catch (e) { /* weiter unten */ }
+    if (!this.res.rifle) { try { this.res.rifle = this._rifleParts(); } catch (e) { this.res.rifle = null; } }
     // Taschenlampen der anderen (die drei naechsten leuchten echt)
     for (let i = 0; i < 3; i++) {
       const s = new THREE.SpotLight(0xf2f6ff, 0, 30, 0.42, 0.5, 2);
@@ -487,10 +623,11 @@ export class Avatars {
       const fi = this.free ? this.free.findIndex((f) => f.kit === kit) : -1;
       a = fi >= 0 ? this.free.splice(fi, 1)[0] : this._make(id, kit);
       a.id = id;
-      a.dead = false; a.alive = false; a.hiddenForSpectate = false; a.proneS = 0; a.pooled = false; a.ikW = 0; a.vel.set(0, 0, 0);
+      a.dead = false; a.alive = false; a.hiddenForSpectate = false; a.pooled = false; a.hasTgt = false; a.frozen = false; a.w = -1; a.vel.set(0, 0, 0);
+      a.anim.reset();
       this.map.set(id, a);
       const inf = this.info.get(id);
-      if (inf) a.setInfo(inf.name, inf.team, inf.bot);
+      if (inf) a.setInfo(inf.name, inf.team, inf.bot, inf.color);
     }
     return a;
   }
@@ -500,9 +637,11 @@ export class Avatars {
 
   setRoster(list, myId) {
     const ids = new Set();
-    for (const [id, name, team, bot] of list) {
+    for (const row of list) {
+      const [id, name, team, bot] = row;
+      const color = Number.isInteger(row[11]) ? row[11] : Math.abs(id) % PLAYER_COLORS.length;   // fehlt die Farbe noch: aus der id
       ids.add(id);
-      this.info.set(id, { name, team, bot: !!bot });
+      this.info.set(id, { name, team, bot: !!bot, color });
       const a = this.map.get(id);
       if (a && a.kit !== this.kitFor(id) && this.kits.B.own) {
         // Teamwechsel: anderes Modell noetig
@@ -510,9 +649,59 @@ export class Avatars {
         this.remove(id);
         const n = this.get(id);
         if (was) n.spawn(p, y);
-      } else if (a) a.setInfo(name, team, !!bot);
+      } else if (a) a.setInfo(name, team, !!bot, color);
     }
     for (const id of [...this.map.keys()]) if (!ids.has(id) && id !== myId) this.remove(id);
+  }
+
+  // ---- Ragdolls: hoechstens vier gleichzeitig, der aelteste wird eingefroren
+  ragdollAdded(a) {
+    this.ragdolls.push(a);
+    while (this.ragdolls.length > this.maxRagdolls) { const o = this.ragdolls.shift(); o.freezeRagdoll(); }
+  }
+  ragdollGone(a) { const i = this.ragdolls.indexOf(a); if (i >= 0) this.ragdolls.splice(i, 1); }
+
+  // ---- Waffen-Modelle fuer die Hand (Netznummer -> Ergebnis, bis das echte Modell da ist: Rueckfall)
+  gunRes(w) {
+    let e = this.gunCache.get(w);
+    if (!e) {
+      e = { res: this._fallback(w), real: false };
+      this.gunCache.set(w, e);
+      const id = WEAPON_IDS[w];
+      if (id) this._modelRes(id).then((r) => { if (r) { e.res = r; e.real = true; } }).catch(() => {});
+    }
+    return e;
+  }
+  _fallback(w) {
+    const k = kindOf(w);
+    return (k === 'knife' ? this.res.knife : k === 'nade' ? this.res.nade : k === 'long' ? this.res.rifle : null) || this.res.pistol;
+  }
+  // weapons.gunModel(id) -> { meshes, frame, muzzle, fore, kind, length }
+  async _modelRes(id) {
+    const wm = this.game.weapons;
+    if (!wm || typeof wm.gunModel !== 'function') return null;
+    const m = await wm.gunModel(id);
+    if (!m || !m.meshes || !m.meshes.length || !m.frame) return null;
+    const kind = m.kind === 'long' ? 'long' : m.kind === 'pistol' ? 'pistol' : kindOf(WEAPON_IDS.indexOf(id)) === 'long' ? 'long' : 'pistol';
+    const len = m.length || (kind === 'long' ? 0.9 : 0.19);
+    const L = m.frame.L, U = m.frame.U;
+    const muzzle = m.muzzle ? m.muzzle.clone() : L.clone().multiplyScalar(len * 0.6);
+    const fore = m.fore ? m.fore.clone() : kind === 'long' ? L.clone().multiplyScalar(len * 0.27).addScaledVector(U, -0.01) : null;
+    return { meshes: m.meshes, frame: m.frame, muzzle, fore, kind, length: len };
+  }
+
+  // Messer und Granate: einfache Teile (kommen nicht aus der Waffen-Schnittstelle)
+  _knifeRes() {
+    const mk = (geo, mat, x) => ({ geometry: geo, material: mat, matrix: new THREE.Matrix4().makeTranslation(x, 0, 0) });
+    const handle = new THREE.BoxGeometry(0.11, 0.024, 0.02), blade = new THREE.BoxGeometry(0.15, 0.03, 0.004);
+    const mh = new THREE.MeshStandardMaterial({ color: 0x1c1c1c, roughness: 0.8, metalness: 0.1 }), mb = new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.35, metalness: 0.9 });
+    return { meshes: [mk(handle, mh, 0), mk(blade, mb, 0.13)], frame: { L: new THREE.Vector3(1, 0, 0), U: new THREE.Vector3(0, 1, 0), R: new THREE.Vector3(0, 0, 1) }, muzzle: new THREE.Vector3(0.2, 0, 0), fore: null, kind: 'pistol', length: 0.2 };
+  }
+  _nadeRes() {
+    const body = new THREE.SphereGeometry(0.036, 12, 10), cap = new THREE.CylinderGeometry(0.012, 0.012, 0.03, 8);
+    const mb = new THREE.MeshStandardMaterial({ color: 0x3d4630, roughness: 0.7, metalness: 0.2 });
+    const T = (x, y) => new THREE.Matrix4().makeTranslation(x, y, 0);
+    return { meshes: [{ geometry: body, material: mb, matrix: T(0.03, 0) }, { geometry: cap, material: mb, matrix: T(0.03, 0.04) }], frame: { L: new THREE.Vector3(1, 0, 0), U: new THREE.Vector3(0, 1, 0), R: new THREE.Vector3(0, 0, 1) }, muzzle: new THREE.Vector3(0.05, 0, 0), fore: null, kind: 'pistol', length: 0.08 };
   }
 
   // Glock in echter Groesse, Ursprung im Griff
@@ -534,13 +723,13 @@ export class Avatars {
     const meshes = [];
     for (const k of ['frame', 'slide', 'mag', 'light', 'lens']) { const m = parts[k]; if (m) meshes.push({ geometry: m.geometry, material: m.material, matrix: new THREE.Matrix4().multiplyMatrices(M, m.matrixWorld) }); }
     const muzzle = fr.L.clone().multiplyScalar(l1).addScaledVector(fr.U, u0 + (u1 - u0) * 0.42).addScaledVector(fr.R, (r0 + r1) / 2).applyMatrix4(M);
-    return { meshes, frame: fr, muzzle };
+    return { meshes, frame: fr, muzzle, fore: null, kind: 'pistol', length: 0.186 };
   }
 
   // AK-74M aus dem Ego-Rig "einfrieren" (gehaeutetes Modell in der Ruhepose -> festes Modell in echter Groesse)
   _rifleParts() {
     const rifle = this.game.weapons && this.game.weapons.list[1];
-    if (!rifle) return null;
+    if (!rifle || !rifle.vm) return null;
     const root = rifle.vm.root;
     root.updateMatrixWorld(true);
     const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
@@ -579,7 +768,7 @@ export class Avatars {
     const muzzle = (mz.lengthSq() > 0 ? mz : L.clone().multiplyScalar(l1)).clone().applyMatrix4(M);
     // Handschutz: hier greift die linke Hand zu (Zweihand-Griff)
     const fore = L.clone().multiplyScalar(l0 + (l1 - l0) * 0.63).addScaledVector(U, u0 + (u1 - u0) * 0.32).addScaledVector(R, c.dot(R)).applyMatrix4(M);
-    return { meshes: [{ geometry: geo, material: body.material, matrix: M }], frame: { L, U, R }, muzzle, fore };
+    return { meshes: [{ geometry: geo, material: body.material, matrix: M }], frame: { L, U, R }, muzzle, fore, kind: 'long', length: 0.943 };
   }
 
   _rifleFromParts(rifle, root, rootInv) {
@@ -605,7 +794,7 @@ export class Avatars {
     const muzzle = (mz.lengthSq() > 0 ? mz : L.clone().multiplyScalar(l1)).clone().applyMatrix4(M);
     const fore = L.clone().multiplyScalar(l0 + (l1 - l0) * 0.63).addScaledVector(U, u0 + (u1 - u0) * 0.32).addScaledVector(R, c.dot(R)).applyMatrix4(M);
     const meshes = items.map(({ m, toRig }) => ({ geometry: m.geometry, material: m.material, matrix: M.clone().multiply(toRig) }));
-    return { meshes, frame: { L, U, R }, muzzle, fore };
+    return { meshes, frame: { L, U, R }, muzzle, fore, kind: 'long', length: 0.943 };
   }
 
   // fuer Waffen: wie die alte Gegner-Verwaltung
@@ -636,15 +825,18 @@ export class Avatars {
     }
     // Taschenlampen der naechsten drei
     const cam = this.game.engine.camera.position;
-    const lit = [...this.map.values()].filter((a) => a.alive && (a.fl & 4) && a.id !== net.myId && !a.hiddenForSpectate)
-      .sort((x, y) => x.pos.distanceToSquared(cam) - y.pos.distanceToSquared(cam));
+    let lit = this._lit || (this._lit = []);
+    lit.length = 0;
+    for (const a of this.map.values()) if (a.alive && (a.fl & 4) && a.id !== net.myId && !a.hiddenForSpectate) lit.push(a);
+    if (lit.length > 1) lit.sort((x, y) => x.pos.distanceToSquared(cam) - y.pos.distanceToSquared(cam));
     this.lights.forEach((L, i) => {
       const a = lit[i];
       if (!a) { L.intensity = 0; return; }
-      const p = a.muzzle(new THREE.Vector3());
-      const dir = new THREE.Vector3(-Math.sin(a.yaw) * Math.cos(a.pitch), Math.sin(a.pitch), -Math.cos(a.yaw) * Math.cos(a.pitch));
-      L.position.copy(p).addScaledVector(dir, -0.05);
-      L.target.position.copy(p).addScaledVector(dir, 5);
+      const p = a.muzzle(_v);
+      const cp = Math.cos(a.pitch);
+      _v2.set(-Math.sin(a.yaw) * cp, Math.sin(a.pitch), -Math.cos(a.yaw) * cp);
+      L.position.copy(p).addScaledVector(_v2, -0.05);
+      L.target.position.copy(p).addScaledVector(_v2, 5);
       L.intensity = 260;
     });
   }

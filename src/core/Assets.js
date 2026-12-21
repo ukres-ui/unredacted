@@ -5,8 +5,21 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 // Laedt Modelle, Texturen und Umgebungslicht. Verkleinert Texturen auf die eingestellte Hoechstgroesse
 // (4K/2K/1K), damit auch Grafikkarten mit 4 GB Speicher mitkommen. (UE: Texture Streaming + LOD-Bias.)
+const plain = new WeakMap();
+function plainMaterial(m) {
+  let n = plain.get(m);
+  if (!n) {
+    n = new THREE.MeshStandardMaterial();
+    THREE.MeshStandardMaterial.prototype.copy.call(n, m);
+    if (m.transmission > 0) { n.transparent = true; n.opacity = Math.min(n.opacity, 0.35); n.depthWrite = false; }
+    plain.set(m, n);
+  }
+  return n;
+}
+
 export class Assets {
-  constructor(renderer, maxTex = 4096) {
+  constructor(renderer, maxTex = 4096, turbo = false) {
+    this.turbo = turbo;
     this.renderer = renderer;
     this.maxTex = maxTex;
     this.manager = new THREE.LoadingManager();
@@ -18,7 +31,7 @@ export class Assets {
     this.total = 0;
     this.done = 0;
     this.onProgress = null;
-    this.aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    this.aniso = turbo ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
   }
 
   _track(p) {
@@ -33,11 +46,13 @@ export class Assets {
   gltf(path) {
     if (this.cache.has(path)) return this.cache.get(path);
     // Ego-Waffen und Arme bleiben scharf (sieht man immer aus der Naehe), der Rest richtet sich nach der Einstellung
-    const limit = /(^|\/)(vm_|g17|ak74m|m67)/.test(path) ? Math.max(this.maxTex, 2048) : this.maxTex;
+    const limit = /(^|\/)(vm_|w_|g17|ak74m|m67)/.test(path) && !this.turbo ? Math.max(this.maxTex, 2048) : this.maxTex;
     const p = this._track(this.gltfLoader.loadAsync(this.url(path)).then(async (g) => {
       await this.capTextures(g.scene, limit);
       g.scene.traverse((o) => {
         if (o.isMesh) {
+          // Lack-/Glas-Zusaetze aus den Modelldateien kosten je Kombination einen eigenen teuren Shader: normales Material genuegt
+          if (!Array.isArray(o.material) && o.material.isMeshPhysicalMaterial) o.material = plainMaterial(o.material);
           const mats = Array.isArray(o.material) ? o.material : [o.material];
           for (const m of mats) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) if (m[k]) m[k].anisotropy = this.aniso;
         }

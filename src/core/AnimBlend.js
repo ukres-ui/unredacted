@@ -55,7 +55,7 @@ export class AnimBlend {
 
   setLoop(name, { fade = 0.25, rate = 1, start = 0, end = -1, sync = false } = {}) {
     const cur = this.loops.find((l) => l.target > 0);
-    if (cur && cur.name === name && cur.start === start) { cur.action.timeScale = rate; return; }
+    if (cur && !cur.mixed && cur.name === name && cur.start === start) { cur.action.timeScale = rate; return; }
     const a = this._action(name, start, end);
     if (!a) return;
     for (const l of this.loops) { l.target = 0; l.fade = fade; }
@@ -69,10 +69,36 @@ export class AnimBlend {
       if (sync && cur) a.time = (cur.action.time / Math.max(cur.action.getClip().duration, 1e-3)) * a.getClip().duration;
       a.play();
     } else {
-      l.target = 1; l.fade = fade;
+      l.target = 1; l.fade = fade; l.mixed = false;
       if (!a.isRunning()) a.play();
     }
     a.timeScale = rate;
+  }
+
+  // Gangart-Mischung mit gemeinsamer Phase (0..1): items = [{ name, w, off, free }].
+  // Phasen-Clips laufen nicht selbst, ihre Zeit wird aus der Phase gesetzt (Schrittlaenge passt so exakt zur Geschwindigkeit,
+  // die Beine laufen beim Mischen im Gleichschritt). free = laeuft frei (Stand/Idle). Weiche Gewichte rechnet der Aufrufer.
+  setMix(items, phase, fade = 0.2) {
+    this.phase = phase;
+    this.mixItems = items;
+    for (const l of this.loops) if (!l.mixed || !items.some((i) => i.name === l.name)) { l.target = 0; l.fade = fade; }
+    for (const it of items) {
+      if (it.w <= 0.002 && !this.loops.some((l) => l.mixed && l.name === it.name)) continue;
+      const a = this._action(it.name);
+      if (!a) continue;
+      let l = this.loops.find((x) => x.action === a);
+      if (!l) {
+        l = { action: a, weight: 0, target: it.w, fade, name: it.name, start: 0, mixed: true, off: it.off || 0, free: !!it.free };
+        this.loops.push(l);
+        a.reset();
+        a.setLoop(THREE.LoopRepeat, Infinity);
+        a.timeScale = l.free ? 1 : 0;
+        a.play();
+        if (!this.loops.some((x) => x !== l && x.weight > 0)) l.weight = it.w;   // erste Schleife: sofort da
+      }
+      l.mixed = true; l.off = it.off || 0; l.free = !!it.free; l.target = it.w; l.fade = fade;
+      a.timeScale = l.free ? 1 : 0;
+    }
   }
 
   setRate(rate) { const cur = this.loops.find((l) => l.target > 0); if (cur) cur.action.timeScale = rate; }
@@ -146,6 +172,15 @@ export class AnimBlend {
     const sum = this.loops.reduce((s, l) => s + l.weight, 0) || 1;
     for (const l of this.loops) l.action.setEffectiveWeight((l.weight / sum) * (1 - onceSum));
     this.loops = this.loops.filter((l) => { if (l.weight <= 0 && l.target === 0) { l.action.stop(); return false; } return true; });
+    // Phasen-Schleifen: Zeit aus der gemeinsamen Phase setzen (timeScale ist 0)
+    for (const l of this.loops) {
+      if (l.mixed && !l.free) {
+        const d = l.action.getClip().duration;
+        let ph = (this.phase + l.off) % 1;
+        if (ph < 0) ph += 1;
+        l.action.time = ph * d;
+      }
+    }
     this.mixer.update(dt);
   }
 }

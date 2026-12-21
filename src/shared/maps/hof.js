@@ -23,7 +23,7 @@ const door = (a, b, h = DOOR, y0 = 0) => [a, b, y0 - 0.01, y0 + h];
 pbox(-20, -20, 76, 70, -1, 0, 'cobble', 'floor', { vis: false });
 pbox(-1, -1, 0, 51, 0, 14, null, 'bound');
 pbox(56, -1, 57, 51, 0, 14, null, 'bound');
-pbox(-1, -1, 57, 0, 0, 14, null, 'bound');
+pbox(-1, -1, 57, -0.3, 0, 14, null, 'bound');                              // endet an der Fassade der Haeuserzeile (kein Spalt von 30 cm)
 pbox(-1, 50, 57, 51, 0, 14, null, 'bound');
 // gegenueberliegende Haeuserzeile (Kulisse, massiv) und Brandwaende links/rechts
 pbox(-4, -3, 60, -0.3, 0, 13, 'brick', 'wall');
@@ -33,6 +33,9 @@ pbox(-0.6, 31, 0, 50, 0, 4.2, 'brick', 'wall');
 pbox(56, 31, 56.6, 50, 0, 4.2, 'brick', 'wall');
 pbox(-0.6, 50, 56.6, 50.6, 0, 3.2, 'brick', 'wall');                      // Mauer hinter der Gasse
 pbox(0, 5, 56, 7, 0, 0.12, 'pavement', 'floor');                          // Gehweg (Bordstein)
+// Strassenenden: Bauabsperrung aus Wellblech (statt unsichtbarer Wand am Kartenrand)
+pbox(0, -0.3, 0.4, 7, 0, 2.4, 'iron', 'wall');
+pbox(55.6, -0.3, 56, 7, 0, 2.4, 'iron', 'wall');
 
 // ===================================================================== Vorderhaus (py 7..17, zwei Etagen + Fassade bis 9.8)
 pbox(2, 7, 54, 17, -0.2, 0.03, 'linoleum', 'floor');
@@ -208,6 +211,9 @@ prop('trash', 43, 45, 44.2, 46, 0, 0.8, 'ghostwood');
 prop('trash', 44.5, 45.1, 45.5, 45.9, 0, 0.7, 'ghostwood');
 prop('stove', 52, 46.5, 52.8, 47.3, 0, 1.0);
 
+// Neue Deckung (Welt-Update): lange Geraden aufbrechen
+prop('crate', 44.5, 19.6, 45.7, 20.8, 0, 1.0);                         // Hof Ost: Kisten statt freier Flaeche
+prop('crate', 45.8, 19.7, 47.0, 20.9, 0, 1.0);
 // Baeume + Buesche (Sichtschutz)
 const TREES = [[10, 28.5], [49, 21], [25, 47.5]];
 for (const [x, y] of TREES) pbox(x - 0.25, y - 0.25, x + 0.25, y + 0.25, 0, 4, null, 'ghost');
@@ -360,3 +366,39 @@ export const LINKS = [
   { path: [[25.9, 12, 0], [27.0, 11.95, 0.2], [29.8, 11.95, 1.6], [30.5, 12.4, RISE], [30.5, 13.5, RISE], [29.8, 13.45, 1.75], [27.0, 13.45, 3.2], [26.0, 13.4, FLOOR2]] },
   { path: [[39.2, 31.6, 0], [39.25, 32.3, 0.15], [39.25, 36.7, MZ], [38.9, 38.5, MZ]] },
 ];
+
+// ===================================================================== Lebendige Welt (src/world/Life.js)
+// Alle Angaben in Weltmetern. doves: [x, y(ungefaehr), z, Radius] oder [x, y, z, halbX, halbZ]; Hoehe wird auf den Boden eingerastet.
+export const LIFE = {
+  fly: { alt: 14 },
+  doves: [
+    [W(22), 0, Z(21), 2.4], [W(30), 6.65, Z(12), 6, 2.5], [W(29), 0.12, Z(6), 2.2], [W(21), 1.15, Z(24.05), 5, 0.12],
+    [W(46), 2.6, Z(26.8), 3, 2], [W(24), 0, Z(47.4), 2.4], [W(7), 2.6, Z(47.4), 1.5, 0.8], [W(26), 5.25, Z(37.5), 6, 3],
+  ],
+  rats: [
+    [[W(14), Z(44.6)], [W(30), Z(44.6)]],
+    [[W(5), Z(17.45)], [W(19), Z(17.45)]],
+    [[W(15), Z(23.55)], [W(29), Z(23.55)]],
+    [[W(10), Z(4.8)], [W(26), Z(4.8)]],
+  ],
+  cat: [[W(29), 1.15, Z(24.05)], [W(14.5), 1.15, Z(24.05)], [W(12), 0, Z(24.05)]],
+  gullies: [[W(16), Z(4.5)], [W(44), Z(4.5)], [W(25), Z(48.2)]],
+  drips: [[W(10), 3.0, Z(17.8)], [W(40), 3.0, Z(17.8)], [W(22), 3.0, Z(44.8)], [W(5), 3.0, Z(34)]],
+  tv: { p: [W(31.65), 0.05, Z(11)], yaw: Math.PI / 2 },
+  radio: { p: [W(14.7), 0.95, Z(43.1)], yaw: Math.PI },
+  extinguishers: [[W(30.6), Z(9.8), 0, -Math.PI / 2], [W(12.55), Z(37.5), 0, Math.PI / 2]],
+  barrels: [[W(48), Z(48.2), 0], [W(48.9), Z(47.5), 0], [W(23.5), Z(18.6), 0], [W(36), Z(33), 0]],
+  items: [
+    ['bottle', W(20), 0.78, Z(28.2)], ['bottle2', W(20.8), 0.78, Z(27.9)], ['glass', W(20.4), 0.78, Z(28.6)],
+    ['bottle', W(18), 1.15, Z(24.05)], ['bottle2', W(19.5), 1.15, Z(24.05)], ['bottle', W(21), 1.15, Z(24.05)], ['glass', W(22.5), 1.15, Z(24.05)],
+    ['pumpkin', W(33.2), 2.0, Z(28.5)], ['melon', W(34.2), 1.0, Z(28.3)],
+    ['glass', W(19.2), 1.5, Z(46.1)], ['bottle2', W(19.8), 1.5, Z(46.3)],
+  ],
+  // Geheimnisse: goldener Kuerbis (hinter dem Container in der Gasse), Quietscheente im Bad
+  eggs: [['golden', W(33), 0, Z(49.75)], ['duck', W(40.2), 0.06, Z(16.4)]],
+  panes: [
+    { p: [W(33.65), 1.55, Z(7)], w: 1.3, h: 1.3, axis: 'x' }, { p: [W(38.15), 1.55, Z(7)], w: 1.3, h: 1.3, axis: 'x' },
+    { p: [W(43.65), 1.55, Z(7)], w: 1.3, h: 1.3, axis: 'x' }, { p: [W(49.15), 1.55, Z(7)], w: 1.3, h: 1.3, axis: 'x' },
+    { p: [W(17.1), 2.9, Z(44)], w: 2.2, h: 1.4, axis: 'x' }, { p: [W(25.1), 2.9, Z(44)], w: 2.2, h: 1.4, axis: 'x' },
+  ],
+};

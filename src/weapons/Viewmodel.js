@@ -180,24 +180,30 @@ export class Viewmodel {
     // prozedurale Bewegung
     const look = ctx.lookDelta || { x: 0, y: 0 };
     const swayAmt = 1 - this.ads * 0.8;
-    const sx = this.sway.x.update(dt, THREE.MathUtils.clamp(-look.x * 0.0009, -0.06, 0.06) * swayAmt);
-    const sy = this.sway.y.update(dt, THREE.MathUtils.clamp(-look.y * 0.0009, -0.05, 0.05) * swayAmt);
+    const sx = this.sway.x.update(dt, THREE.MathUtils.clamp(-look.x * 0.0013, -0.085, 0.085) * swayAmt);
+    const sy = this.sway.y.update(dt, THREE.MathUtils.clamp(-look.y * 0.0013, -0.07, 0.07) * swayAmt);
+    // Schwung beim Laufen: Waffe kippt und wandert in die Gegenrichtung der Seitwaerts- bzw. Vorwaertsbewegung (weich nachgezogen)
+    const mv = ctx.move || null;
+    const tgtS = mv ? THREE.MathUtils.clamp(mv.strafe / 4, -1.2, 1.2) : 0, tgtF = mv ? THREE.MathUtils.clamp(mv.fwd / 4, -1, 1.3) : 0;
+    this.mvS = (this.mvS || 0) + (tgtS - (this.mvS || 0)) * (1 - Math.exp(-7 * dt));
+    this.mvF = (this.mvF || 0) + (tgtF - (this.mvF || 0)) * (1 - Math.exp(-7 * dt));
+    const mvK = 1 - this.ads * 0.9;
     const kz = this.kickZ.update(dt), kp = this.kickP.update(dt), ky = this.kickY.update(dt);
     this.lower += (this.lowerTarget - this.lower) * (1 - Math.exp(-9 * dt));
     const bob = ctx.bob || new THREE.Vector3();
     const e = 1 - this.equipT;
     const pos = new THREE.Vector3(
-      sx * 0.12 + bob.x * 0.5 * (1 - this.ads * 0.85) + this.lower * 0.06 + this.extraPos.x,
-      sy * 0.1 + bob.y * 0.6 * (1 - this.ads * 0.85) - this.lower * 0.1 - e * 0.32 + this.extraPos.y,
-      kz + this.lower * 0.04 + this.extraPos.z,
+      sx * 0.12 + bob.x * 0.5 * (1 - this.ads * 0.85) + this.lower * 0.06 + this.extraPos.x - this.mvS * 0.014 * mvK,
+      sy * 0.1 + bob.y * 0.6 * (1 - this.ads * 0.85) - this.lower * 0.1 - e * 0.32 + this.extraPos.y - Math.abs(this.mvS) * 0.004 * mvK,
+      kz + this.lower * 0.04 + this.extraPos.z + this.mvF * 0.012 * mvK,
     ).addScaledVector(this.hipPos, 1 - this.ads);
     const fa = this.game.player ? this.game.player.aimOff : null;
     const cf = (this.game.player && this.game.player.camFollow) || { x: 0, y: 0 };
     const fax = fa ? (fa.x - cf.x) * (1 - this.ads) : 0, fay = fa ? (fa.y - cf.y) * (1 - this.ads) : 0;
     const rot = new THREE.Euler(
-      sy + kp - this.lower * 0.55 - e * 0.9 + this.extraRot.x + fay,
-      sx * 1.2 + ky + this.lower * 0.35 + this.extraRot.y + fax,
-      sx * 0.6 - (ctx.lean || 0) * 0.07 + this.extraRot.z + this.hipRot.z * (1 - this.ads), 'YXZ');
+      sy + kp - this.lower * 0.55 - e * 0.9 + this.extraRot.x + fay - this.mvF * 0.012 * mvK,
+      sx * 1.2 + ky + this.lower * 0.35 + this.extraRot.y + fax + this.mvS * 0.025 * mvK,
+      sx * 0.6 - (ctx.lean || 0) * 0.07 + this.extraRot.z + this.hipRot.z * (1 - this.ads) + this.mvS * 0.05 * mvK, 'YXZ');
     rot.x += this.hipRot.x * (1 - this.ads); rot.y += this.hipRot.y * (1 - this.ads);
     const proc = new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromEuler(rot), new THREE.Vector3(1, 1, 1));
 

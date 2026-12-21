@@ -97,10 +97,10 @@ export class Physics {
   // Feste Schritte mit 60 Hz. beforeStep(h) laeuft vor jedem Schritt (Spielerbewegung). Gibt den Rest-Anteil fuer
   // die Glaettung zurueck.
   step(dt, beforeStep = null) {
-    this.acc += Math.min(dt, 0.1);
+    this.acc += Math.min(dt, 0.2);   // auch bei 5 Bildern pro Sekunde in echter Geschwindigkeit
     const h = this.world.timestep;
     let n = 0;
-    while (this.acc >= h && n < 4) {
+    while (this.acc >= h && n < 12) {
       if (beforeStep) beforeStep(h);
       this.world.step(this.events);
       this.acc -= h;
@@ -114,7 +114,7 @@ export class Physics {
       });
       this.events.drainCollisionEvents(() => {});
     }
-    if (n === 4) this.acc = 0;
+    if (n === 12) this.acc = 0;
     for (const s of this.synced) {
       const t = s.body.translation();
       const r = s.body.rotation();

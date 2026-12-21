@@ -31,6 +31,7 @@ const FOLLOW = {
   LeftUpLeg: 'thighL', LeftLeg: 'shinL', RightUpLeg: 'thighR', RightLeg: 'shinR',
 };
 
+const _pq = new THREE.Quaternion(), _wq = new THREE.Quaternion(), _t = new THREE.Vector3(), _off = new THREE.Vector3(), _p = new THREE.Vector3();
 const short = (n) => n.replace(/_\d+$/, '').replace(/^mixamorig:?/, '');
 
 export class Ragdoll {
@@ -44,6 +45,7 @@ export class Ragdoll {
     const P = game.physics, R = P.R, W = P.world;
     const wp = (n) => (this.bones[n] ? this.bones[n].getWorldPosition(new THREE.Vector3()) : null);
     this.bodies = {};
+    this.age = 0; this.settled = false; this.asleep = false;
     this.body0 = {};
     this.q0 = new Map();
     this.p0 = new Map();
@@ -61,13 +63,15 @@ export class Ragdoll {
       if (part.ext) { dir.normalize(); b.addScaledVector(dir, part.ext); len += part.ext; }
       dir.normalize();
       const mid = a.clone().add(b).multiplyScalar(0.5);
-      const body = W.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(mid.x, mid.y, mid.z).setLinearDamping(0.35).setAngularDamping(part.key === 'head' || part.key.startsWith('farm') ? 3.4 : 2.8).setCcdEnabled(part.key === 'head' || part.key === 'chest'));
+      const body = W.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(mid.x, mid.y, mid.z).setLinearDamping(0.35).setAngularDamping(part.key === 'head' || part.key.startsWith('farm') ? 4.2 : 3.4).setCcdEnabled(part.key === 'head' || part.key === 'chest'));
       const hh = Math.max(0.01, len / 2 - part.r);
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
       const desc = R.ColliderDesc.capsule(hh, part.r).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
         .setCollisionGroups(groups(G.RAGDOLL, G.WORLD | G.DYNAMIC)).setFriction(1.0).setRestitution(0.02);
       const col = W.createCollider(desc, body);
       col.setDensity(part.mass / Math.max(1e-4, col.volume()));
+      // Masse sofort gueltig machen (sonst wirken Impulse im ersten Bild mit fast null Masse: die Figur explodiert)
+      if (body.recomputeMassPropertiesFromColliders) body.recomputeMassPropertiesFromColliders();
       P.colliderInfo.set(col.handle, { surface: 'flesh', kind: 'ragdoll', body, ragdoll: this });
       this.bodies[part.key] = body;
       this.body0[part.key] = mid.clone();
@@ -108,7 +112,16 @@ export class Ragdoll {
       const d = (t.x - point.x) ** 2 + (t.y - point.y) ** 2 + (t.z - point.z) ** 2;
       if (d < bd) { bd = d; best = b; }
     }
-    if (best) best.applyImpulseAtPoint({ x: imp.x, y: imp.y, z: imp.z }, { x: point.x, y: point.y, z: point.z }, true);
+    if (best) {
+      // halb am Schwerpunkt, halb am Treffpunkt: Wucht schiebt den Koerper, ohne ihn wild zu drehen
+      const t = best.translation();
+      best.applyImpulseAtPoint({ x: imp.x, y: imp.y, z: imp.z }, { x: (t.x + point.x) / 2, y: (t.y + point.y) / 2, z: (t.z + point.z) / 2 }, true);
+    }
+  }
+
+  // Bewegung der Figur uebernehmen (sie faellt in Laufrichtung weiter, statt auf der Stelle umzukippen)
+  setVelocity(x, y, z) {
+    for (const b of Object.values(this.bodies)) b.setLinvel({ x, y, z }, true);
   }
 
   impulseAll(v) {
@@ -116,39 +129,60 @@ export class Ragdoll {
   }
 
   // Knochen den Koerpern folgen lassen
-  sync() {
+  sync(dt = 1 / 60) {
     const hips = this.bones.Hips;
     if (!hips) return;
-    // Sicherheitsbremse: kein Koerperteil schneller als 14 m/s (verhindert "Wegfliegen" bei Physik-Ausreissern)
-    for (const b of Object.values(this.bodies)) {
+    const list = Object.values(this.bodies);
+    if (!list.length) return;
+    this.age += dt;
+    // Sicherheitsbremse: kein Koerperteil schneller als 14 m/s bzw. 22 rad/s (verhindert "Wegfliegen" und Zittern bei Ausreissern)
+    let allSleep = true;
+    for (const b of list) {
+      if (!b.isSleeping()) allSleep = false;
       const v = b.linvel();
       const sp = Math.hypot(v.x, v.y, v.z);
       if (sp > 14) { const k = 14 / sp; b.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true); }
+      const w = b.angvel();
+      const sw = Math.hypot(w.x, w.y, w.z);
+      if (sw > 22) { const k = 22 / sw; b.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true); }
     }
-    const pq = hips.parent.getWorldQuaternion(new THREE.Quaternion());
-    const bq = {};
-    for (const [k, b] of Object.entries(this.bodies)) { const r = b.rotation(); bq[k] = new THREE.Quaternion(r.x, r.y, r.z, r.w); }
+    // nach dem Aufprall staerker daempfen, dann einschlafen lassen: liegt ruhig statt zu wackeln
+    if (!this.settled && this.age > 1.6) {
+      this.settled = true;
+      for (const b of list) { b.setLinearDamping(1.4); b.setAngularDamping(7); }
+    }
+    if (this.settled && !this.asleep && this.age > 3 && this.resting) { this.asleep = true; for (const b of list) b.sleep(); }
+    if (allSleep && this.synced) return;      // nichts bewegt sich: Knochen bleiben, wie sie sind
+    this.synced = true;
+    hips.parent.matrixWorld.decompose(_t, _pq, _off);
+    const bq = this._bq || (this._bq = {});
+    for (const [k, b] of Object.entries(this.bodies)) { const r = b.rotation(); (bq[k] || (bq[k] = new THREE.Quaternion())).set(r.x, r.y, r.z, r.w); }
     const visit = (bone, parentQ) => {
       const key = FOLLOW[short(bone.name)];
       let wq;
       if (key && this.bodies[key]) {
-        wq = bq[key].clone().multiply(this.q0.get(bone));
-        bone.quaternion.copy(parentQ.clone().invert().multiply(wq));
+        wq = bone.userData.rdW || (bone.userData.rdW = new THREE.Quaternion());
+        wq.copy(bq[key]).multiply(this.q0.get(bone));
+        bone.quaternion.copy(_wq.copy(parentQ).invert()).multiply(wq);
       } else {
-        wq = parentQ.clone().multiply(bone.quaternion);
+        wq = bone.userData.rdW || (bone.userData.rdW = new THREE.Quaternion());
+        wq.copy(parentQ).multiply(bone.quaternion);
       }
       if (bone === hips && this.bodies.pelvis) {
         const t = this.bodies.pelvis.translation();
         const c0 = this.body0.pelvis;
-        const off = this.p0.get(bone).clone().sub(c0).applyQuaternion(bq.pelvis);
-        const pos = new THREE.Vector3(t.x, t.y, t.z).add(off);
+        _off.copy(this.p0.get(bone)).sub(c0).applyQuaternion(bq.pelvis);
+        _p.set(t.x, t.y, t.z).add(_off);
         bone.parent.updateWorldMatrix(true, false);
-        bone.position.copy(bone.parent.worldToLocal(pos));
+        bone.position.copy(bone.parent.worldToLocal(_p));
       }
       for (const c of bone.children) if (c.isBone) visit(c, wq);
     };
-    visit(hips, pq);
+    visit(hips, _pq);
   }
+
+  // Physik abbauen, die Pose bleibt (aeltester Ragdoll bei zu vielen Leichen)
+  freeze() { this.sync(); this.dispose(); }
 
   // liegt die Leiche still?
   get resting() {
