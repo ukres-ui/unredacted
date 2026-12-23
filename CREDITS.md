@@ -33,7 +33,7 @@ Alles in diesem Prototyp ist frei nutzbar (CC0) oder steht unter **CC-BY 4.0** (
 ## Poly Haven (CC0)
 
 - Texturen: concrete_floor_worn_001 (4K), concrete_floor_02, asphalt_02, concrete_wall_003, plywood, corrugated_iron, rusty_metal_02, metal_plate
-- Himmel (HDRI): kloppenheim_07
+- Himmel (HDRI): kloppenheim_07 (Hinterhof, Nacht), kloppenheim_06_puresky (Güterbahnhof, Abend), sunflowers_puresky (Ruine, Tag)
 - Karte „Die Ruine“ (Dezember 2026), Texturen: rough_plaster_broken, peeling_painted_wall, damaged_concrete_floor, dirty_tiles, sparse_grass, rubble, gravel_floor_02, old_wood_floor
 - Karte „Die Ruine“, Modelle: shrub_01, shrub_02, shrub_04, tree_small_02, dead_tree_trunk, old_bed_frame, metal_office_desk, covered_car, trashbag, drawer_cabinet, spray_paint_bottles, caged_hanging_light, rollershutter_door
 - Modelle: Barrel_01, barrel_03, wooden_crate_01, cardboard_box_01, metal_trash_can, old_tyre, utility_box_02, WetFloorSign_01, steel_frame_shelves_01, exterior_aircon_unit, flood_lights, portable_generator, hanging_industrial_lamp, mounted_fluorescent_lights, old_military_crate, wooden_military_crate, metal_jerrycan, cement_bag, plastic_crate_01, power_box_01, security_camera_01, modular_chainlink_fence

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { weakGpu } from '../core/Quality.js';
 import { G } from '../core/Physics.js';
+import { moodOf } from '../world/Moods.js';
+import { sunMap, distance } from './WorldShade.js';
 
 // Turbo-Grafik fuer PCs ohne echte Grafikkarte. Statt 20 Lampen pro Bildpunkt zu rechnen, wird das Licht der Karte beim
 // Laden EINMAL in ein grobes 3D-Raster geschrieben (Strahlen zu jeder Lampe, Waende werfen also Schatten). Jede Oberflaeche
@@ -12,14 +14,42 @@ const U = {
   uExp: { value: 1 }, uFog: { value: new THREE.Vector4(0.04, 0.05, 0.07, 0.022) },
   uFlP: { value: new THREE.Vector3() }, uFlD: { value: new THREE.Vector3(0, 0, -1) }, uFl: { value: 0 },
   uMzP: { value: new THREE.Vector3() }, uMz: { value: 0 },
+  // Stimmung der Karte (Moods.js) und die einmal gerechneten Schatten (WorldShade.js)
+  uSky: { value: new THREE.Vector3(0.075, 0.095, 0.15) }, uBase: { value: new THREE.Vector3(0.035, 0.042, 0.058) },
+  uSun: { value: new THREE.Vector3() }, uSunD: { value: new THREE.Vector3(0, 1, 0) }, tSun: { value: null }, uSunM: { value: new THREE.Matrix4() },
+  tDist: { value: null }, uDMin: { value: new THREE.Vector3() }, uDInv: { value: new THREE.Vector3() },
 };
+const SUN_GLSL = /* glsl */ `
+uniform vec3 uSky, uBase;
+uniform highp sampler2DShadow tSun; uniform mat4 uSunM; uniform vec3 uSun, uSunD;
+float sunVis(vec3 w) {
+  vec3 p = (uSunM * vec4(w, 1.0)).xyz;
+  if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 1.0;
+  p.z -= 0.0007;
+  #ifdef TURBO_LITE
+    return texture(tSun, p);
+  #else
+    vec2 o = vec2(0.9 / 2048.0, 0.35 / 2048.0);
+    return 0.25 * (texture(tSun, p + vec3(o.x, o.y, 0.0)) + texture(tSun, p + vec3(-o.y, o.x, 0.0)) + texture(tSun, p + vec3(-o.x, -o.y, 0.0)) + texture(tSun, p + vec3(o.y, -o.x, 0.0)));
+  #endif
+}
+`;
+const DIST_GLSL = /* glsl */ `
+uniform highp sampler3D tDist; uniform vec3 uDMin, uDInv; uniform float uArch;
+// dunkle Ecken: ist einen halben Meter vor der Flaeche schon wieder eine Wand oder ein Moebel, kommt dort weniger Licht hin
+float corner(vec3 w, vec3 n) {
+  vec2 d = min(texture(tDist, (w + n * 0.42 - uDMin) * uDInv).rg * 2.86, 1.0);
+  d = d * (2.0 - d);
+  return uArch > 0.75 ? mix(0.34, 1.0, d.r) * mix(0.42, 1.0, d.g) : mix(0.45, 1.0, d.r);
+}
+`;
 
 const VERT_HEAD = /* glsl */ `
 varying vec3 vTW; varying vec3 vTN; varying vec3 vTL;
 #ifdef TURBO_DYN
 varying vec4 vTF;
 #endif
-uniform highp sampler3D tVol; uniform vec3 uVMin, uVInv; uniform vec4 uFog; uniform vec3 uMzP; uniform float uMz, uTGain;
+uniform highp sampler3D tVol; uniform vec3 uVMin, uVInv, uSky, uBase; uniform vec4 uFog; uniform vec3 uMzP; uniform float uMz, uTGain;
 `;
 const VERT = /* glsl */ `#include <project_vertex>
 {
@@ -51,7 +81,7 @@ const VERT = /* glsl */ `#include <project_vertex>
     float gz = textureLod(tVol, c + vec3(0.0, 0.0, e.z), 0.0).g - textureLod(tVol, c - vec3(0.0, 0.0, e.z), 0.0).g;
     vec3 kd = normalize(vec3(gx * 3.0, 0.42, gz * 3.0));
     float nl = dot(tn, kd) * 0.5 + 0.5;
-    vec3 E = a.rgb * a.rgb * ${MAXE.toFixed(1)} + vec3(0.05, 0.06, 0.085) + vec3(0.07, 0.09, 0.14) * a.a;
+    vec3 E = a.rgb * a.rgb * ${MAXE.toFixed(1)} + uBase * 1.45 + uSky * a.a;
     vec3 h = normalize(kd + toC / max(dC, 1e-3));
     float sp = max(dot(tn, h), 0.0); sp *= sp; sp *= sp; sp *= sp;
     vTL += E * (nl * nl * 1.15 + 0.16) * uTGain + E * sp * uTGain * 0.55;
@@ -63,18 +93,19 @@ varying vec3 vTW; varying vec3 vTN; varying vec3 vTL;
 varying vec4 vTF;
 #endif
 uniform highp sampler3D tVol; uniform vec3 uVMin, uVInv, uFlP, uFlD, emissive, uMzP; uniform vec4 uFog; uniform float uExp, uFl, uMz;
-`;
+${SUN_GLSL}`;
 const FRAG = /* glsl */ `
 {
   vec3 E = vTL;
   #ifndef TURBO_DYN
     vec4 v = texture(tVol, (vTW + vTN * 0.4 - uVMin) * uVInv);
-    E += v.rgb * v.rgb * ${MAXE.toFixed(1)} + vec3(0.04, 0.05, 0.07) + vec3(0.075, 0.095, 0.15) * v.a * (vTN.y * 0.35 + 0.65);
+    E += v.rgb * v.rgb * ${MAXE.toFixed(1)} + uBase * 1.2 + uSky * v.a * (vTN.y * 0.35 + 0.65);
     E *= 0.86 + 0.14 * vTN.y + 0.07 * vTN.x;
     if (uMz > 0.0) { vec3 mz = uMzP - vTW; float m2 = dot(mz, mz) + 0.3; E += vec3(1.0, 0.72, 0.42) * (uMz * max(0.1, dot(mz, vTN) * inversesqrt(m2)) / m2); }
     // Nebel je Bildpunkt (grosse Flaechen), ohne exp(): schnelle Naeherung
     vec3 td = vTW - cameraPosition; float tf = uFog.w * uFog.w * dot(td, td); vec4 vTF = vec4(uFog.rgb, tf / (1.0 + tf));
   #endif
+  { float sn = dot(vTN, uSunD); if (sn > 0.0) E += uSun * (sn * sunVis(vTW + vTN * 0.04)); }
   if (uFl > 0.0) {
     vec3 fd = vTW - uFlP; float d2 = dot(fd, fd) + 0.05; float il = inversesqrt(d2); fd *= il;
     float cone = clamp((dot(fd, uFlD) - 0.88) * 11.0, 0.0, 1.0);
@@ -91,6 +122,7 @@ const FRAG = /* glsl */ `
 const FRAG_Q_HEAD = /* glsl */ `
 #define TURBO_Q
 uniform sampler2D tNor, tArm, tEmi; uniform float uHasE, uHasN, uHasA, uRough, uMetal, uWet;
+${DIST_GLSL}
 float tqh(vec2 p) { p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
 float tqn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(tqh(i), tqh(i + vec2(1.0, 0.0)), f.x), mix(tqh(i + vec2(0.0, 1.0)), tqh(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -112,6 +144,10 @@ const FRAG_Q = /* glsl */ `
     }
   #endif
   vec3 alb = diffuseColor.rgb;
+  #if defined(TURBO_DYN) && defined(USE_MAP)
+    // sehr dunkle Teile (schwarzer Kunststoff, bruenierter Stahl): etwas aufhellen und leicht koernen, sonst wirken sie wie ein Loch im Bild
+    { float dk = 1.0 - smoothstep(0.02, 0.12, max(alb.r, max(alb.g, alb.b))); alb += vec3(0.019, 0.02, 0.022) * dk * (0.65 + 0.7 * tqn(vMapUv * 420.0)); rough = mix(rough, max(rough, 0.5), dk); }
+  #endif
   float pud = 0.0;
   #ifndef TURBO_DYN
     // grossflaechiger Schmutz und Pfuetzen gegen sichtbare Kachelmuster
@@ -138,7 +174,13 @@ const FRAG_Q = /* glsl */ `
   vec3 kd = normalize(gd * 4.0 + vec3(0.0, 0.34, 0.0) + gN * 0.12);
   float nl = dot(N, kd) * 0.5 + 0.5; nl *= nl;
 #endif
-  vec3 sky = vec3(0.075, 0.095, 0.15) * v.a, base = vec3(0.035, 0.042, 0.058);
+  E /= 1.0 + 0.11 * max(E.r, max(E.g, E.b));       // direkt unter Lampen nicht weiss ausbrennen
+  vec3 sky = uSky * v.a, base = uBase;
+  #ifndef TURBO_DYN
+    float cor = uArch > 0.0 ? corner(vTW, gN) : 1.0;
+  #else
+    float cor = 1.0;
+  #endif
   vec3 dif = E * (nl * 1.2 + 0.14) + (sky + base) * (N.y * 0.35 + 0.7);
   float gl = exp2(9.0 * (1.0 - rough) + 1.0);
   vec3 F0 = mix(vec3(0.04), alb, metal);
@@ -148,16 +190,20 @@ const FRAG_Q = /* glsl */ `
   // Spiegelung grob: Helligkeit dort, wohin der Blick abprallt
   vec3 rd = reflect(-V, N); vec3 refl = vec3(0.0);
   #ifdef TURBO_LITE
-  refl = E * 0.35 + vec3(0.075, 0.095, 0.15) * v.a * max(rd.y, 0.0);
+  refl = E * 0.35 + uSky * v.a * max(rd.y, 0.0);
   if (pud > 0.05)
   #endif
   {
   vec4 rv = texture(tVol, (vTW + rd * 2.6 - uVMin) * uVInv);
   // Der Blick prallt 2,6 m weit ab und landet drinnen leicht hinter der Wand oder ueber dem Dach: Himmel zaehlt nur, wenn die Stelle selbst Himmel sieht,
   // und Lampenlicht von dort hoechstens so hell wie die Umgebung (sonst helle graublaue Flecken auf Waffen)
-  refl = min(rv.rgb * rv.rgb * ${MAXE.toFixed(1)}, E * 2.5 + 0.03) * 0.5 + vec3(0.075, 0.095, 0.15) * min(rv.a, v.a) * max(rd.y, 0.0);
+  refl = min(rv.rgb * rv.rgb * ${MAXE.toFixed(1)}, E * 2.5 + 0.03) * 0.5 + uSky * min(rv.a, v.a) * max(rd.y, 0.0);
   }
   vec3 spec = E * sp + refl * (1.0 - rough * 0.75);
+  dif *= cor; spec *= cor;
+  // Sonne oder Mond: harte Richtung, Schatten aus dem einmal gerechneten Bild
+  { float sg = dot(gN, uSunD), sn = max(dot(N, uSunD), 0.0);
+    if (sg > 0.0) { float sv = sunVis(vTW + gN * 0.04) * min(1.0, sg * 8.0); dif += uSun * (sn * sv); spec += uSun * (sv * pow(max(dot(N, normalize(uSunD + V)), 0.0), gl) * (gl * 0.05 + 0.12)); } }
   if (uMz > 0.0) { vec3 mz = uMzP - vTW; float m2 = dot(mz, mz) + 0.3; dif += vec3(1.0, 0.72, 0.42) * (uMz * max(0.08, dot(mz, N) * inversesqrt(m2)) / m2); }
   if (uFl > 0.0) {
     vec3 fd = vTW - uFlP; float d2 = dot(fd, fd) + 0.05; float il = inversesqrt(d2); fd *= il;
@@ -169,6 +215,7 @@ const FRAG_Q = /* glsl */ `
   #ifdef TURBO_DYN
     // Waffen und Figuren: Metall spiegelt nur grob, sonst wirkt der Stahl weiss
     dif *= mix(1.2, 0.85, metal);
+    spec += (sky + base + E * 0.35) * fr * 0.3;      // weiche Lichtkante, hebt den Umriss ab
     spec = min(spec, vec3(0.8 / uExp)) * mix(1.0, 0.45 * (0.25 + 0.75 * smoothstep(-0.35, 0.8, rd.y)), metal);
   #endif
   vec3 glow = emissive;
@@ -189,7 +236,7 @@ const FRAG_Q = /* glsl */ `
 function patchQ(m, dyn, x, pre) {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U, { emissive: { value: new THREE.Color() }, uTGain: { value: 1 }, tNor: { value: x.nor }, tArm: { value: x.arm }, tEmi: { value: x.emi }, uHasE: { value: x.emi ? 1 : 0 },
-      uHasN: { value: x.nor ? 1 : 0 }, uHasA: { value: x.arm ? 1 : 0 }, uRough: { value: x.rough }, uMetal: { value: x.metal }, uWet: { value: x.wet } });
+      uHasN: { value: x.nor ? 1 : 0 }, uHasA: { value: x.arm ? 1 : 0 }, uRough: { value: x.rough }, uMetal: { value: x.metal }, uWet: { value: x.wet }, uArch: { value: x.arch } });
     if (pre) pre.f.call(m, sh);        // eigene Zusaetze (Tarnung, Einschussloecher, Graffiti) zuerst
     const D = (dyn ? '#define TURBO_DYN\n' : '') + (weakGpu() ? '#define TURBO_LITE\n' : '');
     // Eckpunkte: nur Lage und Normale weitergeben, gerechnet wird je Bildpunkt
@@ -243,6 +290,10 @@ function patchPbr(m) {
         // Richtung des Lichts aus dem Helligkeitsgefaelle: Normalenkarten bleiben sichtbar
         vec3 gd = vec3(texture(tVol, c + vec3(e.x, 0.0, 0.0)).g - v.g, 0.12, texture(tVol, c + vec3(0.0, 0.0, e.z)).g - v.g);
         float nl = 0.72 + 0.42 * dot(wN, normalize(gd));
+        float open = mix(0.1, 1.0, smoothstep(0.02, 0.7, v.a));
+        #if defined(USE_ENVMAP) && defined(STANDARD)
+          iblIrradiance *= open; radiance *= open;
+        #endif
         irradiance += v.rgb * v.rgb * ${(MAXE * Math.PI).toFixed(2)} * nl; }
       #endif`);
   };
@@ -250,6 +301,8 @@ function patchPbr(m) {
   m.customProgramCacheKey = () => base + '-vol';
   m.needsUpdate = true;
 }
+
+const SKYDIR = [[0.7, 0.71, 0], [-0.7, 0.71, 0], [0, 0.71, 0.7], [0, 0.71, -0.7]];
 
 export class Turbo {
   constructor(game) {
@@ -276,7 +329,7 @@ export class Turbo {
     // Felder, die der uebrige Code anfasst; three.js rechnet emissive * emissiveIntensity selbst in den Shader
     m.emissive = src.emissive ? src.emissive.clone() : new THREE.Color(0); m.emissiveIntensity = Math.min(2.2, src.emissiveIntensity || 0) * (src.emissiveMap && !(this.fine && src.map) ? (dyn ? 0 : 0.2) : 1);   // Leuchtkarte (Leuchtpunkte der Visierung): nur Niedrig kann sie lesen. Ohne Karte leuchtete der ganze Schlitten weiss.
     m.envMapIntensity = 0; m.roughness = src.roughness; m.metalness = src.metalness;
-    const maps = { nor: src.normalMap || null, emi: src.map && src.emissiveMap || null, arm: src.roughnessMap || null, rough: src.roughness ?? 0.9, metal: src.metalnessMap || !src.roughnessMap ? src.metalness || 0 : 0, wet: src.userData.wet || 0 };
+    const maps = { arch: src.userData.tile ? 1 : 0.5, nor: src.normalMap || null, emi: src.map && src.emissiveMap || null, arm: src.roughnessMap || null, rough: src.roughness ?? 0.9, metal: src.metalnessMap || !src.roughnessMap ? src.metalness || 0 : 0, wet: src.userData.wet || 0 };
     if (this.fine) { Object.defineProperty(m.userData, 'tn', { value: maps.nor, enumerable: false }); Object.defineProperty(m.userData, 'ta', { value: maps.arm, enumerable: false }); }
     const pre = src.userData.turboPre ? { f: src.onBeforeCompile, k: '-' + src.userData.turboPre } : null;
     if (src.userData.camo) maps.metal *= 0.35;
@@ -308,6 +361,7 @@ export class Turbo {
       return;
     }
     const s = level.scene, skip = new Set(moving);
+    try { const S = sunMap(this.game.engine.renderer, level, this.mood.dir, moving); U.tSun.value = S.tex; U.uSunM.value.copy(S.mat); } catch (e) { console.warn('[Sonnenbild]', e); }
     const walk = (o) => { if (skip.has(o)) return; if (o.isMesh || o.isLight) this._one(o, false); for (const c of o.children) walk(c); };
     walk(s);
     // Neues in der Szene (Beute, Granaten, Kisten) sofort umwandeln, noch vor dem ersten Bild: sonst baut der Browser fuer ein halbes Bild einen teuren Shader
@@ -315,7 +369,8 @@ export class Turbo {
     for (const m of moving) this.apply(m, true);
     s.environment = null; s.fog = null;
     // Potato: einfarbiger Himmel. Niedrig behaelt den echten Nachthimmel (kostet nur eine Textur)
-    if (!this.fine || !s.background || !s.background.isTexture) s.background = new THREE.Color(0x0a0e18);
+    if ((!this.fine && !this.mood.bounce) || !s.background || !s.background.isTexture)      // tagsueber gehoert der Himmel auch auf der untersten Stufe dazu
+      s.background = new THREE.Color(0x0a0e18);
     for (const k of Object.keys(this.game.fx)) { const v = this.game.fx[k]; if (v && v.isMaterial) this.game.fx[k] = this.material(v, true); }
   }
   _pbrRoot(root) { root.traverse((o) => { if (o.isMesh && o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) patchPbr(m); }); }
@@ -341,6 +396,7 @@ export class Turbo {
     const x0 = -S.w / 2 - 1, z0 = -S.d / 2 - 1;
     const nx = Math.ceil((S.w + 2) / DX) + 1, nz = Math.ceil((S.d + 2) / DX) + 1, n = nx * NY * nz;
     const E = new Float32Array(n * 4), solid = new Uint8Array(n);
+    const mood = this.mood = moodOf(level.M), day = mood.bounce > 0, sd = new THREE.Vector3(...mood.dir).normalize();
     const lamps = [];
     level.scene.updateMatrixWorld(true);
     level.scene.traverse((o) => {
@@ -365,7 +421,15 @@ export class Turbo {
       d.x = 0.08; d.y = 0.99; d.z = 0.05;
       const up = W.castRay(ray, 30, true, undefined, mask);
       if (up && up.timeOfImpact < 1e-4) { solid[q] = 1; continue; }
-      E[q * 4 + 3] = up ? 0 : 1;
+      let open = up ? 0 : 1;
+      if (day) {
+        // am Tag zaehlt, wie viel Himmel man sieht (Fenster, offene Tore), nicht nur senkrecht nach oben
+        for (const [a, b, c] of SKYDIR) { d.x = a; d.y = b; d.z = c; if (!W.castRay(ray, 30, true, undefined, mask)) open++; }
+        open /= SKYDIR.length + 1;
+        d.x = sd.x; d.y = sd.y; d.z = sd.z;
+        if (!W.castRay(ray, 80, true, undefined, mask)) for (let c = 0; c < 3; c++) E[q * 4 + c] += mood.sun[c] * mood.bounce;
+      }
+      E[q * 4 + 3] = open;
       for (const L of lamps) {
         const dx = L.p.x - x, dy = L.p.y - y, dz = L.p.z - z, d2 = dx * dx + dy * dy + dz * dz;
         if (d2 > L.r * L.r) continue;
@@ -422,7 +486,10 @@ export class Turbo {
     U.uVMin.value.set(x0 - DX / 2, Y0 - DY / 2, z0 - DX / 2);
     U.uVInv.value.set(1 / (nx * DX), 1 / (NY * DY), 1 / (nz * DX));
     this.vol = { data, nx, nz, x0, z0 };
-    const f = level.scene.fog; if (f) U.uFog.value.set(f.color.r * 1.2, f.color.g * 1.2, f.color.b * 1.2, f.density || 0.02);
+    const f = level.scene.fog; if (f) U.uFog.value.set(mood.haze[0], mood.haze[1], mood.haze[2], (f.density || 0.02) * mood.hazeK);
+    U.uSky.value.set(...mood.sky); U.uBase.value.set(...mood.base); U.uSun.value.set(...mood.sun); U.uSunD.value.copy(sd);
+    this.skyL = mood.sky[1] + mood.sun[1] * 0.42; this.baseL = mood.base[1] + 0.008;
+    try { const D = distance(level); U.tDist.value = D.tex; U.uDMin.value.copy(D.min); U.uDInv.value.copy(D.inv); } catch (e) { console.warn('[Abstand]', e); }
     return lamps.length;
   }
 
@@ -431,7 +498,7 @@ export class Turbo {
     const V = this.vol; if (!V) return 0.3;
     const i = THREE.MathUtils.clamp(Math.round((p.x - V.x0) / DX), 0, V.nx - 1), k = THREE.MathUtils.clamp(Math.round((p.z - V.z0) / DX), 0, V.nz - 1), j = THREE.MathUtils.clamp(Math.round((p.y - Y0) / DY), 0, NY - 1);
     const q = ((k * NY + j) * V.nx + i) * 4, g = V.data[q + 1] / 255;
-    return g * g * MAXE + V.data[q + 3] / 255 * 0.1 + 0.05;
+    return g * g * MAXE + V.data[q + 3] / 255 * this.skyL + this.baseL;
   }
 
   update(dt) {
@@ -451,7 +518,7 @@ export class Turbo {
     const d = this._d || (this._d = new THREE.Vector3()), p = this._p || (this._p = new THREE.Vector3());
     cam.getWorldDirection(d);
     const l = (this.lum(cam.position) + this.lum(p.copy(cam.position).addScaledVector(d, 4)) + this.lum(p.copy(cam.position).addScaledVector(d, 9))) / 3;
-    const want = THREE.MathUtils.clamp(1.5 / (l + 0.22), 0.75, 4.2);
+    const want = THREE.MathUtils.clamp(1.5 / (l + 0.22), 0.5, 4.2);
     this.exp += (want - this.exp) * Math.min(1, dt * 1.8);
     U.uExp.value = this.exp;
     const on = f && f.on && g.state !== 'menu';

@@ -158,6 +158,12 @@ export async function createMaterials(assets, keys = null) {
     m.userData.tile = d.tile;
     out[key] = m;
   }));
+  // Farbvarianten derselben Textur: Container in Farbe, dunkler Stahl fuer Rahmen, dunkles Holz fuer Leisten
+  const tint = (name, from, hex) => { const b = out[from]; if (!b) return; const m = b.clone(); enhanceSurface(m, LOOK[from] || {}); m.color.setHex(hex); m.name = name; out[name] = m; };
+  tint('ironR', 'iron', 0xb0523c); tint('ironB', 'iron', 0x4f7894); tint('ironG', 'iron', 0x6d8a62); tint('ironY', 'iron', 0xc09a4c);
+  tint('steelD', 'metal', 0x4a4d50); tint('steelG', 'metal', 0x6f7a68); tint('crateF', 'plywood', 0x7d6a52);
+  if (out.grass) out.grass.color.setHex(0xc3dc9c);       // die Bodentextur ist fast braun, etwas ins Gruene ziehen
+  if (out.metal && out.metal.map) out.metal.color.setHex(0x7e8084);      // Rost ja, aber nicht leuchtend gelb
   // einfache Zusatzmaterialien
   out.mattress = new THREE.MeshStandardMaterial({ color: 0x7d7566, roughness: 1 });
   out.mattress.userData.tile = 1;

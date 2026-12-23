@@ -916,8 +916,9 @@ export class Life {
         this.skyT = rnd(55, 130);
         const r = Math.random(), a = rnd(0, TAU), d = rnd(110, 170);
         const pos = { x: this.cam.x + Math.cos(a) * d, y: 14, z: this.cam.z + Math.sin(a) * d };
+        const day = !!this.game.level?.mood?.bounce;        // tagsueber und abends kein Gewitter bei klarem Himmel
         if (r < 0.4) this._snd('siren', pos, 0.45, 420, { lowpass: 1800, reverb: 0.5, delay: true });
-        else if (r < 0.62) this._snd('heli', pos, 0.6, 420, { lowpass: 2600, reverb: 0.4 });
+        else if (day || r < 0.62) this._snd('heli', pos, 0.6, 420, { lowpass: 2600, reverb: 0.4 });
         else this._lightning(pos);
       },
     };
@@ -930,7 +931,7 @@ export class Life {
         if (this.skyT > 0 || this.game.state === 'menu') return;
         this.skyT = rnd(60, 140);
         const a = rnd(0, TAU), d = rnd(110, 170);
-        this._snd(Math.random() < 0.5 ? 'siren' : 'thunder', { x: this.cam.x + Math.cos(a) * d, y: 14, z: this.cam.z + Math.sin(a) * d }, 0.45, 420, { lowpass: 2200, reverb: 0.4 });
+        this._snd(Math.random() < 0.5 || this.game.level?.mood?.bounce ? 'siren' : 'thunder', { x: this.cam.x + Math.cos(a) * d, y: 14, z: this.cam.z + Math.sin(a) * d }, 0.45, 420, { lowpass: 2200, reverb: 0.4 });
       },
     };
   }

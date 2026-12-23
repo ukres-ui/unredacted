@@ -7,7 +7,7 @@ export const DRONE = {
   first: 25,          // s bis zur ersten Drohne
   charge: 70,         // s Ladezeit danach
   perKill: 15,        // s Bonus je Kill
-  battery: 24,        // s Flugzeit
+  battery: 30,        // s Flugzeit
   hp: 40,
   speed: 21,          // m/s Obergrenze (Server)
   radius: 4.6, lethal: 1.5, damage: 140,
@@ -55,12 +55,26 @@ export function droneMessage(room, e, m) {
   const M = room.M.MAP_SIZE;
   const inside = Math.abs(p[0]) <= M.w / 2 && Math.abs(p[2]) <= M.d / 2 && p[1] > -0.1 && p[1] <= DRONE.ceiling;
   if (step <= d.room && inside) {
-    if (step > 0.02 && !room.M.bulletClear(d.p, p)) { blow(room, d, e); return; }   // gegen eine Wand geflogen
+    // Zwischen zwei Meldungen (0,05 s) kann die Drohne eng um eine Ecke fliegen: dann zaehlt der Bogen. Fuehrt kein Weg hin, bleibt sie
+    // fuer den Server vor der Wand; kommt sie dort nicht mehr weg, zuendet sie.
+    if (step > 0.02 && !room.M.bulletClear(d.p, p) && !around(room, d.p, p)) {
+      d.stuck = (d.stuck || 0) + 1;
+      if (m.a === 'boom' || d.stuck > 5) blow(room, d, e);
+      return;
+    }
+    d.stuck = 0;
     d.room -= step;
     d.p = p;
     d.yaw = num(m.y); d.pitch = num(m.i); d.roll = num(m.r);
   }
   if (m.a === 'boom') blow(room, d, e);
+}
+
+function around(room, a, b) {
+  if (dist(a, b) > 2) return false;
+  const c = room.M.bulletClear;
+  for (const q of [[a[0], b[1], b[2]], [b[0], b[1], a[2]], [a[0], b[1], a[2]], [b[0], a[1], b[2]]]) if (c(a, q) && c(q, b)) return true;
+  return false;
 }
 
 // Ende ohne Explosion: 0 = abgebrochen, 1 = Akku leer, 2 = Pilot tot, 3 = abgeschossen

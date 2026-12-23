@@ -298,7 +298,7 @@ export const TREE_LIST = TREES.map(([x, y]) => [W(x), Z(y)]);
 export const BUSH_LIST = BUSHES.map(([x, y, r]) => [W(x), Z(y), r]);
 
 // ===================================================================== Optik
-export const ENV = { ground: 'gravel', backdrop: true, fog: 0.018, moon: 0.8 };
+export const ENV = { ground: 'gravel', backdrop: true, fog: 0.018, moon: 0.8, mood: 'abend' };
 export const GROUND_PATCHES = [
   { mat: 'asphalt', min: [W(0), Z(7)], max: [W(42), Z(0)] },
   { mat: 'asphalt', min: [W(42), Z(7)], max: [W(84), Z(0)] },

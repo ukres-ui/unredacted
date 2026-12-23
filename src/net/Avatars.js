@@ -10,6 +10,7 @@ import { WEAPON_IDS, PLAYER_COLORS } from '../shared/Room.js';
 import { Outfit } from './Outfit.js';
 import { lookMaterial, attachmentMesh } from './GunLook.js';
 import { prepareLite, LiteLook } from './FigureLite.js';
+import { FigureShadows } from './FigureShadows.js';
 import { sanitizeOutfit, isDefaultCode, SLOT_INDEX, BAND_COL, defaultOutfit, encodeOutfit } from '../shared/cosmetics.js';
 
 // Andere Spieler und Bots: animierte Figuren, gesteuert von den Server-Bildern (100 ms interpoliert, zusaetzlich weich nachgefuehrt).
@@ -953,6 +954,7 @@ export class Avatars {
       }
       a.update(dt);
     }
+    if (this.turbo) (this.shadows || (this.shadows = new FigureShadows(this.game))).update(this.map.values());
     // Taschenlampen der naechsten drei
     const cam = this.game.engine.camera.position;
     let lit = this._lit || (this._lit = []);

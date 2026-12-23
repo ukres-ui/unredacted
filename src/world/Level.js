@@ -1,4 +1,7 @@
 import { PROP_MODEL } from '../shared/maps/props.js';
+import { moodOf, sunAzimuth } from './Moods.js';
+import { dressBox, rubble, weeds, patchShape } from './Dress.js';
+import { backdrop } from './Backdrop.js';
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { SURFACE, createMaterials, boxGeometry } from './Materials.js';
@@ -193,15 +196,18 @@ export class Level {
   // ---------------------------------------------------------------- Himmel, Mond, Nebel
   async _environment() {
     const s = this.scene;
-    const hdr = await this.assets.hdr(`assets/hdri/kloppenheim_07_${this.assets.maxTex <= 1024 ? '1k' : '2k'}.hdr`);
+    const mood = this.mood = moodOf(this.M), low = !!this.game.settings.get('turbo');
+    const hdr = await this.assets.hdr(`assets/hdri/${mood.hdr}_${this.assets.maxTex <= 1024 ? '1k' : '2k'}.hdr`);
     this.hdr = hdr;
     s.background = hdr;
-    s.backgroundIntensity = 0.32;
+    s.backgroundIntensity = low ? mood.bgLow : mood.bg;
+    // Himmel so drehen, dass die Sonne im Bild dort steht, wo die Schatten herkommen
+    if (mood.bounce) { const r = sunAzimuth(hdr) - Math.atan2(mood.dir[2], mood.dir[0]); s.backgroundRotation.y = r; s.environmentRotation.y = r; }
     s.environment = hdr;
-    s.environmentIntensity = 0.42;
-    s.fog = new THREE.FogExp2(0x0b0d12, this.M.ENV.fog ?? 0.022);
-    const moon = new THREE.DirectionalLight(0x9fb2d6, this.M.ENV.moon ?? 0.75);
-    moon.position.set(-25, 50, 18);
+    s.environmentIntensity = mood.env;
+    s.fog = new THREE.FogExp2(mood.fog, (this.M.ENV.fog ?? 0.022) * (low ? 1 : mood.hazeK));
+    const moon = new THREE.DirectionalLight(mood.color, mood.key ?? this.M.ENV.moon ?? 0.75);
+    moon.position.set(...mood.dir).setLength(60);
     moon.castShadow = this.game.settings.get('shadows') > 0;
     const ms = this.game.settings.get('shadows') > 1 ? 2048 : 1024;
     moon.shadow.mapSize.set(ms, ms);
@@ -216,21 +222,25 @@ export class Level {
     // Schatten der Welt steht still: nur einmal (und nach Bedarf) neu rechnen
     moon.shadow.autoUpdate = false;
     moon.shadow.needsUpdate = true;
-    s.add(new THREE.HemisphereLight(0x222b3a, 0x0b0a08, 0.3));   // etwas kuehleres Himmelslicht (Mondschein)
+    s.add(new THREE.HemisphereLight(...mood.hemi));   // etwas kuehleres Himmelslicht (Mondschein)
   }
 
   // ---------------------------------------------------------------- Quader aus den Kartendaten
   _boxes() {
+    const put = (mat, g) => { if (!this.static.has(mat)) this.static.set(mat, []); this.static.get(mat).push(g); }, has = (m) => !!this.mats[m];
     this.boxCol = new Map();       // Quader -> Collider (Life: Autos zu Alarmanlagen machen)
     for (const b of this.M.BOX_LIST) {
       const w = b.max[0] - b.min[0], h = b.max[1] - b.min[1], d = b.max[2] - b.min[2];
       const c = new THREE.Vector3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
       if (b.x && b.kind === 'deco' && (this.game.settings.get('detail') ?? 2) <= 0) { /* neuer Schutt, Papier, Kabel: auf Detail 0 weglassen */ }
       else if (b.vis && b.mat && this.mats[b.mat] && (w < 60 || h > 2)) {   // nur riesige Bodenplatten weglassen, nie Waende
+        const nice = dressBox(b, has);
+        if (nice) for (const [m, q] of nice) put(m, q); else {
         const g = boxGeometry(w, h, d, this.mats[b.mat].userData.tile || 2);
         g.translate(c.x, c.y, c.z);
         if (!this.static.has(b.mat)) this.static.set(b.mat, []);
         this.static.get(b.mat).push(g);
+        }
       }
       if (!b.col) continue;
       const surface = b.kind === 'wood' || b.kind === 'ghostwood' ? (b.mat === 'mattress' ? 'cardboard' : 'wood') : SURF[b.mat] || 'concrete';
@@ -246,6 +256,9 @@ export class Level {
   }
 
   _groundVisual() {
+    rubble(this.M.BOX_LIST, (m, g) => { if (this.mats[m]) this.static.get(m)?.push(g); }, (m) => this.mats[m]?.userData.tile || 2);
+    if (!this.game.settings.get('turbo') || this.game.settings.get('preset') !== 'turbo') { const w = weeds(this.M, (this.game.settings.get('detail') ?? 2) > 0 ? 1.5 : 1); if (w) this.scene.add(w); }
+    if (this.M.ENV.backdrop) for (const o of backdrop(this.M, this.M.ENV.mood || 'nacht')) this.scene.add(o);
     const g = new THREE.PlaneGeometry(140, 120);
     g.rotateX(-Math.PI / 2);
     const uv = g.attributes.uv;
@@ -256,9 +269,8 @@ export class Level {
     this.scene.add(grass);
     for (const p of this.M.GROUND_PATCHES) {
       const w = p.max[0] - p.min[0], d = p.max[1] - p.min[1];
-      const pg = new THREE.PlaneGeometry(Math.abs(w), Math.abs(d));
-      pg.rotateX(-Math.PI / 2);
-      const u = pg.attributes.uv;
+      const pg = patchShape(Math.abs(w), Math.abs(d), 11 + this.M.GROUND_PATCHES.indexOf(p));
+      const u = pg.attributes.uv; { const q = pg.attributes.position; for (let i = 0; i < u.count; i++) u.setXY(i, q.getX(i) / Math.abs(w), q.getZ(i) / Math.abs(d)); }
       for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * Math.abs(w) / 3, u.getY(i) * Math.abs(d) / 3);
       const m = new THREE.Mesh(pg, this.mats[p.mat] || this.mats.gravel);
       m.renderOrder = -1;
@@ -701,14 +713,15 @@ export class Level {
 
   // Maschendrahtzaun fuer schwache PCs: je Feld nur zwei Dreiecke mit gemalter Raute (Alpha-Test) + Pfosten, zwei Instanz-Meshes je Abschnitt
   _fenceLite() {
-    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const c = document.createElement('canvas'); c.width = c.height = 512;
     const x = c.getContext('2d');
-    x.strokeStyle = '#9aa0a4'; x.lineWidth = 3;
-    for (let i = -128; i < 256; i += 16) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 128, 128); x.stroke(); x.beginPath(); x.moveTo(i + 128, 0); x.lineTo(i, 128); x.stroke(); }
-    x.fillStyle = '#8a9094'; x.fillRect(0, 0, 128, 5); x.fillRect(0, 123, 128, 5);
+    // Maschendraht: duenne Draehte mit 9 cm Maschen, oben und unten ein Spanndraht
+    x.strokeStyle = '#a3a9ac'; x.lineWidth = 2.6;
+    for (let i = -512; i < 1024; i += 512 / 21) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 512, 512); x.stroke(); x.beginPath(); x.moveTo(i + 512, 0); x.lineTo(i, 512); x.stroke(); }
+    x.fillStyle = '#7d8386'; x.fillRect(0, 0, 512, 7); x.fillRect(0, 505, 512, 7); x.fillRect(0, 254, 512, 4);
     const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 2;
-    const wire = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.7, metalness: 0.5 });
+    tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8;
+    const wire = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.03, depthWrite: false, side: THREE.DoubleSide, roughness: 0.7, metalness: 0.3 }); wire.userData.noSun = true;
     const postM = new THREE.MeshStandardMaterial({ color: 0x70767a, roughness: 0.6, metalness: 0.6 });
     const pg = new THREE.PlaneGeometry(2, 1.9); pg.translate(-1, 0.95 + 0.05, 0);
     const qg = new THREE.BoxGeometry(0.07, 2.0, 0.07); qg.translate(0, 1.0, 0);
@@ -771,8 +784,9 @@ export class Level {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.haloTex, color, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending }));
       s.position.copy(p); s.scale.setScalar(size); this.scene.add(s); return s;
     };
-    for (const L of this.M.LIGHTS) {
-      const p = new THREE.Vector3(...L.p);
+    const dim = this.mood.lamps;
+    for (const L0 of this.M.LIGHTS) {
+      const L = L0.power && L0.type !== 'fire' ? { ...L0, power: L0.power * dim } : L0, p = new THREE.Vector3(...L.p);
       if (L.type === 'lamp') {
         if (this.kit.ph_street_lamp_01) this._streetLamp(this.kit.ph_street_lamp_01, p, shadows);
         continue;
@@ -877,7 +891,7 @@ export class Level {
     if (bulb) new THREE.Box3().setFromObject(bulb).getCenter(head);
     else { const bb = new THREE.Box3().setFromObject(lamp); head.set(p.x, bb.max.y - 0.35, p.z); }
     // Natriumdampf-Ton, Candela (cd): 520 cd statt 800, damit Waende direkt neben dem Mast nicht ausbrennen; breiter, weicher Rand
-    const spot = new THREE.SpotLight(0xffb36e, 520, 28, 1.2, 1.0, 2);
+    const spot = new THREE.SpotLight(0xffb36e, 520 * this.mood.lamps, 28, 1.2, 1.0, 2);
     spot.position.copy(head);
     spot.target.position.set(head.x, 0, head.z);
     spot.castShadow = shadows && this.game.settings.get('lampShadows') !== false;
@@ -981,7 +995,7 @@ export class Level {
 
   _finalizeStatic() {
     for (const [mat, geos] of this.static) {
-      const merged = BufferGeometryUtils.mergeGeometries(geos.map((g) => g.toNonIndexed()), false);
+      const merged = BufferGeometryUtils.mergeGeometries(geos.map((g) => (g.index ? g.toNonIndexed() : g)), false);
       // in Stuecke teilen, damit Sichtbarkeitstests (frustum culling) noch greifen: nach Raster 12 m
       const mesh = new THREE.Mesh(merged, this.mats[mat]);
       mesh.castShadow = true;

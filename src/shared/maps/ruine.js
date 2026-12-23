@@ -78,8 +78,9 @@ function wall(axis, c, a, b, y0, top, t, mat, { holes = [], crown = null, seed =
     if (colTop > y) segs.push([y, colTop]);
     for (const [u, o] of segs) {
       if (o - u < 0.02) continue;
-      if (axis === 'x') pbox(s0, c - t / 2, s1, c + t / 2, u, o, mat, kind);
-      else pbox(c - t / 2, s0, c + t / 2, s1, u, o, mat, kind);
+      const ex = crown && o === colTop ? { crown: true } : null;      // oberstes Stueck einer abgebrochenen Mauer (Brocken in Dress.js)
+      if (axis === 'x') pbox(s0, c - t / 2, s1, c + t / 2, u, o, mat, kind, ex);
+      else pbox(c - t / 2, s0, c + t / 2, s1, u, o, mat, kind, ex);
     }
   }
 }
@@ -539,7 +540,7 @@ export const LINKS = [
 // ===================================================================== Angaben fuer die Grafik (Mehr-Karten-System)
 export const ID = 'ruine';
 export const NAME = 'Die Ruine';
-export const ENV = { ground: 'grass', backdrop: true, fog: 0.022, moon: 0.75 };
+export const ENV = { ground: 'grass', backdrop: true, fog: 0.022, moon: 0.75, mood: 'tag' };
 export const DECOR = [
   ['ph_spray_paint_bottles', 26.5, 13.2, 0, 0.3, 'y'], ['ph_spray_paint_bottles', 46.8, 32, 0, 0.3, 'y'],
   ['ph_cardboard_box_01', 44.5, 24, 0, 0.45, 'y', true], ['ph_cardboard_box_01', 20, 13.5, 0, 0.45, 'y', true], ['ph_old_tyre', 55, 26, 0, 0.7, 'maxXZ', true],

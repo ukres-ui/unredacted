@@ -466,3 +466,11 @@ Wo dieser Abschnitt älteren widerspricht, gilt dieser.
 - **Einrichtung:** `botLanes(M)` in `Details.js` hält die Strecken zwischen verbundenen Wegpunkten frei. Die festen Möbel (`DECOR`) stehen als Umrisse in `src/shared/maps/moebel.json`; `graph()` in `Room.js` sperrt Strecken hindurch und liefert `solid`, die Möbel, denen Bots ausweichen. Nach Änderungen an `DECOR`: `node tools/make_moebel.mjs`, dann `check_map.mjs`.
 - **Westen und Rucksäcke:** Stoffteile ab 3,4 cm Dicke werden als gepolsterte Form gebaut (`softBox`), Teile auf der Brust folgen der Rundung (`wrapTorso`), beides in `OutfitParts.js`.
 - **Messen:** `node tools/bench_firefox.mjs --map hof` (Ladezeiten und Bildwerte in Firefox), `node tools/stage.mjs <schritte.json> <bild.jpg> [stufe] [karte]` (Bilderbogen), `node tools/fastbuild.mjs` (schneller Zwischenbau nach `dist`), `node tools/test_botlevel.mjs`.
+
+## 23. Licht, Karten-Optik und Drohne (23.12.2026)
+Wo dieser Abschnitt älteren widerspricht, gilt dieser.
+- **Tageszeit je Karte:** `ENV.mood` in den Kartendaten (`tag` Ruine, `abend` Güterbahnhof, ohne Angabe `nacht`). Alle Farben und Stärken stehen in `src/world/Moods.js`. `_environment` dreht den Himmel so, dass die Sonne im Bild zur Richtung `dir` passt.
+- **Schatten auf den leichten Stufen:** `src/render/WorldShade.js` rechnet beim Laden einmal ein Sonnenbild (`sunMap`) und ein Abstandsraster (`distance`, dunkle Ecken). `Turbo.js` liest beides (`sunVis`, `corner`). Material mit `userData.noSun` wirft darin keinen Schatten. Figuren: `src/net/FigureShadows.js`, ein Zeichenaufruf für alle.
+- **Hüllen statt nackter Quader:** `src/world/Dress.js`. `dressBox` baut aus Quadern der Kartendaten Container, Kisten und Stahlkisten, `rubble` legt Brocken auf abgebrochene Mauern (Quader mit `crown`), `weeds` setzt Grasbüschel, `patchShape` franst Wege aus. Kollision bleibt immer der Quader.
+- **Horizont:** `src/world/Backdrop.js`, zwei gemalte Bänder (Waldrand, dahinter Häuser und Masten) für Karten mit `ENV.backdrop`.
+- **Drohne:** Das Flugverhalten ist reine Rechnung in `src/weapons/droneFlight.js` (Werte in `FLIGHT`, Test `node tools/test_flight.mjs`). Unter `crash` (8,5 m/s senkrecht) prallt sie ab, darüber zündet sie. Der Server (`drones.js`) lässt enge Bögen um Ecken zu (`around`) und sprengt erst, wenn die Drohne 6 Meldungen lang hinter einer Wand steckt.

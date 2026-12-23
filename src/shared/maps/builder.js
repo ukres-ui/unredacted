@@ -103,8 +103,9 @@ export function makeBuilder(W, Z) {
       if (colTop > y) segs.push([y, colTop]);
       for (const [u, o] of segs) {
         if (o - u < 0.02) continue;
-        if (axis === 'x') pbox(s0, c - t / 2, s1, c + t / 2, u, o, mat, kind);
-        else pbox(c - t / 2, s0, c + t / 2, s1, u, o, mat, kind);
+        const ex = crown && o === colTop ? { crown: true } : null;      // oberstes Stueck einer abgebrochenen Mauer (Brocken in Dress.js)
+      if (axis === 'x') pbox(s0, c - t / 2, s1, c + t / 2, u, o, mat, kind, ex);
+        else pbox(c - t / 2, s0, c + t / 2, s1, u, o, mat, kind, ex);
       }
     }
   }
