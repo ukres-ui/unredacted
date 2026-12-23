@@ -3,6 +3,7 @@ import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 import { boxGeometry } from './Materials.js';
 import { rng } from '../shared/maps/builder.js';
 import { G } from '../core/Physics.js';
+import { graph } from '../shared/Room.js';
 
 // Bau-Details, die aus glatten Quadern echte Raeume machen (nur Grafik, der Server kennt sie nicht):
 // Innenputz auf den Aussenwaenden, Fussleisten, Tuerzargen + offene Tuerblaetter, Fensterrahmen + Fensterbaenke,
@@ -194,6 +195,24 @@ export function clutterModels(M, detail = 2) {
   if (!M.ROOMS) return s;
   for (const r of M.ROOMS) for (const it of CATALOG[r[5]] || []) if (keepItem(it, detail)) s.add(it[0]);
   return s;
+}
+
+// Strecken zwischen verbundenen Wegpunkten: [x0, z0, x1, z1, Hoehe]
+export function botLanes(M) {
+  const N = graph(M).nodes, out = [];
+  N.forEach((n, i) => n.e.forEach((e) => { const q = N[e.to]; if (q && (i < e.to || !q.e.some((k) => k.to === i))) out.push([n.p[0], n.p[2], q.p[0], q.p[2], Math.min(n.p[1], q.p[1])]); }));
+  return out;
+}
+// Schneidet die Strecke l das Rechteck?
+export function crosses(l, x0, z0, x1, z1) {
+  let t0 = 0, t1 = 1;
+  for (const [o, d, lo, hi] of [[l[0], l[2] - l[0], x0, x1], [l[1], l[3] - l[1], z0, z1]]) {
+    if (Math.abs(d) < 1e-9) { if (o < lo || o > hi) return false; continue; }
+    let a = (lo - o) / d, b = (hi - o) / d; if (a > b) [a, b] = [b, a];
+    if (a > t0) t0 = a; if (b < t1) t1 = b;
+    if (t0 > t1) return false;
+  }
+  return true;
 }
 
 export class Details {
@@ -459,6 +478,12 @@ export class Details {
     for (const b of M.BOX_LIST) if (b.col && b.kind !== 'bound' && (b.kind !== 'floor' || b.max[1] > 0.12)) occ.push([b.min[0], b.min[2], b.max[0], b.max[2], b.min[1], b.max[1]]);
     for (const b of L.decorBB || []) occ.push(b);                // feste Kleinkram-Modelle aus den Kartendaten (DECOR): Sofa, Tisch, Schrank ...
     const wps = M.WAYPOINTS.map((w) => [M.W(w[0]), w[2] || 0, M.Z(w[1])]);
+    // Laufwege der Bots: nicht nur die Wegpunkte, auch die Strecken dazwischen bleiben frei (sonst laufen sie durch Sofas und stehen in Regalen)
+    const lanes = botLanes(M);
+    const onLane = (bb, fl) => {
+      const m = 0.34, x0 = bb.min.x - m, z0 = bb.min.z - m, x1 = bb.max.x + m, z1 = bb.max.z + m;
+      return lanes.some((l) => Math.abs(l[4] - fl) < 1 && crosses(l, x0, z0, x1, z1));
+    };
     const hitsOcc = (x0, z0, x1, z1, y0, y1, list) => list.some((o) => x1 > o[0] && x0 < o[2] && z1 > o[1] && z0 < o[3] && y1 > o[4] && y0 < o[5]);
     const v = new THREE.Vector3(), dir = new THREE.Vector3();
     // Rapier kennt neue Kollisionskoerper erst nach einem Schritt: einen winzigen Schritt rechnen, damit die Strahlen Waende finden
@@ -480,7 +505,7 @@ export class Details {
         if (!g) continue;
         const n = Math.round((mn + r() * (mx - mn + 0.999)) * (where === 'hang' || where === 'wall' ? 1 : scale) * dens);
         for (let k = 0; k < n; k++) {
-          for (let attempt = 0; attempt < 14; attempt++) {
+          for (let attempt = 0; attempt < 26; attempt++) {
             const px = p0 + 0.35 + r() * (p1 - p0 - 0.7), py = q0 + 0.35 + r() * (q1 - q0 - 0.7);
             let x = M.W(px), z = M.Z(py), y = fl + (fl > 0 ? 0.02 : outdoor ? 0 : 0.03);   // Hof und Gasse: Boden liegt genau auf 0, drinnen auf 0.03
             let rotY = r() * Math.PI * 2;
@@ -515,6 +540,7 @@ export class Details {
             const e = 0.02;
             const bad = hitsOcc(bb.min.x + e, bb.min.z + e, bb.max.x - e, bb.max.z - e, bb.min.y + 0.03, bb.max.y, occ)
               || hitsOcc(bb.min.x, bb.min.z, bb.max.x, bb.max.z, bb.min.y, bb.max.y, this.keepOut)
+              || ((collide || bb.max.y - bb.min.y > 0.45) && where !== 'hang' && onLane(bb, fl))
               || (collide && wps.some((w) => Math.abs(w[1] - fl) < 1 && Math.hypot(w[0] - (bb.min.x + bb.max.x) / 2, w[2] - (bb.min.z + bb.max.z) / 2) < 0.6 + Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) / 2));
             if (bad) { L.scene.remove(root); continue; }
             occ.push([bb.min.x, bb.min.z, bb.max.x, bb.max.z, bb.min.y, bb.max.y]);

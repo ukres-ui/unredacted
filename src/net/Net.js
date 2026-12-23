@@ -17,8 +17,8 @@ export const ONLINE_SERVER = 'https://unredacted.stahlkoerper.workers.dev';
 export const SERVER_BASE = location.hostname.endsWith('github.io') ? ONLINE_SERVER : '';
 
 // Privater Raum: Code (Buchstaben/Ziffern) + Modus + Karte + Bots an/aus -> Server-Kennung fuer connect()
-export function privateRoomId(code, mode, map, bots) {
-  return `p-${String(code).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10)}?mode=${mode}&map=${map}&bots=${bots ? 1 : 0}`;
+export function privateRoomId(code, mode, map, bots, level = 1) {
+  return `p-${String(code).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 10)}?mode=${mode}&map=${map}&bots=${bots ? 1 : 0}${bots && level !== 1 ? `&bl=${level}` : ''}`;
 }
 export function newRoomCode() {
   const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -27,15 +27,16 @@ export function newRoomCode() {
   return c;
 }
 // Einladungslink zur Spielseite (dieselbe Adresse, auf der man gerade spielt)
-export function inviteLink(code, mode, map, bots) {
+export function inviteLink(code, mode, map, bots, level = 1) {
   const u = new URL(location.href.split('?')[0].split('#')[0]);
   u.searchParams.set('room', code); u.searchParams.set('mode', mode); u.searchParams.set('map', map);
   if (bots) u.searchParams.set('bots', '1');
+  if (bots && level !== 1) u.searchParams.set('bl', level);
   return u.href;
 }
-export async function roomStatus(code, mode, map, bots) {
+export async function roomStatus(code, mode, map, bots, level = 1) {
   try {
-    const r = await fetch(`${SERVER_BASE}/api/room/${privateRoomId(code, mode, map, bots)}`, { cache: 'no-store' });
+    const r = await fetch(`${SERVER_BASE}/api/room/${privateRoomId(code, mode, map, bots, level)}`, { cache: 'no-store' });
     return r.ok ? await r.json() : null;
   } catch (e) { return null; }
 }
@@ -54,8 +55,8 @@ export async function fetchRooms() {
 
 // Offline: derselbe Raum laeuft hier im Browser
 class LocalLink {
-  constructor(mode, map, onMessage) {
-    this.room = new Room({ id: 'offline', mode, map, bots: true, now: () => performance.now() / 1000 });
+  constructor(mode, map, onMessage, botLevel) {
+    this.room = new Room({ id: 'offline', mode, map, bots: true, botLevel, now: () => performance.now() / 1000 });
     this.conn = { send: (s) => queueMicrotask(() => onMessage(s)) };
     this.timer = setInterval(() => this.room.tick(), 50);
     this.open = true;
@@ -114,7 +115,7 @@ export class Net {
       if (this.offline) {
         const [, mode = 'rounds', map = 'ruine'] = server.split(':');
         const gen = this._gen = (this._gen || 0) + 1;
-        this.link = new LocalLink(mode, map, (raw) => { if (gen === this._gen) this._receive(raw); });
+        this.link = new LocalLink(mode, map, (raw) => { if (gen === this._gen) this._receive(raw); }, this.game?.settings?.get('botLevel'));
         this.connected = true;
         this.lastRx = this.localT;
         this.link.send(this._hello());

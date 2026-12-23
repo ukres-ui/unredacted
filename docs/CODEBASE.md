@@ -451,5 +451,18 @@ Wo dieser Abschnitt Abschnitt 8/9 widerspricht, gilt dieser. Test: `node tools/t
 - **Serverliste:** `Menu._live()` (Startseite rechts), `refresh(true)` alle 8 s. `Room.status()` liefert `names`; der Worker merkt sich die Liste 3 s. Achtung: `room.bots` ist die Bot-Steuerung, `room.withBots` sagt, ob der Raum Bots hat.
 - **Bots:** `src/shared/bots.js`, Ansicht `?botdebug=1` nur offline. **Gegenstände:** `src/shared/gear.js`, Auswahl `GEAR_OFFER`. **Outfits:** `src/shared/cosmetics.js`, `src/net/Outfit*.js`.
 - **PCs ohne Grafikkarte:** `weakGpu()` in `Quality.js` (Test: `?schwach`), einfacher Shader `TURBO_LITE`, höchstens 1 Mio. Bildpunkte, `src/render/Occlusion.js` blendet Verdecktes aus. Gemessen Firefox auf Intel UHD: rund 26 fps, Bremse ist der Prozessor (etwa 18 ms je Bild für rund 430 Zeichenaufrufe).
-- **Offen:** Figuren zu einem Netz verschmelzen (jetzt 9 bis 10 Materialien), Bots stehen teils in Möbeln (`Details.js` hält nur Wegpunkte frei, nicht die Strecken).
 - `PROTOCOL` ist 5.
+
+## 22. Firefox, leichte Figuren, Bot-Stufen (23.12.2026)
+Wo dieser Abschnitt älteren widerspricht, gilt dieser.
+- **Beitritt in Firefox:** Ein Muster-Shader rechnete sein Rauschen selbst aus, Firefox/Windows brauchte dafür über 30 s. Alle Muster lesen das Rauschen jetzt aus einer 3D-Textur (`src/render/NoiseTex.js`). `Game.join()` ist gegen doppelten Aufruf geschützt und wartet nicht mehr auf den Ton. `_bench()` lässt lange Hänger weg und misst nicht während des Beitritts.
+- **Leichte Figuren (Stufen `turbo` und `low`):** `src/net/FigureLite.js` zeigt jede Figur als ein Netz mit einem Material, drei Stufen (`fig_a.glb`, `fig_b.glb`, Wechsel ab 7,5 m und 22 m in `Avatars._setLiteLvl`). Kleidungsbereiche stehen in `figureRegions.js`. Waffen in Händen: `farguns.glb` (`near_<id>`, `far_<id>`, ab 13 m fern). Eigener Körper: `fig_p.glb`. Neu bauen: `node tools/make_figures.mjs`, `node tools/make_farguns.mjs`.
+- **`userData.dirty`:** `Turbo.js` sieht eine Figur nur noch durch, wenn `root.userData.dirty` gesetzt ist. Wer einer Figur neue Teile gibt, setzt es auf `true`.
+- **Waffen-Optik für andere:** `'lo'` schickt zusätzlich `l` (Lack Haupt/Zweit) und `a2` (Aufsätze Zweit). Der Server prüft und verteilt `meta.gl[id] = [Waffe, Lack, Aufsätze, Zweitwaffe, Lack, Aufsätze]`. Anzeige: `src/net/GunLook.js` (ein Shader für alle Muster), `Avatar.setGuns`.
+- **Bot-Stufen:** `BOT_LEVELS` in `src/shared/bots.js` (Leicht, Normal, Schwer, Profi). Training: Einstellung `botLevel`; private Räume: `&bl=` in Adresse und Einladung. Öffentliche Server bleiben auf Normal.
+- **Gegenstände:** Alle in `GEAR_THROW`/`GEAR_TAC` sind freigeschaltet. `GearItem` merkt sich die Handhaltung beim Aufbau (`rest`), damit ein später gewählter Gegenstand richtig in der Hand sitzt.
+- **Blut:** `Blood.js` zeichnet jede Fleckensorte als ein `InstancedMesh` (`sets`), voll heißt: ältester Fleck der Sorte weg.
+- **Mittel/Hoch:** `Turbo._pbrRoot` stellt neue Figuren und Waffen sofort auf das Lampenlicht um, sonst baut der Browser ihre Shader zweimal. Alles, was erst im Spiel auftaucht, muss in `warm` oder in `WARM_OUTFIT`.
+- **Einrichtung:** `botLanes(M)` in `Details.js` hält die Strecken zwischen verbundenen Wegpunkten frei. Die festen Möbel (`DECOR`) stehen als Umrisse in `src/shared/maps/moebel.json`; `graph()` in `Room.js` sperrt Strecken hindurch und liefert `solid`, die Möbel, denen Bots ausweichen. Nach Änderungen an `DECOR`: `node tools/make_moebel.mjs`, dann `check_map.mjs`.
+- **Westen und Rucksäcke:** Stoffteile ab 3,4 cm Dicke werden als gepolsterte Form gebaut (`softBox`), Teile auf der Brust folgen der Rundung (`wrapTorso`), beides in `OutfitParts.js`.
+- **Messen:** `node tools/bench_firefox.mjs --map hof` (Ladezeiten und Bildwerte in Firefox), `node tools/stage.mjs <schritte.json> <bild.jpg> [stufe] [karte]` (Bilderbogen), `node tools/fastbuild.mjs` (schneller Zwischenbau nach `dist`), `node tools/test_botlevel.mjs`.

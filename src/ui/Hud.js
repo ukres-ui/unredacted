@@ -442,8 +442,8 @@ export class Hud {
 
     // Munition
     if (cur) {
-      const id = cur.id || '';
-      if (id !== this.c.wid) { this.c.wid = id; E.aWi.innerHTML = weaponImg(id); this._w(E.aN, wname(id) || cur.name || ''); }
+      const id = cur.isGear ? 'gear_' + cur.kind : cur.id || '';       // Zusatz-Gegenstaende haben ihr Bild schon in der eigenen Leiste
+      if (id !== this.c.wid) { this.c.wid = id; E.aWi.innerHTML = cur.isGear ? '' : weaponImg(id); this._w(E.aN, (cur.isGear ? '' : wname(id)) || cur.name || ''); }
       let mag = '', res = '', mode = '';
       if (cur.mag !== undefined) { mag = String(cur.mag); res = String(cur.reserve); mode = cur.data && cur.data.auto ? (cur.auto ? 'Auto' : 'Einzel') : ''; }
       else if (cur.count !== undefined) { mag = String(cur.count); res = ''; mode = 'Stück'; }

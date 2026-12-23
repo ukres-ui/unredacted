@@ -175,7 +175,11 @@ const FRAG_Q = /* glsl */ `
   #ifdef USE_MAP
     if (uHasE > 0.5) glow *= texture2D(tEmi, vMapUv).rgb;
   #endif
-  vec3 c = (alb * (1.0 - metal * 0.8) * dif * occ + F * spec * mix(1.0, occ, 0.6)) * uExp + glow;
+  vec3 c = (alb * (1.0 - metal * 0.8) * dif * occ + F * spec * mix(1.0, occ, 0.6)) * uExp;
+  #ifdef TURBO_DYN
+    c /= 1.0 + 0.35 * max(0.0, max(c.r, max(c.g, c.b)) - 0.8);      // helle Kleidung direkt unter einer Lampe nicht ueberstrahlen
+  #endif
+  c += glow;
   float tf = uFog.w * dC; tf *= tf; tf = tf / (1.0 + tf);
   c = mix(c, (uFog.rgb + E * 0.012) * uExp * 1.6, tf);
   c = c * (1.0 + c * 0.12) / (1.0 + c);
@@ -266,6 +270,7 @@ export class Turbo {
     m = new THREE.MeshBasicMaterial({ map: src.map, color: src.color.clone(), side: src.side, transparent: src.transparent, opacity: src.opacity,
       alphaTest: src.alphaTest, alphaMap: src.alphaMap, depthWrite: src.depthWrite, depthTest: src.depthTest, vertexColors: src.vertexColors, blending: src.blending });
     m.colorWrite = src.colorWrite; m.polygonOffset = src.polygonOffset; m.polygonOffsetFactor = src.polygonOffsetFactor; m.polygonOffsetUnits = src.polygonOffsetUnits;
+    m.forceSinglePass = true;                              // beidseitig + durchsichtig sonst zwei Durchgaenge und zwei Shader
     m.name = src.name; m.visible = src.visible; m.fog = false; m.toneMapped = false;
     m.userData = { ...src.userData, turbo: true };
     // Felder, die der uebrige Code anfasst; three.js rechnet emissive * emissiveIntensity selbst in den Shader
@@ -296,16 +301,24 @@ export class Turbo {
 
   // Welt fest umwandeln, danach findet rescan() alles, was spaeter dazukommt (Waffen, Figuren, Einschussloecher)
   setup(level, moving = []) {
-    if (this.pbr) { this._pbrScan(true); return; }
+    if (this.pbr) {
+      this._pbrScan(true);
+      // Neues sofort umstellen: sonst baut der Browser erst den Shader ohne und kurz darauf den mit Lampenlicht, und das Bild steht zweimal
+      level.scene.addEventListener('childadded', (e) => this._pbrRoot(e.child));
+      return;
+    }
     const s = level.scene, skip = new Set(moving);
     const walk = (o) => { if (skip.has(o)) return; if (o.isMesh || o.isLight) this._one(o, false); for (const c of o.children) walk(c); };
     walk(s);
+    // Neues in der Szene (Beute, Granaten, Kisten) sofort umwandeln, noch vor dem ersten Bild: sonst baut der Browser fuer ein halbes Bild einen teuren Shader
+    s.addEventListener('childadded', (e) => this.apply(e.child, true));
     for (const m of moving) this.apply(m, true);
     s.environment = null; s.fog = null;
     // Potato: einfarbiger Himmel. Niedrig behaelt den echten Nachthimmel (kostet nur eine Textur)
     if (!this.fine || !s.background || !s.background.isTexture) s.background = new THREE.Color(0x0a0e18);
     for (const k of Object.keys(this.game.fx)) { const v = this.game.fx[k]; if (v && v.isMaterial) this.game.fx[k] = this.material(v, true); }
   }
+  _pbrRoot(root) { root.traverse((o) => { if (o.isMesh && o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (m.isMeshStandardMaterial) patchPbr(m); }); }
   _pbrScan(first) {
     const g = this.game, keep = new Set([g.flashlight.spot, g.flashlight.spill, g.fx.muzzleLight, g.fx.boomLight, g.level.moon]);
     g.engine.scene.traverse((o) => {
@@ -423,10 +436,15 @@ export class Turbo {
 
   update(dt) {
     this.scanT = (this.scanT || 0) - dt;
-    if (this.scanT <= 0) { this.scanT = 0.5; if (this.pbr) this._pbrScan(false); else this.apply(this.game.engine.scene, true); }
-    if (this.pbr) return;
+    if (this.scanT <= 0) { this.scanT = this.pbr ? 0.5 : 2; if (this.pbr) this._pbrScan(false); else this.apply(this.game.engine.scene, true); }
+    if (this.pbr) {
+      for (const a of this.game.avatars.list) if (a.root.visible && a.root.userData.dirty !== false) { a.root.userData.dirty = false; this._pbrRoot(a.root); }
+      this._pbrRoot(this.game.engine.camera);
+      return;
+    }
     // neue Waffen an Figuren und Haenden sofort umwandeln, sonst baut die Grafikkarte teure Shader fuer ein halbes Bild
-    for (const a of this.game.avatars.list) if (a.root.visible) this.apply(a.root, true);
+    // (nur wenn sich dort etwas geaendert hat: den ganzen Baum mit allen Knochen jedes Bild abzulaufen kostete rund 3 ms)
+    for (const a of this.game.avatars.list) if (a.root.visible && a.root.userData.dirty !== false) { a.root.userData.dirty = false; this.apply(a.root, true); }
     this.apply(this.game.engine.camera, true);
     const g = this.game, cam = g.engine.camera, fx = g.fx, f = g.flashlight;
     // drei Punkte vor der Kamera: Belichtung passt sich an, was man ansieht

@@ -23,8 +23,40 @@ const G = {
 };
 // Teilkugel von vorn gesehen: Breite w (Bogenmass) um die Vorderseite, Hoehenband von t0 bis t1 (0 = oben, PI = unten)
 const frontArc = (w, t0, t1) => [Math.PI / 2 - w / 2, w, t0, t1 - t0];
+// Stoffteil statt Kiste: abgerundete Kanten, leicht gepolstert, grosse Flaechen mit flachen Falten. Echte Masse in Metern.
+function softBox(w, h, d) {
+  const min = Math.min(w, h, d), r = Math.min(0.03, min * 0.42), n = (a) => (a > 0.24 ? 5 : a > 0.2 ? 4 : 3);
+  const N = [n(w), n(h), n(d)], H = [w / 2, h / 2, d / 2], g = new THREE.BoxGeometry(1, 1, 1, ...N), P = g.attributes.position, Q = g.attributes.normal;
+  const v = [0, 0, 0], q = [0, 0, 0], big = Math.max(w, h) > 0.24 && min > 0.03;
+  for (let i = 0; i < P.count; i++) {
+    let l = 0; const face = [Q.getX(i), Q.getY(i), Q.getZ(i)], fa = face.findIndex((x) => Math.abs(x) > 0.5);
+    for (let a = 0; a < 3; a++) {
+      const k = Math.round((P.getComponent(i, a) + 0.5) * N[a]);      // Randstreifen genau r breit, dazwischen gleichmaessig
+      v[a] = k === 0 ? -H[a] : k === N[a] ? H[a] : -H[a] + r + (2 * H[a] - 2 * r) * (k - 1) / (N[a] - 2);
+      q[a] = Math.max(-H[a] + r, Math.min(H[a] - r, v[a])); v[a] -= q[a]; l += v[a] * v[a];
+    }
+    l = Math.sqrt(l) || 1;
+    // Polster: die Mitte jeder Flaeche woelbt sich nach aussen
+    let puff = 0.13 * min; for (let a = 0; a < 3; a++) if (a !== fa) puff *= 1 - (q[a] / H[a]) ** 2;
+    if (big) puff += Math.sin(q[0] * 46 + q[1] * 29) * Math.sin(q[1] * 37 - q[0] * 13 + 1) * 0.0045 * (l > r * 1.2 ? 0 : 1);
+    P.setXYZ(i, q[0] + v[0] / l * r + face[0] * puff, q[1] + v[1] / l * r + face[1] * puff, q[2] + v[2] / l * r + face[2] * puff);
+    Q.setXYZ(i, v[0] / l, v[1] / l, v[2] / l);
+  }
+  return g;
+}
 const cache = new Map();
 const geo = (key, make) => { let g = cache.get(key); if (!g) { g = make(); cache.set(key, g); } return g; };
+
+// Bind-Rahmen: x links, y = -(z vorn), z = Hoehe. Nach aussen hin zurueckbiegen, wie eine echte Weste um den Brustkorb
+function wrapTorso(g) {
+  const P = g.attributes.position, n = g.attributes.normal, K = 1.15;
+  for (let i = 0; i < P.count; i++) {
+    const x = Math.max(-0.2, Math.min(0.2, P.getX(i))), s = P.getY(i) < 0 ? 1 : -1;
+    P.setY(i, P.getY(i) + s * K * x * x);
+    const nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i), t = -s * 2 * K * x * ny, l = Math.hypot(nx + t, ny, nz) || 1;
+    n.setXYZ(i, (nx + t) / l, ny / l, nz / l);
+  }
+}
 
 export class Parts {
   constructor(ctx) { this.items = []; this.ctx = ctx; }
@@ -35,11 +67,17 @@ export class Parts {
     _m.compose(_p, _q, _s).premultiply(STD2BIND);
     let gg = g.index ? g.toNonIndexed() : g.clone();
     gg.applyMatrix4(_m);
+    if (o.wrap) wrapTorso(gg);
     if (o.flat) gg.computeVertexNormals();
     this.items.push({ bone, cls, geo: gg, c: o.c || '#2a2d30', role: o.role || 0, sh: o.sh ?? 1, op: o.op ?? 0.5 });
     return this;
   }
-  box(bone, cls, s, p, c, o = {}) { return this.put(bone, cls, G.box, { ...o, s, p, c }); }
+  box(bone, cls, s, p, c, o = {}) {
+    // Stoff ab Fingerdicke: gepolstert statt kantig. Teile vorn auf der Brust folgen der Rundung des Oberkoerpers.
+    const wrap = cls === 'fab' && bone === 'Spine2' && !o.r && s[0] < 0.4 && s[2] < 0.12 && Math.abs(p[2]) > 0.17 && (o.role !== 3 || p[2] > 0);
+    if (cls === 'fab' && Math.min(...s) >= 0.034 && Math.max(...s) >= 0.1 && [...s].sort((a, b) => a - b)[1] >= 0.04) return this.put(bone, cls, geo('soft' + s.join('_'), () => softBox(...s)), { ...o, s: [1, 1, 1], p, c, wrap });
+    return this.put(bone, cls, wrap && s[0] > 0.15 ? geo('boxw', () => new THREE.BoxGeometry(1, 1, 1, 6, 1, 1)) : G.box, { ...o, s, p, c, wrap });
+  }
   cyl(bone, cls, rt, rb, h, p, c, o = {}) { const seg = o.seg || 10; return this.put(bone, cls, geo('cyl' + rt + '_' + rb + '_' + seg, () => G.cyl(rt, rb, seg)), { ...o, s: o.s || [1, h, 1], p, c, flat: o.flat ?? seg <= 8 }); }
   // Zylinder mit Achse entlang x (ax='x') oder z (ax='z'): Laenge len, Radius r
   rod(bone, cls, ax, r, len, p, c, o = {}) {

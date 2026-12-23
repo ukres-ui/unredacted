@@ -19,6 +19,7 @@ const M = getMap(id);
 const px = (x) => (x - M.W(0)).toFixed(1), py = (z) => (M.Z(0) - z).toFixed(1);
 const t = performance.now();
 const g = graph(M);
+if (g.info) console.log(`Moebel ${g.info.moebel}, davon fest fuer Bots ${g.info.solid}, Strecken wegen Moebeln gesperrt ${g.info.cut}, wieder geoeffnet ${g.info.reopened}`);
 console.log(`Quader ${M.BOX_LIST.length}, Knoten ${g.nodes.length}, Kanten ${g.nodes.reduce((s, n) => s + n.e.length, 0)}, Netz in ${(performance.now() - t).toFixed(0)} ms`);
 let bad = 0;
 const say = (s) => { bad++; console.log('  PROBLEM ' + s); };

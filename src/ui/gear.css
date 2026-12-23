@@ -30,7 +30,7 @@ body.gear-stun #minimap { animation: gearout 0.9s steps(1) infinite; }
 body.gear-stun #ammo .mag, body.gear-stun #vit .num { animation: gearout 0.55s steps(1) infinite; }
 @keyframes gearjit { 0% { transform: translate(0,0); } 50% { transform: translate(calc(var(--u) * 3), calc(var(--u) * -2)); } 100% { transform: translate(calc(var(--u) * -3), calc(var(--u) * 2)); } }
 @keyframes gearout { 0% { opacity: 1; } 45% { opacity: 0.15; } 60% { opacity: 1; } 85% { opacity: 0.35; } }
-body.gear-blind #hud > *:not(#xhair):not(#dot) { opacity: 0.25; }
+body.gear-blind #hud > *:not(#xhair):not(#dot) { filter: opacity(0.25); }      /* filter statt opacity: ausgeblendete Teile bleiben unsichtbar */
 
 /* ---------- Markierte Gegner (Farbkugel): Raute ueber dem Kopf ---------- */
 #gearmarks { position: fixed; inset: 0; z-index: 8; pointer-events: none; }

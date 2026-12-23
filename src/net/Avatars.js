@@ -8,7 +8,9 @@ import { FigureAnim } from '../core/FigureAnim.js';
 import { traceBullet } from '../weapons/Ballistics.js';
 import { WEAPON_IDS, PLAYER_COLORS } from '../shared/Room.js';
 import { Outfit } from './Outfit.js';
-import { sanitizeOutfit, isDefaultCode, SLOT_INDEX, BAND_COL } from '../shared/cosmetics.js';
+import { lookMaterial, attachmentMesh } from './GunLook.js';
+import { prepareLite, LiteLook } from './FigureLite.js';
+import { sanitizeOutfit, isDefaultCode, SLOT_INDEX, BAND_COL, defaultOutfit, encodeOutfit } from '../shared/cosmetics.js';
 
 // Andere Spieler und Bots: animierte Figuren, gesteuert von den Server-Bildern (100 ms interpoliert, zusaetzlich weich nachgefuehrt).
 // Treffer werden hier am Skelett geprueft und als "hit" an den Server gemeldet (der prueft nach).
@@ -58,6 +60,8 @@ function kindOf(w) {
   return PISTOL_IDS.has(id) ? 'pistol' : id ? 'long' : 'pistol';
 }
 
+// irgendein Outfit mit Muster auf allen Teilen, nur zum Aufwaermen der Shader
+const WARM_OUTFIT = (() => { const o = defaultOutfit(); for (const k of ['oberteil', 'hose', 'westeF', 'helmF', 'haubeF']) if (SLOT_INDEX[k] !== undefined) o[SLOT_INDEX[k]] = 2; for (const k of ['weste', 'rucksack']) if (SLOT_INDEX[k] !== undefined) o[SLOT_INDEX[k]] = 2; o[SLOT_INDEX.gesicht] = 5; return encodeOutfit(o); })();   // Sonnenbrille: Glas und Metall gleich mit bauen
 const bandGeo = new THREE.CylinderGeometry(1, 1, 1, 18, 1, true);
 
 export class Avatar {
@@ -69,8 +73,9 @@ export class Avatar {
     const R = mgr.kits[kit] || mgr.kits.A;
     this.kitRes = R;
     const model = SkeletonUtils.clone(R.gltf.scene);
-    this.hiMeshes = []; this.loMeshes = [];
-    model.traverse((o) => {
+    this.hiMeshes = []; this.loMeshes = []; this.farMeshes = [];
+    if (R.lite) this._buildLite(model, R);
+    else model.traverse((o) => {
       if (!o.isMesh) return;
       o.material = o.material.clone();
       // Augen: "Transmission" loest in three.js einen kompletten Extra-Durchlauf der Szene aus -> als normales Blend-Material
@@ -119,9 +124,25 @@ export class Avatar {
   }
 
   // ------------------------------------------------------------------ Modell
+  // leichte Figur: drei Stufen, je ein Netz, ein gemeinsames Skelett und Material (FigureLite.js)
+  _buildLite(model, R) {
+    const L = [];
+    model.traverse((o) => { if (o.isSkinnedMesh) L.push(o); });
+    L.sort((a, b) => a.name.localeCompare(b.name));
+    this.lite = new LiteLook(R.lite, this.kit);
+    L.forEach((o, i) => { if (i) o.skeleton = L[0].skeleton; o.material = this.lite.material; o.frustumCulled = false; o.visible = i === 0; });
+    this.hiMeshes = [L[0]]; this.loMeshes = L[1] ? [L[1]] : []; this.farMeshes = L[2] ? [L[2]] : [];
+    this.liteLvl = 0;
+  }
+  _setLiteLvl(l) {
+    if (l === this.liteLvl) return;
+    this.liteLvl = l;
+    [this.hiMeshes[0], this.loMeshes[0], this.farMeshes[0]].forEach((m, i) => { if (m) m.visible = i === l; });
+  }
+
   // leichte Fassung (nur normal, nicht Turbo): gleiche Knochen, wenig Dreiecke fuer die Ferne
   _buildLod(R) {
-    if (!R.lodGltf) return;
+    if (!R.lodGltf || R.lite) return;
     const lodSrc = R.lodGltf.scene;
     const skinned = [];
     lodSrc.traverse((o) => { if (o.isSkinnedMesh) skinned.push(o); });
@@ -135,7 +156,7 @@ export class Avatar {
       const m = new THREE.SkinnedMesh(lm.geometry, mat);
       m.name = lm.name + '_lod';
       if (hi0) { m.position.copy(hi0.position); m.quaternion.copy(hi0.quaternion); m.scale.copy(hi0.scale); }
-      parent.add(m);
+      parent.add(m); this.root.userData.dirty = true;
       m.updateMatrixWorld(true);
       m.bind(new THREE.Skeleton(bones, lm.skeleton.boneInverses), lm.bindMatrix);
       m.castShadow = false; m.receiveShadow = !this.mgr.turbo; m.frustumCulled = false;
@@ -154,6 +175,7 @@ export class Avatar {
 
   // Cosmetics: Outfit-Code (Text) anwenden; ohne Outfit kostet die Figur nichts extra
   setOutfit(code) {
+    this.root.userData.dirty = true;
     try { this._setOutfit(code); } catch (e) { console.warn('[Outfit]', e); if (this.outfit) { try { this.outfit.dispose(); } catch (e2) { /* egal */ } this.outfit = null; } this._ofArr = null; }
   }
   _setOutfit(code) {
@@ -170,6 +192,7 @@ export class Avatar {
     const bi = this._ofArr ? this._ofArr[SLOT_INDEX.binde] : 0;
     const c = bi > 0 && BAND_COL[bi] && BAND_COL[bi].c ? BAND_COL[bi].c : PLAYER_COLORS[this.colorIdx];
     this.bandMat.color.set(c).multiplyScalar(0.42);
+    if (this.lite) this.lite.band(this.bandMat.color);
   }
 
   _sleeve(side, bone, child, q) {
@@ -200,6 +223,7 @@ export class Avatar {
     this.bandMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, fog: false });
     this.bandMat.userData.band = true;
     this.bands = [];
+    if (this.lite) return;                                  // Armbinden stecken schon im Netz
     for (const side of ['Left', 'Right']) {
       const bone = this.bones[side + 'Arm'], child = this.bones[side + 'ForeArm'];
       if (!bone || !child) continue;
@@ -214,7 +238,7 @@ export class Avatar {
       m.position.set(f.x, 0, f.z).applyQuaternion(m.quaternion).addScaledVector(child.position, 0.5);
       m.frustumCulled = false; m.castShadow = false; m.receiveShadow = false;
       m.userData.band = true;
-      bone.add(m);
+      bone.add(m); this.root.userData.dirty = true;
       this.bands.push(m);
       void len;
     }
@@ -229,6 +253,7 @@ export class Avatar {
     if (this.team === team && this.tint !== null) return;
     this.team = team;
     if (this.outfit && this._ofArr) this.outfit.setTeam(team);
+    if (this.lite) { this.tint = team; return; }
     // Team B (Bande): dunklere, braeunliche Kleidung, falls es kein eigenes Modell gibt; Team A (SEK): Originalfarben
     const c = team === 'B' && !this.mgr.kits.B.own ? new THREE.Color(0.62, 0.52, 0.42) : new THREE.Color(1, 1, 1);
     const tint = (o) => { if (o.material.color) { if (!o.userData.baseColor) o.userData.baseColor = o.material.color.clone(); o.material.color.copy(o.userData.baseColor).multiply(c); } };
@@ -253,6 +278,24 @@ export class Avatar {
     this.hold = { hp, fwd, up, Mt: new THREE.Matrix4().makeBasis(fwd, up, side), Hinv: hand.matrixWorld.clone().invert() };
   }
 
+  // Waffen-Optik (Lack, Aufsaetze) dieses Spielers: [Waffe, Lack, Aufsaetze, Zweitwaffe, Lack, Aufsaetze]
+  setGuns(gl) {
+    const k = gl ? gl.join() : '';
+    if (k === (this._glKey || '')) return;
+    this._glKey = k; this.gl = gl;
+    for (const g of this.guns.values()) if (g && !g.body) this._dressGun(g);
+  }
+  _dressGun(g) {
+    const l = this.gl, i = l ? (l[0] === g.w ? 0 : l[3] === g.w ? 3 : -1) : -1, fin = i < 0 ? 0 : l[i + 1] | 0, bits = i < 0 ? 0 : l[i + 2] | 0;
+    try {
+      g.src.meshes.forEach((p, k) => { const m = g.grp.children[k]; if (m) m.material = lookMaterial(p.material, fin); });
+      if (g.att) { g.att.removeFromParent(); g.att = null; }
+      g.att = attachmentMesh(g.src, bits);
+      if (g.att) { g.grp.add(g.att); g.att.visible = !g.isFar; }
+    } catch (e) { console.warn('[Waffen-Optik]', e); }
+    this.root.userData.dirty = true;
+  }
+
   _makeGun(w, res) {
     const hand = this.bones.RightHand;
     if (!hand || !this.hold) return null;
@@ -263,15 +306,16 @@ export class Avatar {
       m.castShadow = false; m.frustumCulled = false;
       grp.add(m);
     }
+    if (this.lite && grp.children.length > 1 && res.lod) grp.children[1].visible = false;
     const H = this.hold;
     const off = res.kind === 'long' ? [0.05, -0.04] : [0.075, -0.035];
     const Mp = new THREE.Matrix4().makeBasis(res.frame.L, res.frame.U, res.frame.R).transpose();
     const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().multiplyMatrices(H.Mt, Mp));
     const pos = H.hp.clone().addScaledVector(H.fwd, off[0]).addScaledVector(H.up, off[1]);
     new THREE.Matrix4().compose(pos, q, ONE).premultiply(H.Hinv).decompose(grp.position, grp.quaternion, grp.scale);
-    hand.add(grp);
+    hand.add(grp); this.root.userData.dirty = true;
     grp.visible = false;
-    return { w, grp, src: res, kind: res.kind, home: { p: grp.position.clone(), q: grp.quaternion.clone(), s: grp.scale.clone() }, muzzle: res.muzzle, fore: res.fore || null, body: null };
+    return { w, grp, src: res, near: res.lod ? grp.children[0] : null, far: res.lod ? grp.children[1] : null, isFar: false, kind: res.kind, home: { p: grp.position.clone(), q: grp.quaternion.clone(), s: grp.scale.clone() }, muzzle: res.muzzle, fore: res.fore || null, body: null };
   }
 
   _gun(w) {
@@ -280,7 +324,7 @@ export class Avatar {
     if (g && g.src === e.res) return g;
     if (g) { g.grp.removeFromParent(); this.guns.delete(w); }
     g = this._makeGun(w, e.res);
-    if (g) this.guns.set(w, g);
+    if (g) { this.guns.set(w, g); if (this.gl) this._dressGun(g); }
     return g;
   }
 
@@ -579,7 +623,8 @@ export class Avatar {
     this.wasIn = inView;
     this.dist = dist;
     // Detailstufe: leichte Fassung in der Ferne (Hysterese), Schatten nur nah
-    if (this.loMeshes.length) this._setLod(mgr.lite ? dist > (this.lod ? 7.5 : 8.5) : dist > (this.lod ? 14 : 17));
+    if (this.lite) { const v = this.liteLvl; this._setLiteLvl(dist > (v === 2 ? 20 : 22) ? 2 : dist > (v >= 1 ? 6.5 : 7.5) ? 1 : 0); if (this.cur && this.cur.far) { const f = dist > (this.cur.isFar ? 11 : 13); if (f !== this.cur.isFar) { this.cur.isFar = f; this.cur.near.visible = !f; this.cur.far.visible = f; if (this.cur.att) this.cur.att.visible = !f; } } }
+    else if (this.loMeshes.length) this._setLod(mgr.lite ? dist > (this.lod ? 7.5 : 8.5) : dist > (this.lod ? 14 : 17));
     if (this.outfit) this.outfit.setDist(dist);
     const shadowNear = !mgr.turbo && dist < (this._shadowOn ? 26 : 22);
     if (shadowNear !== this._shadowOn) { this._shadowOn = shadowNear; for (const m of this.hiMeshes) m.castShadow = shadowNear; }
@@ -630,6 +675,7 @@ export class Avatars {
     const A = g.assets;
     const turbo = this.turbo;
     const opt = (p) => A.gltf(p).catch(() => null);
+    if (this.lite) { try { await this._loadLite(opt); return; } catch (e) { console.warn('[Figuren] leichte Fassung fehlt, nehme die normale', e); } }
     const [eHi, eLo, oHi, oLo, g17, pb] = await Promise.all([opt('assets/models/enemy_operator.glb'), opt('assets/models/enemy_operator_lod.glb'),
       opt('assets/models/opfor_operator.glb'), opt('assets/models/opfor_operator_lod.glb'), A.gltf('assets/models/g17_lod.glb'), opt('assets/models/player_body.glb')]);
     // Sprung-Bewegungen stammen aus dem Koerper-Modell (gleiches Skelett)
@@ -654,6 +700,31 @@ export class Avatars {
     // Lang-Fallback: AK ueber die Waffen-Schnittstelle, sonst aus dem Ego-Rig einfrieren
     try { const m = await this._modelRes('ak74m'); if (m) this.res.rifle = m; } catch (e) { /* weiter unten */ }
     if (!this.res.rifle) { try { this.res.rifle = this._rifleParts(); } catch (e) { this.res.rifle = null; } }
+    this._finish();
+  }
+
+  // PC ohne Grafikkarte: Figuren aus einem Netz, Waffen in einem gemeinsamen Atlas (tools/make_figures.mjs, make_farguns.mjs)
+  async _loadLite(opt) {
+    const [a, b, guns, body] = await Promise.all([opt('assets/models/fig_a.glb'), opt('assets/models/fig_b.glb'), opt('assets/models/farguns.glb'), opt('assets/models/fig_p.glb')]);
+    if (!a || !b) throw new Error('fig_a/fig_b.glb fehlt');
+    let extra = [];
+    if (body) { fixClips(body.scene, body.animations); extra = splitClips(body.animations).lower.filter((c) => c.name === 'jump_loop' || c.name === 'jump_land'); }
+    const kit = (g) => { const fit = fixClips(g.scene, g.animations), L = splitClips(g.animations); return { gltf: g, lodGltf: null, lite: prepareLite(g), fit, layers: { lower: [...L.lower, ...extra], upper: L.upper }, own: true }; };
+    this.kits = { A: kit(a), B: kit(b) };
+    this.farGuns = {};
+    if (guns) {
+      guns.scene.updateMatrixWorld(true);
+      let mat = null;                       // alle Waffen teilen sich ein Material
+      const get = (n) => { const o = guns.scene.getObjectByName(n); mat = mat || (o && o.material); return o && { geometry: o.geometry, material: mat, matrix: o.matrixWorld.clone() }; };
+      for (const id of WEAPON_IDS) { const n = get('near_' + id), f = get('far_' + id); if (n && f) this.farGuns[id] = [n, f]; }
+    }
+    this.res = { pistol: null, rifle: null, knife: this._knifeRes(), nade: this._nadeRes() };
+    this.res.pistol = await this._modelRes('g17'); this.res.rifle = await this._modelRes('ak74m').catch(() => null) || this.res.pistol;
+    this._finish();
+  }
+
+  _finish() {
+    const g = this.game;
     // Taschenlampen der anderen (die drei naechsten leuchten echt)
     for (let i = 0; i < 3; i++) {
       const s = new THREE.SpotLight(0xf2f6ff, 0, 30, 0.42, 0.5, 2);
@@ -662,6 +733,8 @@ export class Avatars {
     }
     // Vorrat an Figuren anlegen (Shader schon beim Laden bauen)
     for (let i = 0; i < 4; i++) this._pool(this._make(-1 - i, i % 2 ? 'B' : 'A'));
+    // zwei davon einmal mit Outfit: sonst baut der Browser den Muster-Shader erst beim ersten Bot im Spiel, und das Bild steht
+    for (const a of this.free.slice(0, 2)) { a.setGuns([1, 2, 7, 0, 0, 0]); a._switch(1); a.team = 'A'; a.setOutfit(WARM_OUTFIT); a.team = null; a.outfit?._updateFar(); }
   }
 
   _make(id, kit) { const a = new Avatar(this, id, kit); this.list.push(a); return a; }
@@ -680,8 +753,8 @@ export class Avatars {
       a.anim.reset();
       this.map.set(id, a);
       const inf = this.info.get(id);
-      if (inf) { a.setInfo(inf.name, inf.team, inf.bot, inf.color); a.setOutfit(inf.of); }
-      else a.setOutfit('');
+      if (inf) { a.setInfo(inf.name, inf.team, inf.bot, inf.color); a.setOutfit(inf.of); a.setGuns(inf.gl); }
+      else { a.setOutfit(''); a.setGuns(null); }
     }
     return a;
   }
@@ -689,14 +762,15 @@ export class Avatars {
   remove(id) { const a = this.map.get(id); if (!a) return; this.map.delete(id); this._pool(a); }
   clear() { for (const id of [...this.map.keys()]) this.remove(id); this.info.clear(); }
 
-  setRoster(list, myId, ofs) {
+  setRoster(list, myId, ofs, gls) {
     const ids = new Set();
     for (const row of list) {
       const [id, name, team, bot] = row;
       const color = Number.isInteger(row[11]) ? row[11] : Math.abs(id) % PLAYER_COLORS.length;   // fehlt die Farbe noch: aus der id
       ids.add(id);
       const of = ofs && typeof ofs[id] === 'string' ? ofs[id] : '';
-      this.info.set(id, { name, team, bot: !!bot, color, of });
+      const gl = gls && Array.isArray(gls[id]) ? gls[id] : null;
+      this.info.set(id, { name, team, bot: !!bot, color, of, gl });
       const a = this.map.get(id);
       if (a && a.kit !== this.kitFor(id) && this.kits.B.own) {
         // Teamwechsel: anderes Modell noetig
@@ -704,7 +778,7 @@ export class Avatars {
         this.remove(id);
         const n = this.get(id);
         if (was) n.spawn(p, y);
-      } else if (a) { a.setInfo(name, team, !!bot, color); a.setOutfit(of); }
+      } else if (a) { a.setInfo(name, team, !!bot, color); a.setOutfit(of); a.setGuns(gl); }
     }
     for (const id of [...this.map.keys()]) if (!ids.has(id) && id !== myId) this.remove(id);
   }
@@ -737,12 +811,13 @@ export class Avatars {
     if (!wm || typeof wm.gunModel !== 'function') return null;
     const m = await wm.gunModel(id);
     if (!m || !m.meshes || !m.meshes.length || !m.frame) return null;
+    const fg = this.farGuns && this.farGuns[id];                       // schwache Grafik: ein Netz je Waffe, zwei Stufen
     const kind = m.kind === 'long' ? 'long' : m.kind === 'pistol' ? 'pistol' : kindOf(WEAPON_IDS.indexOf(id)) === 'long' ? 'long' : 'pistol';
     const len = m.length || (kind === 'long' ? 0.9 : 0.19);
     const L = m.frame.L, U = m.frame.U;
     const muzzle = m.muzzle ? m.muzzle.clone() : L.clone().multiplyScalar(len * 0.6);
     const fore = m.fore ? m.fore.clone() : kind === 'long' ? L.clone().multiplyScalar(len * 0.27).addScaledVector(U, -0.01) : null;
-    return { meshes: m.meshes, frame: m.frame, muzzle, fore, kind, length: len };
+    return { meshes: fg || m.meshes, lod: !!fg, frame: m.frame, muzzle, fore, kind, length: len };
   }
 
   // Messer und Granate: einfache Teile (kommen nicht aus der Waffen-Schnittstelle)

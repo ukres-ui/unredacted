@@ -20,7 +20,7 @@ export class RoomDO {
     const mode = url.searchParams.get('mode') || 'rounds';
     const map = url.searchParams.get('map') || 'ruine';
     const bots = url.searchParams.get('bots') !== '0';
-    if (!this.room) this.room = new Room({ id, mode, map, bots });
+    if (!this.room) this.room = new Room({ id, mode, map, bots, botLevel: url.searchParams.get('bl') ?? 1 });
     if (url.pathname.endsWith('/status')) return Response.json(this.room.status());
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('WebSocket erwartet', { status: 426 });
     if (this.room.humanCount() >= this.room.mode.max) return new Response('Server voll', { status: 503 });
@@ -68,9 +68,10 @@ export default {
       const mode = MODES[url.searchParams.get('mode')] ? url.searchParams.get('mode') : 'rounds';
       const map = MAPS[url.searchParams.get('map')] ? url.searchParams.get('map') : 'ruine';
       const bots = url.searchParams.get('bots') === '1' ? '1' : '0';
-      const id = `p-${pm[2]}-${mode}-${map}-${bots}`;
+      const bl = bots === '1' && /^[0-3]$/.test(url.searchParams.get('bl') || '') ? url.searchParams.get('bl') : '1';
+      const id = `p-${pm[2]}-${mode}-${map}-${bots}${bl === '1' ? '' : '-' + bl}`;
       const stub = env.ROOMS.get(env.ROOMS.idFromName(id));
-      const q = `room=${id}&mode=${mode}&map=${map}&bots=${bots}`;
+      const q = `room=${id}&mode=${mode}&map=${map}&bots=${bots}&bl=${bl}`;
       if (pm[1] === 'ws') return stub.fetch(new Request(`https://room/ws?${q}`, req));
       const r = await stub.fetch(`https://room/status?${q}`);
       return new Response(r.body, { headers: { ...CORS, 'content-type': 'application/json' } });

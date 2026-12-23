@@ -6,9 +6,10 @@ import WD from '../data/weapons.json';
 import { getMap } from './maps/index.js';
 import { droneMessage, droneTick, droneShot, droneSnap } from './drones.js';
 import { makeWorld, inBox } from './collide.js';
+import MOEBEL from './maps/moebel.json';
 import { gearMessage, gearTick, gearSpawn, gearJoin, gearReset, gearBlocks, gearExplode, smokeBlocks, fragAllowed } from './gear.js';
-import { Bots, configureBots, initBotEnt } from './bots.js';
-import { sanitizeOutfit, encodeOutfit, botOutfit, isDefaultCode } from './cosmetics.js';
+import { Bots, configureBots, initBotEnt, botLevelOf } from './bots.js';
+import { sanitizeOutfit, encodeOutfit, botOutfit, isDefaultCode, FINISHES } from './cosmetics.js';
 
 export const PROTOCOL = 5;
 export const SERVERS = [
@@ -96,6 +97,20 @@ function floorNear(FLOORS, x, z, y) {
   return false;
 }
 const GRAPHS = new Map();
+// Geht die Strecke a-b (Bodenpunkte, koerperbreit) durch das Moebelstueck k = {min, max}?
+const throughBox = (k, a, b) => {
+  const y = Math.min(a[1], b[1]);
+  if (Math.max(a[1], b[1]) + 1.7 < k.min[1] || y + 0.3 > k.max[1]) return false;
+  let t0 = 0, t1 = 1;
+  for (const c of [0, 2]) {
+    const lo = k.min[c] - 0.3, hi = k.max[c] + 0.3, d = b[c] - a[c];
+    if (Math.abs(d) < 1e-9) { if (a[c] < lo || a[c] > hi) return false; continue; }
+    let n = (lo - a[c]) / d, f = (hi - a[c]) / d; if (n > f) [n, f] = [f, n];
+    if (n > t0) t0 = n; if (f < t1) t1 = f;
+    if (t0 > t1) return false;
+  }
+  return true;
+};
 export function graph(M) {
   if (GRAPHS.has(M.ID)) return GRAPHS.get(M.ID);
   const { WAYPOINTS, LINKS, W, Z } = M;
@@ -121,12 +136,16 @@ export function graph(M) {
     }
     return true;
   };
+  // feste Moebel (gebacken aus dem Spiel, siehe tools/make_moebel.mjs), in cm
+  const box = (MOEBEL[M.ID] || []).map((b) => ({ min: [b[0] / 100, b[4] / 100, b[1] / 100], max: [b[2] / 100, b[5] / 100, b[3] / 100] })), cut = [];
   const clear = (a, b) => lineWalk(a.p, b.p) && floorLine(a.p, b.p);
   const link = (i, j) => { const c = dist(nodes[i].p, nodes[j].p); if (!nodes[i].e.some((x) => x.to === j)) nodes[i].e.push({ to: j, c }); };
   for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
     const a = nodes[i], b = nodes[j];
     if (Math.abs(a.p[1] - b.p[1]) > 0.3 || dist2(a.p, b.p) > 12) continue;
-    if (clear(a, b)) { link(i, j); link(j, i); }
+    if (!clear(a, b)) continue;
+    if (box.some((k) => throughBox(k, a.p, b.p))) { cut.push([dist(a.p, b.p), i, j]); continue; }       // Moebel im Weg: aussen herum
+    link(i, j); link(j, i);
   }
   const find = (px, py, y) => {
     const p = [W(px), y, Z(py)];
@@ -140,7 +159,15 @@ export function graph(M) {
     const ids = L.path.map(([px, py, y]) => find(px, py, y));
     for (let k = 0; k < ids.length - 1; k++) { link(ids[k], ids[k + 1]); if (!L.oneway) link(ids[k + 1], ids[k]); }
   }
-  const out = { nodes, floorLine, lineWalk };
+  // Wo ein Moebelstueck den einzigen Weg versperrt, bleibt die kuerzeste Strecke offen (das Netz darf nicht zerfallen)
+  const root = nodes.map((_, i) => i), top = (i) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; };
+  nodes.forEach((n, i) => n.e.forEach((x) => { if (nodes[x.to].e.some((r) => r.to === i)) root[top(i)] = top(x.to); }));     // Einbahn-Strecken (Hinunterspringen) zaehlen nicht
+  let reopened = 0;
+  for (const [, i, j] of cut.sort((a, b) => a[0] - b[0])) if (top(i) !== top(j)) { link(i, j); link(j, i); root[top(i)] = top(j); reopened++; }
+  // Moebel, um die Bots wirklich herumlaufen koennen: keine Strecke und kein Startplatz darin
+  const spots = Object.values(M.SPAWNS).flat().map((s) => s.p);
+  const solid = box.filter((k) => !nodes.some((n) => n.e.some((x) => throughBox(k, n.p, nodes[x.to].p))) && !spots.some((p) => throughBox(k, p, p)));
+  const out = { nodes, floorLine, lineWalk, solid, info: { moebel: box.length, solid: solid.length, cut: cut.length, reopened } };
   GRAPHS.set(M.ID, out);
   return out;
 }
@@ -183,8 +210,9 @@ export function domPoints(M, g = graph(M)) {
 
 // ------------------------------------------------------------------ Raum
 export class Room {
-  constructor({ id = 'local', mode = 'rounds', map = 'ruine', bots = true, now = () => Date.now() / 1000 } = {}) {
+  constructor({ id = 'local', mode = 'rounds', map = 'ruine', bots = true, botLevel = 1, now = () => Date.now() / 1000 } = {}) {
     this.id = id;
+    this.botLevel = botLevelOf(botLevel);  // 0 leicht, 1 normal, 2 schwer, 3 Profi (bots.js)
     this.withBots = bots !== false;        // false = private Runde unter Freunden, keine Bots
     this.mapId = getMap(map).ID;
     // Karte: Daten + Strahltests (bulletClear, sightClear, walkClear)
@@ -296,7 +324,7 @@ export class Room {
     e.of = bot ? encodeOutfit(botOutfit()) : '';      // Outfit (Cosmetics): Bots zufaellig, Spieler melden ihres selbst
     if (bot) {
       e.level = rndInt(4, 48);
-      initBotEnt(e);   // Bot-Felder und Hauptwaffe (bots.js)
+      initBotEnt(e, this.botLevel);   // Bot-Felder und Hauptwaffe (bots.js)
     }
     this.ents.set(e.id, e);
     return e;
@@ -379,6 +407,9 @@ export class Room {
     if (!(WEAPON_IDS[p] && PRIMARY_CLS.includes(WD[WEAPON_IDS[p]].cls))) p = 1;
     if (!(WEAPON_IDS[s] && WD[WEAPON_IDS[s]].cls === 'pistol')) s = 0;
     e.lo = { p, s, a: (m.a | 0) & 15 };
+    // Optik fuer die anderen: [Waffe, Lack/Tarnung, Aufsaetze] fuer beide Waffen
+    const fin = (x) => (Number.isInteger(x) && x > 0 && x < FINISHES.length ? x : 0), l = Array.isArray(m.l) ? m.l : [];
+    e.gl = [p, fin(l[0]), e.lo.a & 7, s, fin(l[1]), (m.a2 | 0) & 3];
     e.loSet = true;
     if (this.modeId !== 'gun' && e.alive) { e.w = this._heldWeapon(e, e.w); if ((e.fl & 32) && !(e.lo.a & 2)) e.fl &= ~32; }
   }
@@ -1030,6 +1061,7 @@ export class Room {
     const meta = { t: 'm', mode: this.modeId, ph: this.phase, tl: Math.max(0, Math.round(this.phaseT)), sc: this.score, rn: this.round,
       att: this.modeId === 'rounds' ? this.attackers() : null, list, force: force ? 1 : 0 };
     for (const e of this.ents.values()) if (e.of && !isDefaultCode(e.of)) (meta.of || (meta.of = {}))[e.id] = e.of;     // Outfits (Cosmetics): id -> Code, nur wer eines traegt
+    if (this.modeId !== 'gun') for (const e of this.ents.values()) if (e.gl && (e.gl[1] || e.gl[2] || e.gl[4] || e.gl[5])) (meta.gl || (meta.gl = {}))[e.id] = e.gl;     // Waffen-Optik
     if (this.modeId === 'dom') {
       meta.dom = this.domS.map((q) => ({ id: q.id, o: q.o, f: r2(q.f), c: q.c, p: q.p.map(r2) }));
       meta.lim = this.mode.scoreLimit;

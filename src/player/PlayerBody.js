@@ -41,12 +41,14 @@ export class PlayerBody {
   }
 
   async load() {
-    const g = await this.game.assets.gltf('assets/models/player_body.glb');
+    const lite = this.game.settings.get('turbo');             // schwache Grafik: ein Netz (tools/make_figures.mjs), kein Schattenkoerper
+    const g = (lite && await this.game.assets.gltf('assets/models/fig_p.glb').catch(() => null)) || await this.game.assets.gltf('assets/models/player_body.glb');
     this.fit = fixClips(g.scene, g.animations);
     // sichtbarer Koerper + Schattenkoerper
     this.visible = this._make(g, false);
-    this.shadow = this._make(g, true);
-    this.game.engine.scene.add(this.visible.root, this.shadow.root);
+    this.shadow = lite ? null : this._make(g, true);
+    this.all = this.shadow ? [this.visible, this.shadow] : [this.visible];
+    for (const b of this.all) this.game.engine.scene.add(b.root);
     // Blickrichtung des Modells (Fuss -> Zehe in der Stand-Pose, aus groundFit)
     const d = this.fit.fwd.clone();
     this.fwdLocal = d;
@@ -85,7 +87,7 @@ export class PlayerBody {
   }
 
   trigger(what) {
-    if (what === 'vault') for (const b of [this.visible, this.shadow]) b.anim.playOnce('vault', { fadeIn: 0.08, fadeOut: 0.2, rate: 1.1 });
+    if (what === 'vault') for (const b of this.all) b.anim.playOnce('vault', { fadeIn: 0.08, fadeOut: 0.2, rate: 1.1 });
   }
 
   update(dt) {
@@ -111,7 +113,7 @@ export class PlayerBody {
     const it = this.items;
     it[0].w = T.idle; it[1].w = T.walk; it[2].w = T.jog; it[3].w = T.sprint; it[4].w = T.cidle; it[5].w = T.cwalk;
     const special = p.sliding ? 'slide_loop' : !p.grounded && p.airTime > 0.25 ? 'jump_loop' : null;
-    for (const bd of [this.visible, this.shadow]) {
+    for (const bd of this.all) {
       if (special && bd.anim.has(special)) bd.anim.setLoop(special, { fade: 0.15 });
       else bd.anim.setMix(it, this.phase, 0.18);
       bd.anim.update(dt);
@@ -131,7 +133,7 @@ export class PlayerBody {
     const fwd = _fwd.set(-Math.sin(p.yaw), 0, -Math.cos(p.yaw));
     const proneTarget = p.stance === 'prone' && !p.dead ? 1 : 0;
     this.prone += (proneTarget - this.prone) * Math.min(1, dt * 5);
-    for (const b of [this.visible, this.shadow]) {
+    for (const b of this.all) {
       b.root.position.copy(p.renderFeet).addScaledVector(fwd, -back - this.prone * 0.7);
       b.root.rotation.set(0, yaw, 0);
       // liegend: Koerper nach vorn kippen (vereinfachte Bauchlage)

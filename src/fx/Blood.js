@@ -53,23 +53,31 @@ export class Blood {
     this.pool = M(poolTex(), 0.12);
     this.run = M(runTex());
     this.runGeo = new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0);   // haengt am oberen Rand
-    this.list = []; this.grow = []; this.later = [];
-    this.max = fx.turbo ? 70 : 200;
+    this.grow = []; this.later = [];
+    // Alle Flecken einer Sorte in EINEM Zeichenaufruf (frueher einer je Fleck, bis zu 100 je Bild). Ist eine Sorte voll, verschwindet ihr aeltester Fleck.
+    this.sets = new Map();
+    for (const [mat, n] of [[this.big[0], 40], [this.big[1], 40], [this.fine, 60], [this.drop, 90], [this.pool, 24], [this.run, 60]]) {
+      const im = new THREE.InstancedMesh(mat === this.run ? this.runGeo : new THREE.PlaneGeometry(1, 1), mat, n);
+      im.instanceMatrix.array.fill(0); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.count = 1; im.frustumCulled = false; im.receiveShadow = true; im.renderOrder = 1; im.name = 'blut';       // ein unsichtbarer Fleck: so ist der Shader beim ersten Treffer schon fertig
+      this.game.engine.scene.add(im);
+      this.sets.set(mat, { im, n: 0, max: n, own: [] });
+    }
     this.lens = null; this.lensT = 0; this.trail = new Map(); this.trT = 0;
   }
-  get mats() { return [...this.big, this.fine, this.drop, this.pool, this.run]; }
 
-  _put(point, n, mat, size, rot = rnd(0, 6.28), geo = this.fx.decalGeo) {
-    const m = new THREE.Mesh(geo, mat);
+  _put(point, n, mat, size, rot = rnd(0, 6.28), geo = null) {
+    const S = this.sets.get(mat), m = new THREE.Object3D();
     m.position.copy(point).addScaledVector(n, 0.003 + Math.random() * 0.002);
     if (geo === this.runGeo) { const x = new THREE.Vector3().crossVectors(UP, n).normalize(); m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(n, x), n)); }
     else { m.quaternion.setFromUnitVectors(Z, n); m.rotateZ(rot); }
-    m.scale.setScalar(size); m.receiveShadow = true;
-    this.game.engine.scene.add(m);
-    this.list.push(m);
-    if (this.list.length > this.max) this.list.shift().removeFromParent();
+    m.scale.setScalar(size);
+    m.slot = S.n++ % S.max; m.set = S;
+    S.own[m.slot] = m; S.im.count = Math.min(S.max, S.n);
+    this._write(m);
     return m;
   }
+  _write(m) { m.updateMatrix(); m.set.im.setMatrixAt(m.slot, m.matrix); m.set.im.instanceMatrix.needsUpdate = true; }
   _ray(p, d, far) { return this.game.physics.ray(p, d, far, { filter: 1 }); }
 
   // Treffer: dir = Richtung, in die es spritzt
@@ -137,7 +145,9 @@ export class Blood {
       const g = this.grow[i]; g.t += dt;
       const k = 1 - Math.exp(-g.t * g.v);
       if (g.pool) g.m.scale.setScalar(0.05 + g.pool * k); else g.m.scale.y = 0.02 + g.len * k;
-      if (k > 0.985 || !g.m.parent) this.grow.splice(i, 1);
+      const alt = g.m.set.own[g.m.slot] !== g.m;          // Platz schon von einem neueren Fleck belegt
+      if (!alt) this._write(g.m);
+      if (k > 0.985 || alt) this.grow.splice(i, 1);
     }
     // Tropfspur: wer schwer verletzt laeuft, hinterlaesst Tropfen
     this.trT -= dt;

@@ -634,7 +634,6 @@ export class Effects {
     this.bloodPool(new THREE.Vector3(0, 0.2, 60));
     const add = (mat, geo) => group.add(new THREE.Mesh(geo || this.decalGeo, mat));
     add(this.chunkMat, this.chunkGeo);
-    for (const m of this.gore.mats) add(m);
     add(this.holeMatSingle || (this.holeMatSingle = new THREE.MeshStandardMaterial({ map: this.tex.holes, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: 0.85 })));
     add(this.scorchMat);
     if (this.boomFlash) { this.boomFlash.visible = true; }

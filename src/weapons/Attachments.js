@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { noiseTexture } from '../render/NoiseTex.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { FINISHES, GUN_SLOT_INDEX, sanitizeVis } from '../shared/cosmetics.js';
 import { sightDecor, SIGHT_DIM, SIGHT_YC, makeMuzzle, SUPP_STYLES, makeGripStyle, makeLight, makeCharm, makeStockPad, makeMagLook, makeEngravePlate } from './GunCosmetics.js';
@@ -151,13 +152,9 @@ const CAMO_MODE = Object.fromEntries(FINISHES.filter((f) => f.mode || f.f || f.p
 const FIN = Object.fromEntries(FINISHES.map((f) => [f.id, f]));
 const GLSL_NOISE = `
 varying vec3 vCamoP;
+uniform highp sampler3D tCN;
 float camoHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float camoNoise(vec3 x) {
-  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(camoHash(i), camoHash(i + vec3(1,0,0)), f.x), mix(camoHash(i + vec3(0,1,0)), camoHash(i + vec3(1,1,0)), f.x), f.y),
-             mix(mix(camoHash(i + vec3(0,0,1)), camoHash(i + vec3(1,0,1)), f.x), mix(camoHash(i + vec3(0,1,1)), camoHash(i + vec3(1,1,1)), f.x), f.y), f.z);
-}
-float camoFbm(vec3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * camoNoise(p); p = p * 2.03 + 3.1; a *= 0.5; } return s; }
+#define camoFbm(p) (texture(tCN, (p) * 0.0625).r * 0.94)
 `;
 
 // Material klonen und mit Tarnmuster versehen. k = Modelleinheiten pro Meter -> Muster hat auf allen Waffen die gleiche Groesse.
@@ -169,7 +166,7 @@ export function camoMaterial(src, camoId, unitsPerMeter = 1) {
   while (cols.length < 4) cols.push(cols[cols.length - 1]);
   const fin = FIN[camoId], uPR = fin && fin.paint ? fin.paint[1] : 0.6, uPM = fin && fin.paint ? fin.paint[2] : 0.1;
   const sc = (fin && fin.s) || 1;
-  const uni = { uPR: { value: uPR }, uPM: { value: uPM }, uS: { value: sc }, uK: { value: 1 / Math.max(1e-6, unitsPerMeter) }, uC0: { value: cols[0] }, uC1: { value: cols[1] }, uC2: { value: cols[2] }, uC3: { value: cols[3] } };
+  const uni = { tCN: noiseTexture(), uPR: { value: uPR }, uPM: { value: uPM }, uS: { value: sc }, uK: { value: 1 / Math.max(1e-6, unitsPerMeter) }, uC0: { value: cols[0] }, uC1: { value: cols[1] }, uC2: { value: cols[2] }, uC3: { value: cols[3] } };
   m.userData.camo = camoId; m.userData.turboPre = 'camo' + mode;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uni);

@@ -1,4 +1,5 @@
 import { CONTROLS } from './Hud.js';
+import { BOT_LEVELS, botLevelOf } from '../shared/bots.js';
 import { fetchRooms, privateRoomId, newRoomCode, inviteLink, roomStatus } from '../net/Net.js';
 import { getMap, MAP_IDS } from '../shared/maps/index.js';
 import * as ROOM from '../shared/Room.js';
@@ -397,15 +398,21 @@ export class Menu {
       <h3>Karte</h3><div class="pick maps">${MAP_IDS.map((id) => `<button class="mcard" data-map="${id}" style="--img:url('${asset(`maps/${id}.png`)}')"><span class="ph"></span><span class="tx"><b>${esc(getMap(id).NAME)}</b>${id === last ? '<small>Schon geladen</small>' : ''}</span></button>`).join('')}</div>
       <h3>Modus</h3><div class="pick modes">${Object.keys(MODES).map((id) => `<button class="btn" data-mode="${id}">${esc(modeName(id))}</button>`).join('')}</div>
       <p class="note" id="tr-txt"></p>
+      <h3>Bots</h3><div class="pick modes">${BOT_LEVELS.map((l, i) => `<button class="btn" data-bl="${i}">${esc(l.name)}</button>`).join('')}</div>
+      <p class="note" id="tr-bl"></p>
       <div class="btn-row"><button class="btn primary big" id="btn-offline">Training starten</button><button class="btn" id="tr-back">Zurück</button></div>
       <div id="lobby-status" role="status"></div>`;
     const mark = () => {
       el.querySelectorAll('[data-map]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.map === map));
       el.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
       $('tr-txt').textContent = MODE_TEXT[mode] || '';
+      const bl = botLevelOf(this.game.settings.get('botLevel'));
+      el.querySelectorAll('[data-bl]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.bl === bl));
+      $('tr-bl').textContent = BOT_LEVELS[bl].text;
     };
     el.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => { map = b.dataset.map; mark(); }; });
     el.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => { mode = b.dataset.mode; localStorage.setItem('unredacted.trmode', mode); mark(); }; });
+    el.querySelectorAll('[data-bl]').forEach((b) => { b.onclick = () => { this.game.settings.set('botLevel', +b.dataset.bl); mark(); }; });
     $('btn-offline').onclick = () => this.join(`offline:${mode}:${map}`);
     $('tr-back').onclick = () => this.open('play');
     mark();
@@ -483,16 +490,16 @@ export class Menu {
     const q = new URLSearchParams(location.search);
     const code = (q.get('room') || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     if (!code) { box.classList.add('hidden'); return; }
-    const mode = q.get('mode') || 'rounds', map = q.get('map') || 'ruine', bots = q.get('bots') === '1';
+    const mode = q.get('mode') || 'rounds', map = q.get('map') || 'ruine', bots = q.get('bots') === '1', bl = botLevelOf(q.get('bl') ?? 1);
     box.innerHTML = `<div class="iv-t">Einladung in Raum ${esc(code.toUpperCase())}</div>
-      <div class="iv-s">${esc(modeName(mode))}, ${esc(getMap(map).NAME)}, ${bots ? 'mit Bots' : 'ohne Bots'}, <span id="iv-n">…</span></div>
+      <div class="iv-s">${esc(modeName(mode))}, ${esc(getMap(map).NAME)}, ${bots ? `mit Bots (${BOT_LEVELS[bl].name})` : 'ohne Bots'}, <span id="iv-n">…</span></div>
       <button class="btn primary" id="btn-invite">Raum ${esc(code.toUpperCase())} beitreten</button>`;
     box.classList.remove('hidden');
     $('btn-invite').onclick = () => {
       if (!this.online) { this._show('Der Online-Server ist gerade nicht erreichbar. Später nochmal versuchen.', true); return; }
-      this.join(privateRoomId(code, mode, map, bots));
+      this.join(privateRoomId(code, mode, map, bots, bl));
     };
-    roomStatus(code, mode, map, bots).then((st) => { const n = $('iv-n'); if (n) n.textContent = st ? `${st.players} von ${st.max} Spielern drin` : 'Server nicht erreichbar'; });
+    roomStatus(code, mode, map, bots, bl).then((st) => { const n = $('iv-n'); if (n) n.textContent = st ? `${st.players} von ${st.max} Spielern drin` : 'Server nicht erreichbar'; });
   }
 
   async join(server) {
@@ -519,14 +526,16 @@ export class Menu {
       <div class="row"><label for="fr-mode">Spielmodus</label><div class="ctl"><select id="fr-mode">${modes}</select></div></div>
       <div class="row"><label for="fr-map">Karte</label><div class="ctl"><select id="fr-map">${maps}</select></div></div>
       <div class="row"><label for="fr-bots">Leere Plätze mit Bots auffüllen</label><div class="ctl"><input type="checkbox" id="fr-bots"></div></div>
+      <div class="row hidden" id="fr-blr"><label for="fr-bl">Wie gut sind die Bots?</label><div class="ctl"><select id="fr-bl">${BOT_LEVELS.map((l, i) => `<option value="${i}">${esc(l.name)}</option>`).join('')}</select></div></div>
       <div class="btn-row"><button class="btn primary" id="fr-make">Raum erstellen</button></div>
       <div id="fr-out"></div>
       <p class="note">Kein Online-Server? Dann geht der private Raum nicht. Gegen Bots üben geht immer unter „Spielen“, Karte „Training“.</p>`;
-    $('fr-mode').value = 'tdm';
+    $('fr-mode').value = 'tdm'; $('fr-bl').value = '1';
+    $('fr-bots').onchange = () => $('fr-blr').classList.toggle('hidden', !$('fr-bots').checked);
     $('fr-make').onclick = () => {
       if (!this.online) { $('fr-out').innerHTML = '<p class="err">Kein Online-Server erreichbar. Private Räume gehen nur, wenn der Cloudflare-Server läuft (siehe Anleitung).</p>'; return; }
-      const code = newRoomCode(), mode = $('fr-mode').value, map = $('fr-map').value, bots = $('fr-bots').checked;
-      const link = inviteLink(code, mode, map, bots);
+      const code = newRoomCode(), mode = $('fr-mode').value, map = $('fr-map').value, bots = $('fr-bots').checked, bl = +$('fr-bl').value;
+      const link = inviteLink(code, mode, map, bots, bl);
       $('fr-out').innerHTML = `<h3>Raum ${code.toUpperCase()} ist bereit</h3>
         <p class="lead" style="margin-bottom:10px">Schick diesen Link an deine Freunde (WhatsApp, Discord …):</p>
         <div class="row" style="border:0"><input id="fr-link" readonly value="${esc(link)}" aria-label="Einladungslink"></div>
@@ -535,7 +544,7 @@ export class Menu {
         try { await navigator.clipboard.writeText(link); } catch (e) { $('fr-link').select(); document.execCommand('copy'); }
         $('fr-copy').textContent = 'Kopiert';
       };
-      $('fr-join').onclick = () => { history.replaceState(null, '', link); this.join(privateRoomId(code, mode, map, bots)); };
+      $('fr-join').onclick = () => { history.replaceState(null, '', link); this.join(privateRoomId(code, mode, map, bots, bl)); };
       $('fr-join').focus();
     };
   }

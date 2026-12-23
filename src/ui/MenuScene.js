@@ -150,7 +150,10 @@ export class MenuScene {
   async _buildFigure() {
     const kit = this.game.avatars && this.game.avatars.kits && this.game.avatars.kits.A;
     if (!kit) return;
-    const model = SkeletonUtils.clone(kit.gltf.scene), hi = [];
+    // Studio zeigt immer die volle Figur, auch wenn das Spiel die leichte nimmt (hier steht nur eine)
+    const full = kit.lite ? await this.game.assets.gltf('assets/models/enemy_operator.glb') : kit.gltf;
+    if (this.fig) return;
+    const model = SkeletonUtils.clone(full.scene), hi = [];
     model.traverse((o) => {
       if (!o.isMesh) return;
       o.material = o.material.clone();

@@ -162,6 +162,7 @@ export function buildWorld(kind, opts = {}) {
   p.position.y = -bb.min.y;
   if (kind === 'glow') { p.rotation.z = Math.PI / 2; p.position.y = 0.01; }
   if (kind === 'tknife') { p.rotation.z = Math.PI / 2; p.position.y = 0.012; }
+  p.traverse((o) => { if (o.isMesh) o.frustumCulled = true; });      // am Boden darf es aus dem Bild fallen
   out.add(p);
   out.userData.led = p.userData.led || null;
   return out;

@@ -84,7 +84,9 @@ export class Level {
   _splitStatic() {
     if (typeof location !== 'undefined' && /[?&]nosplit\b/.test(location.search)) return;
     // niedrige Stufe: groessere Zellen = weniger Zeichenaufrufe
-    const CELL = (this.game.settings.get('detail') ?? 2) <= 0 ? 24 : 12, CELL_Y = 6;
+    const low = (this.game.settings.get('detail') ?? 2) <= 0, CELL = low ? 24 : 12, CELL_Y = low ? 1000 : 6;
+    // ohne Grafikkarte kostet ein Zeichenaufruf mehr als ein paar tausend Dreiecke: kleine Netze ganz lassen, grosse nur so fein teilen wie noetig
+    const WHOLE = low ? 7000 : 0;
     const list = [];
     this.scene.traverse((o) => { if (o.isMesh && /^(static|detail)_/.test(o.name) && !Array.isArray(o.material)) list.push(o); });
     let before = 0, after = 0;
@@ -103,7 +105,7 @@ export class Level {
         a.push(t);
       }
       before++;
-      if (cells.size < 2) { after++; continue; }
+      if (cells.size < 2 || triCount <= WHOLE) { after++; continue; }
       const parent = mesh.parent || this.scene;
       for (const tris of cells.values()) {
         const g = new THREE.BufferGeometry();
@@ -553,7 +555,7 @@ export class Level {
       const soft = n.includes('cardboard') || n.includes('crate_01') && n.includes('plastic');
       const dr = this.place(M[n], { pos, rotY: rot ?? i * 1.3, tilt: tilt || 0, fit: { axis, size }, collider: dyn ? 'none' : (size < 0.5 ? 'none' : 'box'), surface: n.includes('sofa') || n.includes('wood') || n.includes('table') ? 'wood' : 'metal',
         dynamic: dyn ? { shape: n.includes('tyre') ? 'tyre' : 'box', mass: n.includes('tyre') ? 9 : n.includes('jerry') ? 14 : n.includes('chair') ? 4 : n.includes('table') ? 9 : 2.5, surface: soft ? 'cardboard' : n.includes('chair') || n.includes('table') ? 'wood' : 'metal' } : null });
-      if (dr && size >= 0.3) { dr.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(dr); this.decorBB.push([b.min.x, b.min.z, b.max.x, b.max.z, b.min.y, b.max.y]); }
+      if (dr && size >= 0.3) { dr.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(dr); this.decorBB.push([b.min.x, b.min.z, b.max.x, b.max.z, b.min.y, b.max.y, i, !!dyn]); }
     });
     // Kleinkram in jedem Raum (Scans von Poly Haven)
     if (this.details) this.details.clutter(M);

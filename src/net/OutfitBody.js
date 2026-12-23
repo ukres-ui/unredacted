@@ -98,8 +98,12 @@ function pouches(P, id) {
 // ------------------------------------------------------------------ Rucksaecke
 function pack(P, id) {
   const { hd, cz } = TORSO, bz = cz - hd;
-  const strap = () => { for (const sx of [-1, 1]) P.box(CH, 'fab', [0.05, 0.02, 0.5], [sx * 0.11, 1.625, cz], '#1d2023', { role: 3, sh: 0.7, r: [0, 0, sx * -0.12] }); };
-  const body = (w, h, d, y, c = '#3d4435', o = {}) => P.box(CH, 'fab', [w, h, d], [0, y, bz - d / 2 - 0.006], c, { role: 3, sh: 1, ...o });
+  const strap = () => { for (const sx of [-1, 1]) P.box(CH, 'fab', [0.05, 0.02, 0.5], [sx * 0.11, 1.625, cz], '#1d2023', { role: 3, sh: 0.7, r: [0, 0, sx * -0.12] });
+    for (const sx of [-1, 1]) P.box(CH, 'fab', [0.05, 0.26, 0.014], [sx * 0.145, 1.48, cz + hd + 0.016], '#1d2023', { role: 3, sh: 0.7 }); };     // Traeger auch vorn
+  const body = (w, h, d, y, c = '#3d4435', o = {}) => {
+    P.box(CH, 'fab', [w, h, d], [0, y, bz - d / 2 - 0.006], c, { role: 3, sh: 1, ...o });
+    for (const sx of [-1, 1]) { P.box(CH, 'fab', [0.022, h * 0.92, 0.008], [sx * w * 0.27, y, bz - d - 0.026], '#16181a', { role: 3, sh: 0.5 }); P.box(CH, 'hard', [0.034, 0.024, 0.012], [sx * w * 0.27, y - h * 0.1, bz - d - 0.03], '#101112'); }   // Gurte mit Schnallen
+  };
   const flap = (w, y, d, h = 0.1) => P.box(CH, 'fab', [w + 0.01, h, 0.02], [0, y, bz - d - 0.012], '#2a2f2b', { role: 3, sh: 0.75 });
   switch (id) {
     case 1: P.box(CH, 'fab', [0.2, 0.15, 0.08], [0, 1.28, bz - 0.04], '#3d4435', { role: 3, sh: 1 }); P.box(CH, 'fab', [0.205, 0.04, 0.085], [0, 1.34, bz - 0.04], '#242823', { role: 3, sh: 0.6 }); break;

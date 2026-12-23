@@ -27,8 +27,8 @@ const ANIMS = {
   // Tasche vor den Bauch nehmen, oeffnen, abstellen
   bag: [
     [0.00, REST],
-    [0.40, [0.0, -0.07, 0.04, -0.4, 0.04, 0, 0, 0.1, -0.2, 0, -0.1, 0.1, -0.3]],
-    [0.85, [0.0, -0.1, 0.05, -0.55, 0.0, 0.05, -0.15, 0.3, -0.4, 0, -0.2, 0.15, -0.5]],
+    [0.30, [0.0, -0.02, 0.03, -0.1, 0.04, 0, 0, 0.15, -0.25, 0.05, -0.2, 0.2, -0.12]],
+    [0.85, [0.0, -0.03, 0.04, -0.16, 0.0, 0.05, -0.1, 0.25, -0.35, 0.05, -0.3, 0.3, -0.3]],
     [1.20, [0.0, -0.17, 0.08, -0.8, 0.0, 0.05, 0.25, 0.3, -0.1, 0, -0.2, 0.15, -0.62]],     // nach unten, ablegen
     [1.50, [0.0, -0.2, 0.08, -0.85, 0.0, 0.05, 0.25, 0.3, -0.1, 0, -0.2, 0.15, -0.62]],
     [1.95, REST],
@@ -47,8 +47,9 @@ const ANIMS = {
   // Melder / Schild: in die Hocke gehen und hinstellen
   place: [
     [0.00, REST],
-    [0.40, [0.0, -0.06, 0.04, -0.35, 0.05, 0, -0.1, 0.15, -0.3, 0, -0.1, 0.1, -0.25]],
-    [0.95, [0.0, -0.16, 0.08, -0.8, 0.0, 0.05, 0.3, 0.3, -0.1, 0, -0.2, 0.15, -0.65]],
+    [0.30, [0.0, -0.02, 0.03, -0.1, 0.05, 0, -0.05, 0.15, -0.3, 0.05, -0.2, 0.2, -0.1]],
+    [0.70, [0.0, -0.04, 0.04, -0.18, 0.05, 0, -0.05, 0.15, -0.3, 0.05, -0.2, 0.2, -0.3]],
+    [1.05, [0.0, -0.16, 0.08, -0.8, 0.0, 0.05, 0.3, 0.3, -0.1, 0, -0.2, 0.15, -0.65]],
     [1.35, [0.01, -0.17, 0.08, -0.82, 0.05, 0.05, 0.3, 0.3, -0.1, 0, -0.2, 0.15, -0.65]],
     [1.75, [0.0, -0.1, 0.05, -0.5, 0.0, 0, 0.1, 0.2, -0.2, 0, -0.1, 0.1, -0.3]],
     [2.2, REST],
@@ -65,10 +66,10 @@ const TAC = {
 };
 // Lage der Modelle in der Hand: Drehung (Rig-Achsen) und Versatz in cm
 const PROP = {
-  smoke: { rot: [0, 0, 0], off: [0, 0, 0] }, flash: { rot: [0, 0, 0], off: [0, 0, 0] }, stun: { rot: [0, 0, 0], off: [0, 0, 0] },
-  decoy: { rot: [0, 0, 0], off: [0, 0, 0] }, paint: { rot: [0, 0, 0], off: [0, 0, 0] }, tknife: { rot: [Math.PI / 2, 0, 0], off: [0, 0, 1] },
-  adrenaline: { rot: [Math.PI / 2, 0, 0], off: [0, 1.5, 4] }, medbag: { rot: [0, 0, 0], off: [-2, 3, 3] }, ammo: { rot: [0, 0, 0], off: [-2, 3, 3] },
-  glow: { rot: [0, 0, Math.PI / 2], off: [0, 1.5, 0] }, sensor: { rot: [0, 0, 0], off: [-1, 3, 2] }, shield: { rot: [Math.PI / 2, 0, 0], off: [0, 3, 3] },
+  smoke: { rot: [0, 0, 0], off: [3.5, 0, 0] }, flash: { rot: [0, 0, 0], off: [3.5, 0, 0] }, stun: { rot: [0, 0, 0], off: [3.5, 0, 0] },
+  decoy: { rot: [0, 0, 0], off: [3.5, 0, 0] }, paint: { rot: [0, 0, 0], off: [3.5, 0, 0] }, tknife: { rot: [Math.PI / 2, 0, 0], off: [3, 0, 1] },
+  adrenaline: { rot: [Math.PI / 2, 0, 0], off: [0, 1.5, 4] }, medbag: { rot: [0, 0, 0], off: [3, -7, 1] }, ammo: { rot: [0, 0, 0], off: [3, -6, 1] },
+  glow: { rot: [0, 0, Math.PI / 2], off: [5, 0, 0] }, sensor: { rot: [0, 0, 0], off: [4, 2.5, 0] }, shield: { rot: [0, 0, 0], off: [4, -5, 2] },
 };
 
 export class GearItem {
@@ -98,7 +99,10 @@ export class GearItem {
       for (const m of knifeMesh) m.visible = false;
     }
     this.wrist = wrist;
-    this.grip = grip;
+    // Lage der Hand in der Grundhaltung merken: der Gegenstand kann spaeter mitten in einer Bewegung wechseln und sitzt trotzdem richtig
+    const inv = new THREE.Matrix4().copy(vm.root.matrixWorld).invert();
+    this.grip = grip.applyMatrix4(inv);                                                                   // im Rahmen des Rigs
+    this.rest = wrist ? new THREE.Matrix4().copy(wrist.matrixWorld).invert().multiply(vm.root.matrixWorld) : null;     // Rig -> Handgelenk
     this.bones = {
       rArm: vm.findBone((n) => /^R_arm/i.test(n)), rElbow: vm.findBone((n) => /^R_elbow/i.test(n)), rWrist: wrist,
       lArm: vm.findBone((n) => /^L_arm/i.test(n)), lElbow: vm.findBone((n) => /^L_elbow/i.test(n)),
@@ -138,13 +142,11 @@ export class GearItem {
     inner.rotation.set(...P.rot);
     const prop = new THREE.Group();
     prop.add(inner);
-    vm.root.updateMatrixWorld(true);
     prop.scale.setScalar(1 / vm.k);
-    vm.root.add(prop);
-    const inv = new THREE.Matrix4().copy(vm.root.matrixWorld).invert();
-    prop.position.copy(this.grip.clone().applyMatrix4(inv)).add(new THREE.Vector3(...P.off));
-    prop.updateMatrixWorld(true);
-    this.wrist.attach(prop);
+    prop.position.copy(this.grip).add(new THREE.Vector3(...P.off));
+    prop.updateMatrix();
+    prop.applyMatrix4(this.rest);
+    this.wrist.add(prop);
     prop.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
     prop.visible = this.count > 0;
     this.prop = prop;
@@ -247,8 +249,7 @@ export class GearItem {
       const data = this.under ? { s: 8 } : { s: 17.5 };
       vel = f.clone().multiplyScalar(data.s).addScaledVector(u, this.under ? 1.4 : 2.8).add(g.player.vel.clone().multiplyScalar(0.8));
     }
-    g.gear.launch(this.kind, pos, vel);
-    this.count = Math.max(0, this.count - 1);
+    g.gear.launch(this.kind, pos, vel);          // zaehlt selbst herunter (setCount)
     if (this.prop) this.prop.visible = false;
   }
 
@@ -288,8 +289,7 @@ export class GearItem {
         if (c.what === 'use') {
           if (g.player.dead) continue;
           u.sent = true;
-          this.count = Math.max(0, this.count - 1);
-          g.gear.useTac(this.kind, u.place);
+          g.gear.useTac(this.kind, u.place);         // zaehlt selbst herunter (setCount)
           if (this.kind !== 'adrenaline' && this.prop) this.prop.visible = false;
         } else if (c.what === 'punch') { g.player.addPunch(4, 0, 3); g.player.addShake(0.25); g.player.damageFlash = Math.min(1, g.player.damageFlash + 0.25); }
         else if (['med_cap', 'med_syringe', 'med_zip', 'med_velcro', 'cloth'].includes(c.what)) g.audio.play(c.what, { volume: 0.75, reverb: 0.04, pitch: 0.05 });

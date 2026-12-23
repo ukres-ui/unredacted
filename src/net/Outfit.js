@@ -12,6 +12,8 @@ import * as THREE from 'three';
 import { SLOT_INDEX as S, CLOTH, SOLID_CLOTH, SKIN, HAIR, BAND_COL, sanitizeOutfit, defaultOutfit, OUTFIT_LEN, encodeOutfit } from '../shared/cosmetics.js';
 import { Parts, buildHead } from './OutfitParts.js';
 import { buildBody } from './OutfitBody.js';
+import { noiseTexture } from '../render/NoiseTex.js';
+import { REGION } from './figureRegions.js';
 
 const _sz = new THREE.Vector3();
 const short = (n) => n.replace(/_\d+$/, '').replace(/^mixamorig:?/, '');
@@ -19,13 +21,11 @@ const TEAM_COL = { A: '#6fb1ff', B: '#ec7a5c' };
 
 // ------------------------------------------------------------------ Muster-Shader
 const GLSL = /* glsl */ `
+// Das Rauschen kommt aus einer kleinen vorberechneten 3D-Textur (render/NoiseTex.js). Als Formel im Shader brauchte Firefox auf Intel-Grafik
+// rund 90 Sekunden zum Uebersetzen, und zwar mitten im Beitritt (der erste Bot mit Outfit).
+uniform highp sampler3D tCN;
 float cHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float cNoise(vec3 x) {
-  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(cHash(i), cHash(i + vec3(1,0,0)), f.x), mix(cHash(i + vec3(0,1,0)), cHash(i + vec3(1,1,0)), f.x), f.y),
-             mix(mix(cHash(i + vec3(0,0,1)), cHash(i + vec3(1,0,1)), f.x), mix(cHash(i + vec3(0,1,1)), cHash(i + vec3(1,1,1)), f.x), f.y), f.z);
-}
-float cFbm(vec3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 3; i++) { s += a * cNoise(p); p = p * 2.03 + 3.1; a *= 0.5; } return s * 1.14; }
+#define cFbm(p) texture(tCN, (p) * 0.0625).r
 vec3 clothPat(int fam, vec3 p, float sc, vec3 c0, vec3 c1, vec3 c2, vec3 c3) {
   vec3 col = c0;
   if (fam == 1) {
@@ -42,7 +42,7 @@ vec3 clothPat(int fam, vec3 p, float sc, vec3 c0, vec3 c1, vec3 c2, vec3 c3) {
     vec2 g = vec2(p.x * 7.0 + p.z * 2.5, p.z * 7.0 - p.x * 2.5) / sc; vec2 id = floor(g), fr = fract(g);
     float tri = step(fr.x, fr.y);
     float h = fract(sin(dot(id + tri * vec2(5.3, 2.1), vec2(12.9898, 78.233))) * 43758.5453);
-    h = fract(h * 3.0 + cNoise(p * 2.0) * 0.2);
+    h = fract(h * 3.0 + cFbm(p * 2.0) * 0.2);
     col = h < 0.28 ? c0 : (h < 0.55 ? c1 : (h < 0.8 ? c2 : c3));
   } else if (fam == 5) {
     float b = cFbm(p * 5.0 / sc); col = mix(c0, c1, smoothstep(0.45, 0.58, b));
@@ -65,7 +65,7 @@ const VERT_SET = `#ifdef USE_SKINNING
 #endif`;
 
 function makeUniforms() {
-  const u = { uMode: { value: 0 }, uUse: { value: [0, 0, 0, 0] }, uFam: { value: [0, 0, 0, 0] }, uSc: { value: [1, 1, 1, 1] }, uNorm: { value: [4, 4, 4, 4] }, uCol: { value: [] } };
+  const u = { tCN: noiseTexture(), uMode: { value: 0 }, uUse: { value: [0, 0, 0, 0] }, uFam: { value: [0, 0, 0, 0] }, uSc: { value: [1, 1, 1, 1] }, uNorm: { value: [4, 4, 4, 4] }, uCol: { value: [] } };
   for (let i = 0; i < 16; i++) u.uCol.value.push(new THREE.Vector3(0.3, 0.3, 0.3));
   return u;
 }
@@ -195,6 +195,8 @@ export class Outfit {
     const cm = classMaterials();
     this.mats = cm.mats; this.fabU = cm.fabU;
     this.meshes = {};
+    this.lite = fig.lite || null;         // Figur aus einem Netz (FigureLite.js): umfaerben und ausblenden laeuft dort ueber Zahlen
+    if (this.lite) { this.groups = {}; this._applyOriginals(this.o); return; }
     // Originalteile gruppieren (hohe und leichte Fassung zusammen)
     this.groups = {};
     for (const m of [...fig.hiMeshes, ...fig.loMeshes]) {
@@ -218,12 +220,24 @@ export class Outfit {
 
   // Hoehe/Gruppe sichtbar schalten (beruecksichtigt das Umschalten zwischen hoher und leichter Fassung in Avatar)
   _vis(group, on) {
+    if (this.lite) { this.lite.show(group, on); return; }
     const g = this.groups[group]; if (!g) return;
     const low = !!(this.fig.isLow && this.fig.isLow());
     for (const m of g.meshes) { m.userData.hide = !on; m.visible = on && (this.loSet.has(m) ? low : !low); }
   }
 
   _applyOriginals(o) {
+    if (this.lite) {
+      const L = this.lite, u = L.u, R = REGION, z = o[S.zubehoerF], gl = o[S.handschuhe], bo = o[S.stiefel], k = o[S.haut];
+      setRegion(u, R.top, o[S.oberteil], L.norm('uniform')); setRegion(u, R.vest, o[S.westeF], L.norm('uniform')); setRegion(u, R.pants, o[S.hose], L.norm('uniform'));
+      setRegion(u, R.helmet, o[S.helmF], L.norm('helmet')); setRegion(u, R.mask, o[S.haubeF], L.norm('mask'));
+      setRegion(u, R.pouch, z === 0 ? 0 : SOLID_CLOTH[z - 1], L.norm('pouch'));
+      if (gl === 0) setRegion(u, R.gloves, 0, 1); else setRegionRaw(u, R.gloves, [gl === 5 ? SKIN[k].c : GLOVE_COL[gl]], L.norm('gloves'));
+      if (bo === 0) setRegion(u, R.boots, 0, 1); else setRegionRaw(u, R.boots, [BOOT_COL[bo]], L.norm('boots'));
+      const s0 = new THREE.Color(SKIN[0].c), s1 = new THREE.Color(SKIN[k].c), q = (a, b) => (k ? Math.min(2.5, a / b) : 1);
+      L.skin(q(s1.r, s0.r), q(s1.g, s0.g), q(s1.b, s0.b));
+      return;
+    }
     const G = this.groups, cl = (i) => CLOTH[i] || CLOTH[0];
     if (G.uniform) {
       const u = G.uniform.u, n = G.uniform.norm;
@@ -354,5 +368,5 @@ function setRegionRaw(u, r, cols, norm) {
   for (let i = 0; i < 4; i++) u.uCol.value[r * 4 + i].set(col.r, col.g, col.b);
 }
 
-export { OUTFIT_LEN, TEAM_COL };
+export { OUTFIT_LEN, TEAM_COL, GLSL as CLOTH_GLSL };
 export const bandColorOf = (outfit) => { const i = sanitizeOutfit(outfit)[S.binde]; return BAND_COL[i] ? BAND_COL[i].c : null; };

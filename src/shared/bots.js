@@ -201,14 +201,23 @@ function surfaceDb(M, x, y, z) {
 }
 
 // Bot-Felder eines neuen Spieler-Eintrags (von Room._newEnt gerufen)
-export function initBotEnt(e) {
+// Schwierigkeit: Koennen (Treffer, Reaktion, Drehtempo, Gehoer) je Stufe. 1 = wie bisher und auf den oeffentlichen Servern.
+export const BOT_LEVELS = [
+  { id: 'leicht', name: 'Leicht', skill: [0.32, 0.5], nade: 0.12, text: 'Bots reagieren langsam und schießen oft vorbei.' },
+  { id: 'normal', name: 'Normal', skill: [0.6, 1.0], nade: 0.3, text: 'So wie auf den öffentlichen Servern.' },
+  { id: 'schwer', name: 'Schwer', skill: [1.0, 1.25], nade: 0.45, text: 'Bots treffen gut, hören mehr und werfen öfter Granaten.' },
+  { id: 'profi', name: 'Profi', skill: [1.35, 1.7], nade: 0.6, text: 'Kaum Zeit zum Reagieren. Nur mit Deckung zu schaffen.' },
+];
+export const botLevelOf = (v) => { const n = v === null || v === '' ? NaN : Math.floor(Number(v)); return n >= 0 && n < BOT_LEVELS.length ? n : 1; };
+export function initBotEnt(e, level = 1) {
+  const LV = BOT_LEVELS[botLevelOf(level)];
   Object.assign(e, { path: [], goal: null, target: null, seenT: 0, reactT: 0, nextShot: 0, burst: 0, lastKnown: null, lostT: 0,
-    stuckT: 0, holdT: 0, alertT: 0, skill: 0.6 + Math.random() * 0.4, lookYaw: 0, crouchHold: false,
+    stuckT: 0, holdT: 0, alertT: 0, skill: LV.skill[0] + Math.random() * (LV.skill[1] - LV.skill[0]), lookYaw: 0, crouchHold: false,
     ammo: 0, reloadT: 0, coverT: 0, lastSeenT: -99, strafeDir: 1, strafeT: 0, strafeOff: 0, chkT: 0, chkPos: null, stuckN: 0, nadeThrown: false,
     coverTried: false, hurtCover: false, aimHead: false, blockN: 0,
     // weiche Bewegung
     vx: 0, vz: 0, yawV: 0, walkSp: BOT_WALK * rnd(0.94, 1.06), runSp: BOT_RUN * rnd(0.94, 1.05), pauseT: 0, pauseYaw: 0, cutT: 0,
-    nShots: 0, nadeLove: Math.random() < 0.3, seenByT: 0, unstickN: 0, domId: null, main: 'ak74m',
+    nShots: 0, nadeLove: Math.random() < LV.nade, seenByT: 0, unstickN: 0, domId: null, main: 'ak74m',
     // Gehoer, Verdacht, Zustand
     ch: pickWeighted(CHAR_POOL), sus: 0, snd: null, sndNew: false, reactAt: 0, pendSnd: false, mode: 'patrol', modeT: 0, maskLv: 0, maskT: -99,
     spMul: 1, role: null, roleRound: -1, lastVel: [0, 0], calloutT: -99, lossT: -99, stunUntil: 0, invP: null, sup: 0, moveIntent: false });
@@ -224,7 +233,7 @@ export class Bots {
     this.q = [];                 // Funkmeldungen zwischen Bots (mit Verzoegerung)
     this.amb = [];               // Umgebungsgeraeusche (Radio, Fernseher): uebertoenen leise Geraeusche
     this.broken = new Set();     // zerschossene Scheiben, Flaschen, Radio
-    this.blockers = [];          // zusaetzliche Hindernisse (Moebel), falls der Client sie liefert: setBlockers()
+    this.blockers = (room.g && room.g.solid) || [];          // feste Moebel aus dem Wegenetz; setBlockers() ersetzt sie
     this.dbgOn = false; this.dbgNoise = []; this.dbgCalls = [];
     this.stat = { noises: 0, heard: 0, startle: 0, calls: 0, searches: 0, unstick: 0, falls: 0, retreat: 0, flank: 0 };
     const L = room.M.LIFE || {};
@@ -924,6 +933,7 @@ export class Bots {
   _blocked(x0, z0, x1, z1, y) {
     for (const k of this.blockers) {
       if (y + 1.7 < k.min[1] || y + 0.3 > k.max[1]) continue;
+      if (x0 > k.min[0] - 0.3 && x0 < k.max[0] + 0.3 && z0 > k.min[2] - 0.3 && z0 < k.max[2] + 0.3) continue;      // steckt schon darin: herauslassen
       const lo = [k.min[0] - 0.3, k.min[2] - 0.3], hi = [k.max[0] + 0.3, k.max[2] + 0.3], o = [x0, z0], d = [x1 - x0, z1 - z0];
       let t0 = 0, t1 = 1, hit = true;
       for (let a = 0; a < 2; a++) {
@@ -1535,7 +1545,7 @@ export class Bots {
     b.st = b.crouchHold ? 1 : 0;
     // Vorhalten: dorthin zielen, wo das Ziel gleich ist (unvollkommen, je nach Koennen)
     const tv = this._velOf(tgt);
-    const lead = clamp(0.1 + D * 0.004, 0.1, 0.35) * (0.5 + 0.5 * b.skill);
+    const lead = clamp(0.1 + D * 0.004, 0.1, 0.35) * (0.5 + 0.5 * Math.min(1, b.skill));
     const aimPos = [tgt.pos[0] + tv[0] * lead, tgt.pos[1], tgt.pos[2] + tv[1] * lead];
     const want = yawTo(b.pos, aimPos);
     // zuerst etwas zittrig, dann ruhiger

@@ -28,8 +28,8 @@ export const GEAR = {
 };
 export const GEAR_THROW = ['m67', 'smoke', 'flash', 'stun', 'decoy', 'tknife', 'paint'];
 export const GEAR_TAC = ['adrenaline', 'medbag', 'glow', 'ammo', 'sensor', 'shield'];
-// Was im Menue angeboten wird (Client fertig und gepruft). Die uebrigen Gegenstaende sind im Server fertig und getestet, haben aber noch keine fertige Anzeige.
-export const GEAR_OFFER = ['m67', 'smoke', 'flash', 'stun', 'adrenaline'];
+// Was im Menue angeboten wird. Zum Verstecken eines Gegenstands hier eine eigene Liste eintragen.
+export const GEAR_OFFER = [...GEAR_THROW, ...GEAR_TAC];
 export const DEFAULT_GEAR = { throw: 'm67', tac: 'adrenaline' };
 export const gearLevel = (id) => (GEAR[id] ? GEAR[id].level : 1);
 export const gearUnlocked = (id, level) => !!GEAR[id] && level >= GEAR[id].level;
@@ -554,7 +554,7 @@ function decoyTick(room, o, T) {
   if (T < o.next) return;
   const owner = room.ents.get(o.owner);
   const r = Math.random();
-  const kind = o.n % 4 === 3 ? 3 : r < 0.5 ? 0 : r < 0.62 ? 1 : 2;      // 0 Feuerstoss, 1 Einzelschuss, 2 laufende Schritte, 3 Schritte langsam
+  const kind = o.n === 0 ? 0 : o.n === 1 ? 2 : o.n % 4 === 3 ? 3 : r < 0.5 ? 0 : r < 0.62 ? 1 : 2;      // erst ein Feuerstoss, dann Schritte, danach gemischt: 0 Feuerstoss, 1 Einzelschuss, 2 laufende Schritte, 3 Schritte langsam
   const cnt = kind === 0 ? 3 + Math.floor(Math.random() * 4) : kind === 1 ? 1 : 4 + Math.floor(Math.random() * 4);
   o.n++;
   o.next = T + (kind <= 1 ? 0.9 + Math.random() * 1.6 : 0.8 + Math.random() * 1.2) + cnt * 0.12;

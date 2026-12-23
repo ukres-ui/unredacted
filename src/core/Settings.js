@@ -27,6 +27,7 @@ export const DEFAULTS = {
   turbo: false,          // vereinfachte Grafik (Stufen Turbo und Niedrig)
   ao: true,              // Umgebungsverdeckung (GTAO)
   hints: true,
+  botLevel: 1,           // Schwierigkeit der Bots im Training: 0 leicht, 1 normal, 2 schwer, 3 Profi
   bloom: true,
   lampShadows: true,     // Lampen der Karte werfen Schatten (aus = nur Mond und Taschenlampe) 
   detail: 2,             // Einrichtung/Kleinkram: 0 nur Moebel, 1 halb, 2 alles

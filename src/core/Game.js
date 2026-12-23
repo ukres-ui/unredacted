@@ -30,6 +30,7 @@ import { GearSystem } from '../weapons/GearSystem.js';
 import { DRONE_FLAG } from '../shared/drones.js';
 import { Net } from '../net/Net.js';
 import { Avatars } from '../net/Avatars.js';
+import { FINISHES } from '../shared/cosmetics.js';
 import { MODES, WEAPON_IDS, TEAM_NAME, PLAYER_COLORS } from '../shared/Room.js';
 import { getMap } from '../shared/maps/index.js';
 
@@ -130,23 +131,32 @@ export class Game {
         const PW = this.physics.world, ts = PW.timestep; PW.timestep = 1e-5; PW.step(); PW.timestep = ts;
         this.turbo = new Turbo(this);
         this.turbo.bake(this.level);
+        performance.mark('laden Licht fertig');
         this.turbo.setup(this.level, [this.engine.camera, ...this.avatars.list.map((a) => a.root)]);
       }
+      this._later = new Set();         // Texturen, die im Menue nach und nach auf die Grafikkarte kommen
       const warm = new THREE.Group();   // alles, was erst spaeter auftaucht, einmal zeigen
       this.engine.scene.add(warm);
       this.fx.prewarm(warm);
       // Waffen der anderen schon jetzt laden: sonst ruckelt es, sobald der erste Bot damit auftaucht
       await Promise.all(['ak74m', 'g17', 'pp19', 'ar15', 'saiga', 'rpk16', 'sv98', 'deagle'].map(async (id) => {
-        try { const m = await this.weapons.gunModel(id); for (const q of m?.meshes || []) { const o = new THREE.Mesh(q.geometry, q.material); o.position.set(0, -30, 0); warm.add(o); } } catch (e) { /* Ersatzmodell greift */ }
+        try { const m = await this.weapons.gunModel(id);
+          // schwache Grafik: die anderen tragen die leichte Fassung. Die Texturen der vollen (fuer die eigene Hand) kommen einzeln im Menue dran
+          if (this.avatars.farGuns?.[id]) { for (const q of m?.meshes || []) for (const k of ['map', 'normalMap', 'roughnessMap', 'emissiveMap']) if (q.material[k]) this._later.add(q.material[k]); return; }
+          for (const q of m?.meshes || []) { const o = new THREE.Mesh(q.geometry, q.material); o.position.set(0, -30, 0); warm.add(o); } } catch (e) { /* Ersatzmodell greift */ }
       }));
-      if (this.turbo && !this.turbo.pbr) this.turbo.apply(warm, true);
+      for (const l of Object.values(this.avatars.farGuns || {})) for (const q of l) { const o = new THREE.Mesh(q.geometry, q.material); o.position.set(0, -30, 0); warm.add(o); }
+      if (this.turbo) { if (this.turbo.pbr) this.turbo._pbrRoot(warm); else this.turbo.apply(warm, true); }
       for (const a of this.avatars.list) a.root.visible = true;
+      performance.mark('laden Waffen fertig');
       try { await this.engine.renderer.compileAsync(this.engine.scene, this.engine.camera); } catch (e) { /* egal */ }
       // Schwebstaub in der Luft (leuchtet im Licht, weicht Schuessen aus)
       if (!this.settings.get('turbo')) { this.dust = new AirDust(this); this.dust.collectLights(); }
       this.mapView = new MapView(this);
       await this.mapView.warm();
+      performance.mark('laden Shader fertig');
       this._warmUp();
+      performance.mark('laden Aufwaermen fertig');
       for (const a of this.avatars.list) a.root.visible = false;
       warm.removeFromParent();
       this.fx.chunkList?.forEach((c) => { this.physics.removeBody(c.body); c.mesh.removeFromParent(); });
@@ -175,17 +185,21 @@ export class Game {
   // Sicherheitsnetz, falls die Erkennung danebenlag: im Menue ein paar Sekunden die Bildrate messen.
   // Zu langsam -> passende Grafikstufe (notfalls gleich ganz runter) und neu laden. Im Spiel wird nur umgestellt und Bescheid gesagt.
   _bench(real) {
-    if (document.hidden || this.pending || this.settings.get('preset') === 'turbo') { this._b = null; return; }
+    if (document.hidden || this.pending || this.joining || this.settings.get('preset') === 'turbo') { this._b = null; return; }
     const inMenu = this.state === 'menu', inPlay = this.state === 'play' && !this.paused;
     if ((!inMenu && !inPlay) || (inMenu && this._menuBenchDone)) { this._b = null; return; }
     const mode = inMenu ? 'menu' : 'play';
-    if (!this._b || this._b.mode !== mode) this._b = { mode, t: 0, n: 0, sum: 0 };
+    if (!this._b || this._b.mode !== mode) this._b = { mode, t: 0, n: 0, sum: 0, l: [], hang: 0 };
     const b = this._b;
+    // Einzelne Haenger (Shader uebersetzen, Texturen hochladen, ein anderes Programm) sagen nichts ueber die Bildrate: von vorn messen.
+    // Vorher zaehlten sie mit, die Grafik sprang faelschlich auf Potato und die Seite lud neu, teils mitten im Beitritt.
+    if (real > 0.45) { b.t = 0; b.n = 0; b.sum = 0; b.l = []; if (++b.hang > 12) { this._b = null; if (inMenu) this._menuBenchDone = true; } return; }
     b.t += real;
-    if (b.t < (inMenu ? 2.5 : 6)) return;              // erst einschwingen (Shader, Texturen hochladen)
-    b.sum += real; b.n++;
+    if (b.t < (inMenu ? 2.5 : 6)) return;              // erst einschwingen
+    b.sum += real; b.n++; b.l.push(real);
     if (b.sum < (inMenu ? 3 : 8)) return;
-    const fps = b.n / b.sum;
+    b.l.sort((x, y) => x - y);
+    const fps = 1 / b.l[b.l.length >> 1];              // mittleres Bild statt Durchschnitt
     this._b = null;
     if (inMenu) this._menuBenchDone = true;
     if (fps >= (inMenu ? 26 : 24)) return;
@@ -197,7 +211,8 @@ export class Game {
     s.applyPreset(next);
     if (inMenu) {
       this.menu.status(`Dein PC schafft hier nur ${Math.round(fps)} Bilder pro Sekunde. Grafik wird auf „${PRESET_NAME[next]}“ gestellt, die Seite lädt gleich neu …`);
-      setTimeout(() => location.reload(), 1800);
+      // wer in der Zwischenzeit beitritt, wird nicht herausgerissen: dann laedt die Seite erst nach dem Spiel neu
+      setTimeout(() => { if (this.state === 'menu' && !this.joining && !this.pending) location.reload(); else this.reloadOnLeave = true; }, 1800);
     } else { this._playDown = true; this.reloadOnLeave = true; this.hud.banner('GRAFIK ANGEPASST', 'Nach dem Spiel läuft es schneller (Seite lädt dann neu)'); }
   }
 
@@ -232,11 +247,20 @@ export class Game {
       }
     });
     if (this.turbo) this.turbo.uploadExtra?.(r);
+    // Teile mit eigenem Shader, die gerade versteckt sind (Funken, Rauch, Vogelschwarm): einmal mitzeichnen, sonst wird ihr Shader mitten im Spiel gebaut
+    const hid = [];
+    s.traverse((o) => { if (o.material?.isShaderMaterial) for (let p = o; p; p = p.parent) if (!p.visible) { p.visible = true; hid.push(p); } });
     try { this.engine.render(0.016, 0); } catch (e) { console.warn('[Aufwaermen]', e); }
     for (const o of cul) o.frustumCulled = true;
+    for (const o of hid) o.visible = false;
   }
 
   async join(server, name) {
+    if (this.joining) return;                            // Doppelklick auf Beitreten
+    this.joining = true;
+    try { await this._join(server, name); } finally { this.joining = false; }
+  }
+  async _join(server, name) {
     this.menu.status('Verbinde …');
     // vor dem Verbinden zuruecksetzen: das erste Startereignis kann schon da sein, bevor diese Funktion weiterlaeuft
     this.player.dead = true;
@@ -267,7 +291,9 @@ export class Game {
     if (this.state === 'menu') this.state = 'dead';
     this.input.lock();                                   // sofort, solange der Klick noch frisch ist
     KeyGuard.start(this);                                // Vollbild + Tastensperre (Strg+W) bzw. Rueckfrage beim Schliessen
-    try { await this.audio.ctx.resume(); } catch (e) { /* egal */ }
+    // nicht darauf warten: ohne frischen Klick (z. B. nach dem Neuladen fuer eine andere Karte) antwortet der Browser hier nie,
+    // und dann kaemen Waffen und Ausruestung nicht
+    this.audio.resume();
     await this._applyLoadout(true);
     this.weapons.refill();
     if (!this.weapons.current) this.weapons.switchTo(1);
@@ -328,7 +354,8 @@ export class Game {
   _sendLoadout() {
     const L = this.progress.loadout, n = (id) => Math.max(0, WEAPON_IDS.indexOf(id));
     this.gear?.sendLoadout();
-    this.net.send({ t: 'lo', p: n(L.primary), s: n(L.secondary), a: ((L.att && L.att[L.primary]) | 0) | (((L.att && L.att[L.secondary]) | 0) & 2), lvl: this.progress.level });
+    const fin = (id) => Math.max(0, FINISHES.findIndex((f) => f.id === ((L.camo && L.camo[id]) || 'none'))), att = (id) => (L.att && L.att[id]) | 0;
+    this.net.send({ t: 'lo', l: [fin(L.primary), fin(L.secondary)], a2: att(L.secondary), p: n(L.primary), s: n(L.secondary), a: ((L.att && L.att[L.primary]) | 0) | (((L.att && L.att[L.secondary]) | 0) & 2), lvl: this.progress.level });
   }
 
   // Serienbelohnung zuenden (Tasten 5/6/7)
@@ -350,7 +377,7 @@ export class Game {
   _netHandlers() {
     const n = this.net;
     n.on('meta', (m) => {
-      this.avatars?.setRoster(m.list, n.myId, m.of);
+      this.avatars?.setRoster(m.list, n.myId, m.of, m.gl);
       const me = m.list.find((x) => x[0] === n.myId);
       if (me) this.myTeam = me[2];
       this.hud.meta(m);
@@ -684,6 +711,7 @@ export class Game {
     if (this.occlusion) this.occlusion.update();
     if (this.turbo) this.turbo.update(real);
     this._bench(real0);
+    if (this.state === 'menu' && !this.joining && this._later?.size) { const t = this._later.values().next().value; this._later.delete(t); try { this.engine.renderer.initTexture(t); } catch (e) { /* egal */ } }
     if (this.mapView && this.mapView.open && (this.state === 'play' || this.state === 'dead')) {
       this.mapView.update(real);
       this.mapView.render();
