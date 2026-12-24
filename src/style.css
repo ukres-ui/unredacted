@@ -1,5 +1,5 @@
 /* UNREDACTED: Bildsprache = Bodycam-Aufnahme + Einsatzakte.
-   Schwarze Balken = geschwärzt (gesperrt), Blau = freigegeben/gewählt/bereit, rotes REC = Aufnahme läuft.
+   Papier und Tinte = Inhalt, schwarze Balken = geschwärzt (gesperrt) oder Knopf, Textmarker-Gelb = gewählt/bereit, rotes REC = Aufnahme läuft.
    Schriften lokal (Quantico = Titel und Zahlen, Saira Semi Condensed = Text, beide SIL Open Font License 1.1), keine Verbindung ins Netz. */
 @import './ui/menu.css';
 @import './ui/hud.css';
@@ -20,8 +20,8 @@
   --ink: #edf2f7;
   --dim: #9aa8b6;
   --mute: #66737f;
-  --mark: #4c9dff;        /* Einsatzblau */
-  --mark-ink: #03101f;
+  --mark: #ffe24a;        /* Textmarker */
+  --mark-ink: #14171a;
   --red: #e0402f;
   --ok: #8fc99b;
   --sek: #6fb1ff;
@@ -30,7 +30,7 @@
   --mono: 'Quantico', 'Bahnschrift', Consolas, monospace;
   --disp: 'Quantico', 'Bahnschrift', sans-serif;
   /* Namen aus früheren Ständen (MapView u. a. benutzen sie noch) */
-  --accent: #4c9dff;
+  --accent: #ffe24a;
   --team-a: #6fb1ff;
   --team-b: #ec7a5c;
   --warn: #e0705f;

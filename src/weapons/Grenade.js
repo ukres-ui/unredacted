@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { G, groups } from '../core/Physics.js';
 import { KNIFE_CLIPS } from './Knife.js';
-import { centroid, meshPoints } from '../core/geom.js';
+import { ThrowArms, PIN_T } from './HandPose.js';
 
 // M67-Splittergranate: Splint ziehen (Taste halten), loslassen = werfen (rechte Taste = rollen).
 // Die Granate ist ein echter Physik-Koerper (springt, rollt), der Buegel fliegt beim Wurf ab, nach 3,8 s Explosion.
@@ -46,51 +46,18 @@ export class Grenade {
     this.state = 'ready';
     this.gltf = gltfM67;
     this.throwT = 0;
-    // Granate in die rechte Hand (an die Stelle des Messergriffs)
-    const knifeMesh = [];
-    vm.root.traverse((o) => { if (o.isMesh && /knife/i.test(o.name)) knifeMesh.push(o); });
-    const wrist = vm.findBone((n) => /^R_wrist/i.test(n)) || vm.gunBone;
-    vm.root.updateMatrixWorld(true);
-    let gripPos = wrist ? wrist.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3();
-    if (knifeMesh.length) {
-      const pts = meshPoints(knifeMesh[0], 3);
-      if (wrist) {
-        pts.sort((a, b) => a.distanceTo(gripPos) - b.distanceTo(gripPos));
-        gripPos = centroid(pts.slice(0, Math.max(1, Math.floor(pts.length * 0.3))));
-      }
-      for (const m of knifeMesh) m.visible = false;
-    }
+    // Granate in die rechte Hand: Finger liegen um den Koerper, Buegel zeigt zum Daumen (HandPose.js)
+    vm.root.traverse((o) => { if (o.isMesh && /knife/i.test(o.name)) o.visible = false; });
     this.inHand = GrenadeModel.build(gltfM67);
-    this.inHand.scale.setScalar(1 / vm.k);
-    this.inHand.position.copy(gripPos);
-    vm.root.add(this.inHand);
-    this.inHand.updateMatrixWorld(true);
-    if (wrist) wrist.attach(this.inHand);
+    this.arms = new ThrowArms(vm);
+    if (this.arms.ok) {
+      const sp = this.inHand.userData.parts.spoon, c = new THREE.Vector3();
+      if (sp) new THREE.Box3().setFromObject(sp).getCenter(c);
+      const quat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(c.z, c.x));
+      this.arms.hold(this.inHand, { r: 3.2, ball: true, along: 1.0, quat, at: new THREE.Vector3(0, -0.0155, 0) });
+    }
     this.inHand.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
-    // Ausholen: nur der Wurfarm geht nach hinten oben, die linke Hand zeigt nach vorn (Pose ueber Knochen)
-    this.bones = {
-      rArm: vm.findBone((n) => /^R_arm/i.test(n)), rElbow: vm.findBone((n) => /^R_elbow/i.test(n)), rWrist: wrist,
-      lArm: vm.findBone((n) => /^L_arm/i.test(n)), lElbow: vm.findBone((n) => /^L_elbow/i.test(n)),
-    };
-    this.pose = { rArmX: -0.95, rArmY: -0.35, rArmZ: 0.25, rElbowX: -0.9, rWristX: 0.5, lArmX: -0.12, lArmY: -0.18, lElbowX: 0.35 };
-    this.armK = 0;
-    vm.postAnim = () => this._armPose();
-  }
-
-  _armPose() {
-    const k = this.armK;
-    if (k < 0.001) return;
-    const P = this.pose, B = this.bones, vm = this.vm;
-    const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
-    const s = this.under ? -0.6 : 1;   // Rollen: Arm nach unten statt oben
-    vm.rotateBoneRig(B.rArm, X, P.rArmX * k * s);
-    vm.rotateBoneRig(B.rArm, Y, P.rArmY * k);
-    vm.rotateBoneRig(B.rArm, Z, P.rArmZ * k);
-    vm.rotateBoneRig(B.rElbow, X, P.rElbowX * k * (this.under ? 0.3 : 1));
-    vm.rotateBoneRig(B.rWrist, X, P.rWristX * k);
-    vm.rotateBoneRig(B.lArm, X, P.lArmX * k);
-    vm.rotateBoneRig(B.lArm, Y, P.lArmY * k);
-    vm.rotateBoneRig(B.lElbow, X, P.lElbowX * k);
+    vm.postAnim = (dt) => this.arms.update(dt, this.state, this.state === 'armed' ? this.armT : this.throwT, this.under, true, this.state === 'throwing' && !this.inHand.visible);
   }
 
   get name() { return this.data.name; }
@@ -100,6 +67,7 @@ export class Grenade {
   onEquip() {
     const [a, b] = KNIFE_CLIPS.draw;
     this.vm.anim.playOnce('anims', { start: a, end: b, fadeIn: 0, fadeOut: 0.12 });
+    this.arms.drawn();
     this.state = this.count > 0 ? 'ready' : 'empty';
     this.inHand.visible = this.count > 0;
     this._parts(true);
@@ -122,16 +90,13 @@ export class Grenade {
     if (this.state !== 'ready' || this.count <= 0) return;
     this.state = 'armed';
     this.under = under;
-    this.armT = 0;
-    this.game.audio.play('grenade_handle', { volume: 0.7, reverb: 0.05 });
-    this._parts(false);
+    this.armT = 0; this.letGo = false; this.pinned = true;
   }
 
   _throw() {
+    if (this.armT < PIN_T + 0.03) { this.letGo = true; return; }      // erst den Splint ziehen, dann werfen
     this.state = 'throwing';
     this.throwT = 0;
-    const [s, e] = KNIFE_CLIPS.heavy;
-    this.vm.anim.playOnce('anims', { start: s, end: e, fadeIn: 0.02, fadeOut: 0.15, rate: this.under ? 1.0 : 1.35 });
     this.game.audio.play('knife_swing', { volume: 0.45, rate: 0.8 });
   }
 
@@ -157,23 +122,14 @@ export class Grenade {
   update(dt, active) {
     if (!active) return;
     if (this.state === 'armed') {
-      this.armT = Math.min(1, this.armT + dt * 4);
-      const e = this.armT * this.armT * (3 - 2 * this.armT);
-      this.armK = e;
-      // ganzer Oberkoerper dreht minimal mit (Gewicht nach hinten)
-      this.vm.extraPos.set(0.01 * e, -0.015 * e, 0.03 * e);
-      this.vm.extraRot.set(0.04 * e, -0.06 * e, 0.05 * e);
-    } else {
-      this.armK *= Math.exp(-14 * dt);
-      this.vm.extraPos.multiplyScalar(Math.exp(-10 * dt));
-      this.vm.extraRot.x *= Math.exp(-10 * dt);
-      this.vm.extraRot.y *= Math.exp(-10 * dt);
-      this.vm.extraRot.z *= Math.exp(-10 * dt);
+      this.armT += dt;
+      if (this.pinned && this.armT >= PIN_T * 0.62) { this.pinned = false; this._parts(false); this.game.audio.play('grenade_handle', { volume: 0.7, reverb: 0.05 }); }
+      if (this.letGo && this.armT >= PIN_T + 0.03) this._throw();
     }
     if (this.state === 'throwing') {
       this.throwT += dt;
       if (this.inHand.visible && this.throwT >= (this.under ? 0.16 : 0.1)) this._release();
-      if (!this.vm.anim.busy && this.throwT > 0.3) {
+      if (this.throwT > 0.46) {
         if (this.count > 0) {
           this.state = 'ready';
           this.inHand.visible = true;

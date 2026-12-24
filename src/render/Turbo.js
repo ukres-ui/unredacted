@@ -215,6 +215,10 @@ const FRAG_Q = /* glsl */ `
   #ifdef TURBO_DYN
     // Waffen und Figuren: Metall spiegelt nur grob, sonst wirkt der Stahl weiss
     dif *= mix(1.2, 0.85, metal);
+    // Waffe und Haende direkt vor der Kamera: in dunklen Raeumen ein Mindestlicht von vorn oben, sonst sind sie nur ein schwarzer Umriss
+    { float nah = 1.0 - smoothstep(0.9, 1.5, dC);
+      if (nah > 0.0) { float dark = max(0.0, 1.5 / uExp - max(dif.r, max(dif.g, dif.b))) * nah, top = max(dot(N, normalize(V + vec3(0.0, 0.9, 0.0))), 0.0);
+        dif += vec3(0.95, 0.98, 1.0) * (dark * (0.3 + 0.7 * top)); spec += vec3(0.95, 0.98, 1.0) * (dark * 0.3 * pow(top, 10.0)); } }
     spec += (sky + base + E * 0.35) * fr * 0.3;      // weiche Lichtkante, hebt den Umriss ab
     spec = min(spec, vec3(0.8 / uExp)) * mix(1.0, 0.45 * (0.25 + 0.75 * smoothstep(-0.35, 0.8, rd.y)), metal);
   #endif

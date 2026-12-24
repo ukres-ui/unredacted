@@ -17,12 +17,12 @@ const ROLE_NAMES = new Set(['body', 'mag', 'bolt', 'slide', 'trigger']);
 //   adsDist/adsDrop = Abstand/Absenkung beim Zielen; roll = Zusatz-Drehung um die Laufachse (Grad)
 //   slideTop = Oberkante Schlitten fuer Pistolen (absolut), only for pistols
 export const FIT = {
-  pp19: { hip: [0.014, -0.046, -0.05], hipRot: [0.02, 0, 0.06], adsDist: 0.3, adsDrop: 0.0012 },
-  saiga: { hip: [0.012, -0.038, -0.03], hipRot: [0.02, 0, 0.06], adsDist: 0.31, adsDrop: 0.0012 },
-  ar15: { hip: [0.02, -0.062, -0.095], hipRot: [0.02, 0, 0.06], adsDist: 0.3, adsDrop: 0.0012 },
-  rpk16: { hip: [0.018, -0.056, -0.075], hipRot: [0.02, 0, 0.06], adsDist: 0.32, adsDrop: 0.0012 },
+  pp19: { hip: [0.014, -0.046, -0.05], hipRot: [0.02, 0, 0.06], adsDist: 0.2, adsDrop: 0.0022 },
+  saiga: { hip: [0.012, -0.038, -0.03], hipRot: [0.02, 0, 0.06], adsDist: 0.4, dotDist: 0.235, adsDrop: 0.003 },
+  ar15: { hip: [0.02, -0.062, -0.095], hipRot: [0.02, 0, 0.06], adsDist: 0.215, adsDrop: 0 },
+  rpk16: { hip: [0.018, -0.056, -0.075], hipRot: [0.02, 0, 0.06], adsDist: 0.21, railLift: 0.013, adsDrop: 0.0115, sightR: -0.003 },
   sv98: { hip: [0.034, -0.095, -0.12], hipRot: [0.02, 0, 0.06], adsDist: 0.33, adsDrop: 0.0012 },
-  deagle: { adsDist: 0.34, adsDrop: 0.001, slideTop: 0.26 },
+  deagle: { adsDist: 0.31, adsDrop: 0.002, slideTop: 0.26 },
 };
 
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);

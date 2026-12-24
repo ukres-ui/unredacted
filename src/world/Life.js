@@ -1164,7 +1164,7 @@ export class Life {
       this._shards(p.x, p.y + 0.1, p.z, 30, [1, 0.8, 0.2], 3, floor, 1);
       this._sparks(p.x, p.y + 0.1, p.z, 40);
       this._snd('fanfare', null, 0.7, 0);
-      if (this.game.hud && this.game.hud.feed) { try { this.game.hud.feed('GEHEIMNIS ENTDECKT · GOLDENER KÜRBIS'); } catch (e) { /* egal */ } }
+      if (this.game.hud && this.game.hud.feed) { try { this.game.hud.feed('Geheimnis entdeckt: Goldener Kürbis'); } catch (e) { /* egal */ } }
     } else {
       // Brocken + Saft
       const col = L.type === 'melon' ? [[0.7, 0.1, 0.12], [0.2, 0.5, 0.2]] : [[0.9, 0.4, 0.05], [0.8, 0.55, 0.1]];

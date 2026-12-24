@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { G } from '../core/Physics.js';
 import { KNIFE_CLIPS } from './Knife.js';
 import { keyframes } from '../player/Medical.js';
-import { centroid, meshPoints } from '../core/geom.js';
+import { ThrowArms, GRIPS, PIN_T } from './HandPose.js';
 import { buildProp } from './GearProps.js';
 import { GEAR } from '../shared/gear.js';
 
@@ -11,67 +11,32 @@ import { GEAR } from '../shared/gear.js';
 // Genutzt wird das Arm-Rig des Messers (wie Grenade.js und MedItem.js): Schluesselbilder fuer den ganzen Arm-Rahmen plus Knochen-Drehungen.
 // (UE: je Gegenstand eine Montage mit Anim Notifies.)
 
-const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
-const REST = [0, -0.25, 0, -0.7, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+const Y = new THREE.Vector3(0, 1, 0);
 
-// Schluesselbilder: t -> [posX, posY, posZ, rotX, rotY, rotZ, rArmX, rArmY, rElbowX, lArmX, lArmY, lElbowX, kamNick]
-const ANIMS = {
-  adrenaline: [
-    [0.00, REST],
-    [0.28, [0.02, 0.0, 0.0, 0.0, 0.05, 0.1, -0.15, 0.2, -0.3, 0.15, 0, 0, 0]],
-    [0.52, [0.04, 0.04, 0.03, 0.15, 0.1, 0.2, -0.55, 0.15, -0.7, 0.15, 0, 0, 0.05]],
-    [0.68, [0.06, -0.2, -0.02, -0.6, 0.15, 0.25, 0.9, 0.0, 0.2, 0.15, 0, 0, -0.12]],
-    [1.00, [0.06, -0.2, -0.02, -0.6, 0.15, 0.25, 0.9, 0.0, 0.2, 0.15, 0, 0, -0.1]],
-    [1.45, REST],
-  ],
-  // Tasche vor den Bauch nehmen, oeffnen, abstellen
-  bag: [
-    [0.00, REST],
-    [0.30, [0.0, -0.02, 0.03, -0.1, 0.04, 0, 0, 0.15, -0.25, 0.05, -0.2, 0.2, -0.12]],
-    [0.85, [0.0, -0.03, 0.04, -0.16, 0.0, 0.05, -0.1, 0.25, -0.35, 0.05, -0.3, 0.3, -0.3]],
-    [1.20, [0.0, -0.17, 0.08, -0.8, 0.0, 0.05, 0.25, 0.3, -0.1, 0, -0.2, 0.15, -0.62]],     // nach unten, ablegen
-    [1.50, [0.0, -0.2, 0.08, -0.85, 0.0, 0.05, 0.25, 0.3, -0.1, 0, -0.2, 0.15, -0.62]],
-    [1.95, REST],
-  ],
-  // Leuchtstab knicken: beide Haende, kurzes Schuetteln, dann vor die Fuesse legen
-  glow: [
-    [0.00, REST],
-    [0.30, [0.0, -0.01, 0.02, -0.12, 0.0, 0.0, -0.2, 0.3, -0.4, 0.15, -0.35, 0.5, -0.05]],
-    [0.50, [0.0, -0.02, 0.03, -0.18, 0.1, -0.1, -0.25, 0.35, -0.5, 0.1, -0.4, 0.55, -0.1]],
-    [0.62, [0.01, -0.02, 0.03, -0.2, -0.1, 0.1, -0.1, 0.3, -0.5, 0.2, -0.3, 0.45, -0.1]],      // knicken
-    [0.95, [0.02, -0.03, 0.02, -0.15, 0.1, 0.0, -0.3, 0.2, -0.6, 0.1, -0.2, 0.3, 0]],           // schuetteln
-    [1.15, [-0.02, -0.03, 0.02, -0.15, -0.1, 0.0, -0.2, 0.3, -0.6, 0.1, -0.2, 0.3, 0]],
-    [1.45, [0.0, -0.16, 0.07, -0.75, 0.0, 0.0, 0.3, 0.3, -0.1, 0, -0.2, 0.15, -0.55]],
-    [1.95, REST],
-  ],
-  // Melder / Schild: in die Hocke gehen und hinstellen
-  place: [
-    [0.00, REST],
-    [0.30, [0.0, -0.02, 0.03, -0.1, 0.05, 0, -0.05, 0.15, -0.3, 0.05, -0.2, 0.2, -0.1]],
-    [0.70, [0.0, -0.04, 0.04, -0.18, 0.05, 0, -0.05, 0.15, -0.3, 0.05, -0.2, 0.2, -0.3]],
-    [1.05, [0.0, -0.16, 0.08, -0.8, 0.0, 0.05, 0.3, 0.3, -0.1, 0, -0.2, 0.15, -0.65]],
-    [1.35, [0.01, -0.17, 0.08, -0.82, 0.05, 0.05, 0.3, 0.3, -0.1, 0, -0.2, 0.15, -0.65]],
-    [1.75, [0.0, -0.1, 0.05, -0.5, 0.0, 0, 0.1, 0.2, -0.2, 0, -0.1, 0.1, -0.3]],
-    [2.2, REST],
-  ],
+// Haltungen beim Benutzen (Namen aus HandPose.js): [ab Sekunde, Haltung, Tempo, linke Hand]; NICK: Blick nach unten beim Ablegen
+const STEPS = {
+  adrenaline: [[0, 'shot', 14], [0.36, 'shotUp', 14], [0.56, 'shotIn', 24], [1.1, 'low', 9]],
+  bag: [[0, 'carry', 12], [0.85, 'carryDown', 8], [1.35, 'low', 9]],
+  glow: [[0, 'stick', 14, 'crack'], [0.62, 'shakeA', 18], [0.78, 'shakeB', 20], [0.92, 'shakeA', 20], [1.06, 'carryDown', 8], [1.5, 'low', 9]],
+  palm: [[0, 'palm', 12], [0.75, 'palmDown', 8], [1.4, 'low', 9]],
+  shield: [[0, 'shield', 12], [0.8, 'shieldDown', 8], [1.45, 'low', 9]],
 };
+const NICK = {
+  adrenaline: [[0, [0]], [0.52, [0.05]], [0.68, [-0.12]], [1.0, [-0.1]], [1.45, [0]]],
+  bag: [[0, [0]], [0.3, [-0.08]], [0.85, [-0.2]], [1.2, [-0.5]], [1.5, [-0.5]], [1.95, [0]]],
+  glow: [[0, [0]], [0.3, [-0.05]], [1.1, [-0.05]], [1.45, [-0.45]], [1.95, [0]]],
+  palm: [[0, [0]], [0.3, [-0.08]], [0.7, [-0.2]], [1.05, [-0.5]], [1.35, [-0.5]], [2.2, [0]]],
+};
+NICK.shield = NICK.palm;
 // Ablauf je Gegenstand: Anzeit, Toene und der Zeitpunkt, an dem der Gegenstand wirklich benutzt wird ('use')
 const TAC = {
   adrenaline: { anim: 'adrenaline', time: 1.45, cues: [[0.05, 'use'], [0.25, 'med_cap'], [0.68, 'med_syringe'], [0.7, 'punch']] },
   medbag: { anim: 'bag', time: 1.95, cues: [[0.25, 'med_zip'], [0.5, 'med_velcro'], [1.15, 'use'], [1.2, 'thud']] },
   ammo: { anim: 'bag', time: 1.95, cues: [[0.25, 'med_zip'], [0.55, 'clack'], [1.15, 'use'], [1.2, 'thud']] },
   glow: { anim: 'glow', time: 1.95, cues: [[0.3, 'cloth'], [0.62, 'crack'], [1.4, 'use'], [1.45, 'thud']] },
-  sensor: { anim: 'place', time: 2.2, cues: [[0.4, 'cloth'], [1.1, 'use'], [1.15, 'thud'], [1.5, 'beep']] },
-  shield: { anim: 'place', time: 2.2, cues: [[0.4, 'cloth'], [0.9, 'clack'], [1.2, 'use'], [1.25, 'thud']] },
+  sensor: { anim: 'palm', time: 2.2, cues: [[0.4, 'cloth'], [1.1, 'use'], [1.15, 'thud'], [1.5, 'beep']] },
+  shield: { anim: 'shield', time: 2.2, cues: [[0.4, 'cloth'], [0.9, 'clack'], [1.2, 'use'], [1.25, 'thud']] },
 };
-// Lage der Modelle in der Hand: Drehung (Rig-Achsen) und Versatz in cm
-const PROP = {
-  smoke: { rot: [0, 0, 0], off: [3.5, 0, 0] }, flash: { rot: [0, 0, 0], off: [3.5, 0, 0] }, stun: { rot: [0, 0, 0], off: [3.5, 0, 0] },
-  decoy: { rot: [0, 0, 0], off: [3.5, 0, 0] }, paint: { rot: [0, 0, 0], off: [3.5, 0, 0] }, tknife: { rot: [Math.PI / 2, 0, 0], off: [3, 0, 1] },
-  adrenaline: { rot: [Math.PI / 2, 0, 0], off: [0, 1.5, 4] }, medbag: { rot: [0, 0, 0], off: [3, -7, 1] }, ammo: { rot: [0, 0, 0], off: [3, -6, 1] },
-  glow: { rot: [0, 0, Math.PI / 2], off: [5, 0, 0] }, sensor: { rot: [0, 0, 0], off: [4, 2.5, 0] }, shield: { rot: [0, 0, 0], off: [4, -5, 2] },
-};
-
 export class GearItem {
   constructor(mgr, vm, slot) {
     this.mgr = mgr;
@@ -86,30 +51,12 @@ export class GearItem {
     this.data = { name: '', drawTime: 0.22, moveSpeedMult: 1 };
     this.using = null;
     this.throwT = 0;
-    this.armK = 0;
-    // Messer ausblenden, aber seinen Griff als Haltepunkt nehmen
-    const knifeMesh = [];
-    vm.root.traverse((o) => { if (o.isMesh && /knife/i.test(o.name)) knifeMesh.push(o); });
+    vm.root.traverse((o) => { if (o.isMesh && /knife/i.test(o.name)) o.visible = false; });
     const wrist = vm.findBone((n) => /^R_wrist/i.test(n)) || vm.gunBone;
-    vm.root.updateMatrixWorld(true);
-    let grip = wrist ? wrist.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3();
-    if (knifeMesh.length) {
-      const pts = meshPoints(knifeMesh[0], 3);
-      if (wrist) { pts.sort((a, b) => a.distanceTo(grip) - b.distanceTo(grip)); grip = centroid(pts.slice(0, Math.max(1, Math.floor(pts.length * 0.3)))); }
-      for (const m of knifeMesh) m.visible = false;
-    }
     this.wrist = wrist;
-    // Lage der Hand in der Grundhaltung merken: der Gegenstand kann spaeter mitten in einer Bewegung wechseln und sitzt trotzdem richtig
-    const inv = new THREE.Matrix4().copy(vm.root.matrixWorld).invert();
-    this.grip = grip.applyMatrix4(inv);                                                                   // im Rahmen des Rigs
-    this.rest = wrist ? new THREE.Matrix4().copy(wrist.matrixWorld).invert().multiply(vm.root.matrixWorld) : null;     // Rig -> Handgelenk
-    this.bones = {
-      rArm: vm.findBone((n) => /^R_arm/i.test(n)), rElbow: vm.findBone((n) => /^R_elbow/i.test(n)), rWrist: wrist,
-      lArm: vm.findBone((n) => /^L_arm/i.test(n)), lElbow: vm.findBone((n) => /^L_elbow/i.test(n)),
-    };
-    this.pose = { rArmX: -0.95, rArmY: -0.35, rArmZ: 0.25, rElbowX: -0.9, rWristX: 0.5, lArmX: -0.12, lArmY: -0.18, lElbowX: 0.35 };
+    this.arms = new ThrowArms(vm);
     this.prop = null;
-    vm.postAnim = () => this._arms();
+    vm.postAnim = (dt) => this._arms(dt);
   }
 
   get name() { return this.kind ? GEAR[this.kind].name : ''; }
@@ -136,17 +83,10 @@ export class GearItem {
   _buildProp() {
     if (this.prop) { this.prop.removeFromParent(); this.prop = null; }
     if (!this.kind || !this.wrist) return;
-    const vm = this.vm, P = PROP[this.kind] || PROP.smoke;
-    const color = this.kind === 'glow' ? 0x59ffa6 : undefined;
-    const inner = buildProp(this.kind, { color });
-    inner.rotation.set(...P.rot);
+    const spec = GRIPS[this.kind] || GRIPS.smoke;
     const prop = new THREE.Group();
-    prop.add(inner);
-    prop.scale.setScalar(1 / vm.k);
-    prop.position.copy(this.grip).add(new THREE.Vector3(...P.off));
-    prop.updateMatrix();
-    prop.applyMatrix4(this.rest);
-    this.wrist.add(prop);
+    prop.add(buildProp(this.kind, { color: this.kind === 'glow' ? 0x59ffa6 : undefined }));
+    if (this.arms.ok) this.arms.hold(prop, spec);        // Finger legen sich um genau diese Form
     prop.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
     prop.visible = this.count > 0;
     this.prop = prop;
@@ -156,24 +96,18 @@ export class GearItem {
   }
 
   // ------------------------------------------------------------------ Hand-Haltung beim Ausholen (Wurf)
-  _arms() {
-    const B = this.bones, vm = this.vm;
+  _arms(dt) {
+    const H = this.arms;
     if (this.using) {
-      const def = TAC[this.kind];
+      const def = TAC[this.kind], t = this.using.t;
       if (!def) return;
-      const k = keyframes(this.using.t, ANIMS[def.anim]);
-      vm.rotateBoneRig(B.rArm, X, k[6]); vm.rotateBoneRig(B.rArm, Y, k[7]); vm.rotateBoneRig(B.rElbow, X, k[8]);
-      vm.rotateBoneRig(B.lArm, X, k[9]); vm.rotateBoneRig(B.lArm, Y, k[10]); vm.rotateBoneRig(B.lElbow, X, k[11]);
+      let st = STEPS[def.anim][0];
+      for (const x of STEPS[def.anim]) if (t >= x[0]) st = x;
+      H.use(dt, st[1], st[2], st[3], !(this.prop && this.prop.visible));
       return;
     }
-    const k = this.armK;
-    if (k < 0.001) return;
-    const P = this.pose;
-    const s = this.under ? -0.6 : 1;
-    vm.rotateBoneRig(B.rArm, X, P.rArmX * k * s); vm.rotateBoneRig(B.rArm, Y, P.rArmY * k); vm.rotateBoneRig(B.rArm, Z, P.rArmZ * k);
-    vm.rotateBoneRig(B.rElbow, X, P.rElbowX * k * (this.under ? 0.3 : 1));
-    vm.rotateBoneRig(B.rWrist, X, P.rWristX * k);
-    vm.rotateBoneRig(B.lArm, X, P.lArmX * k); vm.rotateBoneRig(B.lArm, Y, P.lArmY * k); vm.rotateBoneRig(B.lElbow, X, P.lElbowX * k);
+    const G = GRIPS[this.kind] || {};
+    H.update(dt, this.state, this.state === 'armed' ? this.armT : this.throwT, this.under, !!G.pin, this.state === 'throwing' && !(this.prop && this.prop.visible));
   }
 
   // ------------------------------------------------------------------ Eingaben
@@ -183,7 +117,7 @@ export class GearItem {
     this.state = this.count > 0 ? 'ready' : 'empty';
     if (this.prop) this.prop.visible = this.count > 0;
     this._pin(true);
-    this.throwT = 0; this.armK = 0;
+    this.throwT = 0; this.arms.drawn();
     if (this.slot === 'tac') {
       // sofort benutzen (Taste druecken = benutzen)
       if (this.count > 0 && this.game.gear.canUse(this.kind)) this._start();
@@ -202,25 +136,23 @@ export class GearItem {
   altUp() { if (this.state === 'armed' && this.under) this._throw(); }
   reload() {} toggleMode() {}
 
-  _pin(on) { if (this.prop && this.prop.userData) this.prop.userData.pinned = on; }
+  _pin(on) { const r = this.prop && this.prop.children[0] && this.prop.children[0].userData.ring; if (r) r.visible = on; }
 
   _arm(under) {
     if (this.state !== 'ready' || this.count <= 0 || !this.game.gear.canUse(this.kind)) return;
     this.state = 'armed';
     this.under = under;
-    this.armT = 0;
-    const a = this.game.audio, S = this.game.gear.snd;
-    if (this.kind === 'tknife') a.play('cloth', { volume: 0.4 });
-    else if (this.kind === 'paint') a.play('cloth', { volume: 0.5 });
-    else { S.play('pin', { volume: 0.6, reverb: 0.05 }); }
+    this.armT = 0; this.letGo = false;
+    this.pinned = !!(GRIPS[this.kind] || {}).pin;
+    if (!this.pinned) this.game.audio.play('cloth', { volume: 0.45 });
   }
 
   _throw() {
+    const ready = (GRIPS[this.kind] || {}).pin ? PIN_T + 0.03 : 0.1;
+    if (this.armT < ready) { this.letGo = true; return; }      // erst den Splint ziehen, dann werfen
     this.state = 'throwing';
     this.throwT = 0;
-    const [s, e] = KNIFE_CLIPS.heavy;
     const knife = this.kind === 'tknife';
-    this.vm.anim.playOnce('anims', { start: s, end: e, fadeIn: 0.02, fadeOut: 0.15, rate: knife ? 1.7 : this.under ? 1.0 : 1.35 });
     this.game.gear.snd.play('whoosh', { volume: knife ? 0.55 : 0.3, rate: knife ? 1.2 : 0.8 });
   }
 
@@ -279,10 +211,7 @@ export class GearItem {
       const u = this.using, def = TAC[this.kind];
       u.t += dt;
       vm.lowerTarget = 0;
-      const k = keyframes(u.t, ANIMS[def.anim]);
-      vm.extraPos.set(k[0], k[1], k[2]);
-      vm.extraRot.set(k[3], k[4], k[5]);
-      g.player.medPitch = k[12];
+      g.player.medPitch = keyframes(u.t, NICK[def.anim])[0];
       for (const c of u.cues) {
         if (c.done || u.t < c.t) continue;
         c.done = true;
@@ -308,21 +237,15 @@ export class GearItem {
       return;
     }
     if (this.state === 'armed') {
-      this.armT = Math.min(1, (this.armT || 0) + dt * 4);
-      const e = this.armT * this.armT * (3 - 2 * this.armT);
-      this.armK = e;
-      vm.extraPos.set(0.01 * e, -0.015 * e, 0.03 * e);
-      vm.extraRot.set(0.04 * e, -0.06 * e, 0.05 * e);
-    } else {
-      this.armK *= Math.exp(-14 * dt);
-      vm.extraPos.multiplyScalar(Math.exp(-10 * dt));
-      vm.extraRot.x *= Math.exp(-10 * dt); vm.extraRot.y *= Math.exp(-10 * dt); vm.extraRot.z *= Math.exp(-10 * dt);
+      this.armT += dt;
+      if (this.pinned && this.armT >= PIN_T * 0.62) { this.pinned = false; this._pin(false); g.gear.snd.play('pin', { volume: 0.6, reverb: 0.05 }); }
+      if (this.letGo) this._throw();
     }
     if (this.state === 'throwing') {
       this.throwT += dt;
       const rel = this.kind === 'tknife' ? 0.07 : this.under ? 0.16 : 0.1;
       if (this.prop && this.prop.visible && this.throwT >= rel) this._release();
-      if (!vm.anim.busy && this.throwT > 0.3) {
+      if (this.throwT > 0.46) {
         if (this.count > 0) {
           this.state = 'ready';
           if (this.prop) this.prop.visible = true;

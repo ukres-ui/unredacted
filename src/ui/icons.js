@@ -37,14 +37,14 @@ export function weaponImg(id, cls = '') {
 // Rang-Abzeichen: eigene Zeichnung. Stufe 1-5 = 1 bis 5 Winkel, 6-9 = Stern + 1 bis 4 Winkel, 10 = ungeschwärzt (blaue Platte).
 export function rankSvg(tier) {
   const t = Math.max(1, Math.min(10, tier | 0));
-  const col = t <= 2 ? '#8d9aa8' : t <= 5 ? '#d3dde8' : '#4c9dff';
+  const col = t <= 2 ? '#8d9aa8' : t <= 5 ? '#d3dde8' : '#ffe24a';
   const star = t >= 6;
   const n = t <= 5 ? t : t === 10 ? 4 : t - 5;
   let g = '';
   for (let i = 0; i < n; i++) { const y = 56 - i * 8.5; g += `<path d="M14 ${y}L32 ${y - 10}L50 ${y}" fill="none" stroke="${t === 10 ? '#03101f' : col}" stroke-width="4.6" stroke-linejoin="miter"/>`; }
   if (star) g += `<path d="M32 4.5l3.4 7 7.6 1.1-5.5 5.4 1.3 7.6L32 22l-6.8 3.6 1.3-7.6-5.5-5.4 7.6-1.1z" fill="${t === 10 ? '#03101f' : col}" transform="translate(0 1)"/>`;
-  const plate = t === 10 ? '#4c9dff' : '#0a0f16';
-  return `<svg viewBox="0 0 64 72" aria-hidden="true"><path d="M6 3H58V45L32 69L6 45Z" fill="${plate}" stroke="${t === 10 ? '#4c9dff' : col}" stroke-width="2.6" stroke-linejoin="round"/>${g}</svg>`;
+  const plate = t === 10 ? '#ffe24a' : '#0a0f16';
+  return `<svg viewBox="0 0 64 72" aria-hidden="true"><path d="M6 3H58V45L32 69L6 45Z" fill="${plate}" stroke="${t === 10 ? '#ffe24a' : col}" stroke-width="2.6" stroke-linejoin="round"/>${g}</svg>`;
 }
 export function rankBadge(tier, { size = 56, off = false, label = false } = {}) {
   const t = Math.max(1, Math.min(10, tier | 0));

@@ -1,5 +1,5 @@
 /* Bild der FPV-Drohne und Ladeanzeige */
-#drone-ui { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 12; color: #e8f0e4; font: 600 13px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 0.06em; text-shadow: 0 0 4px rgba(0, 0, 0, 0.9); }
+#drone-ui { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 12; color: #e8f0e4; font: 600 max(14px, 1.6vh)/1.25 var(--sans); text-shadow: 0 1px 3px #000; }
 #drone-ui.on { display: block; }
 #drone-ui .dr-noise { position: absolute; inset: 0; opacity: var(--noise, 0.08);
   background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.16) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.05) 0 2px, transparent 2px 7px);
@@ -17,17 +17,16 @@
 #drone-ui .dr-left, #drone-ui .dr-right { position: absolute; top: 50%; transform: translateY(-50%); text-align: center; }
 #drone-ui .dr-left { left: 13%; }
 #drone-ui .dr-right { right: 13%; }
-#drone-ui .dr-left b, #drone-ui .dr-right b { display: block; font-size: 30px; }
+#drone-ui .dr-left b, #drone-ui .dr-right b { display: block; font: 700 max(30px, 3.6vh)/1.1 var(--disp); font-variant-numeric: tabular-nums; }
 #drone-ui .dr-bat { position: absolute; left: 50%; bottom: 17%; width: 220px; height: 8px; margin-left: -110px; border: 1px solid rgba(232, 240, 228, 0.7); padding: 1px; }
 #drone-ui #dr-batbar { width: 100%; height: 100%; background: #b9e08a; transform-origin: left; }
 #drone-ui #dr-batbar.low { background: #ff5a3c; }
-#drone-ui .dr-help { position: absolute; left: 0; right: 0; bottom: 10%; text-align: center; font-size: 12px; opacity: 0.85; }
+#drone-ui .dr-help { position: absolute; left: 0; right: 0; bottom: 10%; text-align: center; }
 #drone-ui kbd, #drone-badge kbd { font: inherit; border: 1px solid currentColor; border-radius: 3px; padding: 1px 6px; margin: 0 5px 0 12px; }
 #drone-badge { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: none; align-items: center; gap: 8px; z-index: 11; pointer-events: none; padding: 5px 12px 5px 0;
-  color: rgba(232, 240, 228, 0.6); background: rgba(8, 10, 12, 0.45); font: 600 12px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 0.08em; }
+  color: rgba(232, 240, 228, 0.6); background: rgba(8, 10, 12, 0.45); font: 600 14px/1.2 var(--sans); }
 #drone-badge.on { display: flex; }
 #drone-badge em { font-style: normal; min-width: 32px; }
-#drone-badge.ready { color: #ffd27a; background: rgba(40, 26, 6, 0.6); }
 @media (prefers-reduced-motion: reduce) { #drone-ui .dr-noise { animation: none; } }
 
 /* kuenstlicher Horizont, Zielrahmen, Bildabriss */
@@ -38,7 +37,7 @@
   background: linear-gradient(#ff5a3c 0 0) 0 0 / 12px 2px, linear-gradient(#ff5a3c 0 0) 0 0 / 2px 12px, linear-gradient(#ff5a3c 0 0) 100% 0 / 12px 2px, linear-gradient(#ff5a3c 0 0) 100% 0 / 2px 12px,
     linear-gradient(#ff5a3c 0 0) 0 100% / 12px 2px, linear-gradient(#ff5a3c 0 0) 0 100% / 2px 12px, linear-gradient(#ff5a3c 0 0) 100% 100% / 12px 2px, linear-gradient(#ff5a3c 0 0) 100% 100% / 2px 12px; background-repeat: no-repeat; }
 #drone-ui .dr-lock.on { opacity: 1; }
-#drone-ui .dr-lock span { position: absolute; left: 100%; top: 0; margin-left: 6px; font-size: 11px; color: #ffb09e; white-space: nowrap; }
+#drone-ui .dr-lock span { position: absolute; left: 100%; top: 0; margin-left: 6px; font-size: 14px; color: #ffb09e; white-space: nowrap; }
 #drone-ui #dr-sec { position: absolute; left: 100%; top: -4px; margin-left: 10px; white-space: nowrap; }
 #drone-lost { position: fixed; inset: 0; z-index: 12; pointer-events: none; opacity: 0;
   background: repeating-linear-gradient(0deg, rgba(210, 220, 215, 0.5) 0 2px, rgba(20, 24, 24, 0.75) 2px 5px), repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.2) 0 3px, transparent 3px 11px); }

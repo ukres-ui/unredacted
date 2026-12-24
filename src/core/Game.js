@@ -213,7 +213,7 @@ export class Game {
       this.menu.status(`Dein PC schafft hier nur ${Math.round(fps)} Bilder pro Sekunde. Grafik wird auf „${PRESET_NAME[next]}“ gestellt, die Seite lädt gleich neu …`);
       // wer in der Zwischenzeit beitritt, wird nicht herausgerissen: dann laedt die Seite erst nach dem Spiel neu
       setTimeout(() => { if (this.state === 'menu' && !this.joining && !this.pending) location.reload(); else this.reloadOnLeave = true; }, 1800);
-    } else { this._playDown = true; this.reloadOnLeave = true; this.hud.banner('GRAFIK ANGEPASST', 'Nach dem Spiel läuft es schneller (Seite lädt dann neu)'); }
+    } else { this._playDown = true; this.reloadOnLeave = true; this.hud.banner('Grafik angepasst', 'Nach dem Spiel läuft es schneller (Seite lädt dann neu)'); }
   }
 
   onContextLost() {
@@ -280,7 +280,7 @@ export class Game {
       }
       this.mode = MODES[w.mode];
       this.modeId = w.mode;
-      this.serverName = server.startsWith('offline') ? 'OFFLINE' : server.startsWith('p-') ? 'RAUM ' + server.slice(2).split('?')[0].toUpperCase() : server.toUpperCase().replace('-', ' ');
+      this.serverName = server.startsWith('offline') ? 'Offline' : server.startsWith('p-') ? 'Raum ' + server.slice(2).split('?')[0].toUpperCase() : server.replace('server-', 'Server ');
     } catch (e) {
       this.menu.status('Fehler: ' + e.message);
       return;
@@ -467,9 +467,9 @@ export class Game {
       const [, id, kind, dur, x, y, z] = ev;
       const mine = id === n.myId, mate = mine || (this.mode?.teams && this.avatars.info.get(id)?.team === this.myTeam);
       if (mine) { this.streaks = (this.streaks || []).filter((q) => q !== kind); this.hud.streakUsed?.(kind); }
-      if (kind === 'uav') { if (mate) this.hud.uav?.(dur); this.hud.banner(mate ? 'AUFKLÄRUNGSDROHNE' : 'FEINDLICHE DROHNE', mate ? 'Gegner sind auf der Karte zu sehen' : 'Du bist auf ihrer Karte zu sehen'); }
-      else if (kind === 'supply') { if (mine) this.hud.banner('VERSORGUNG', 'Kiste liegt bereit'); }
-      else if (kind === 'strike') { this.hud.banner(mate ? 'BESCHUSS ANGEFORDERT' : 'ACHTUNG: BESCHUSS', mine ? '' : `von ${name(id)}`); this.audio.play('flyby', { pos: new THREE.Vector3(x, (y || 0) + 12, z), volume: 1, maxDist: 200, rate: 0.35, reverb: 0.5 }); }
+      if (kind === 'uav') { if (mate) this.hud.uav?.(dur); this.hud.banner(mate ? 'Aufklärer in der Luft' : 'Feindlicher Aufklärer', mate ? 'Gegner sind auf der Karte zu sehen' : 'Du bist auf ihrer Karte zu sehen'); }
+      else if (kind === 'supply') { if (mine) this.hud.banner('Versorgung', 'Kiste liegt bereit'); }
+      else if (kind === 'strike') { this.hud.banner(mate ? 'Luftschlag angefordert' : 'Achtung, Luftschlag', mine ? '' : `von ${name(id)}`); this.audio.play('flyby', { pos: new THREE.Vector3(x, (y || 0) + 12, z), volume: 1, maxDist: 200, rate: 0.35, reverb: 0.5 }); }
     } else if (k === 'supply') {
       this._supply(ev);
     } else if (k === 'supplygot' || k === 'supplygone') {
@@ -477,14 +477,14 @@ export class Game {
       if (k === 'supplygot' && ev[1] !== n.myId) return;
       const c = this.crates?.get(cid);
       if (c) { c.removeFromParent(); this.crates.delete(cid); }
-      if (k === 'supplygot') { this.weapons.refillAmmo(); this.hud.feed('VERSORGT'); this.audio.play('cloth', { volume: 0.6 }); }
+      if (k === 'supplygot') { this.weapons.refillAmmo(); this.hud.feed('Munition aufgefüllt'); this.audio.play('cloth', { volume: 0.6 }); }
     } else if (k === 'gun') {
       const [, id, wn, stage] = ev;
       if (id !== n.myId) return;
       this._gunStage(WEAPON_IDS[wn], stage);
     } else if (k === 'cap') {
       const [, id, team] = ev;
-      this.hud.feed(team === this.myTeam ? `PUNKT ${id} EROBERT` : `PUNKT ${id} VERLOREN`);
+      this.hud.feed(team === this.myTeam ? `Punkt ${id} erobert` : `Punkt ${id} verloren`);
       this.audio.play('cam_beep', { volume: 0.5, reverb: 0, rate: team === this.myTeam ? 1.3 : 0.75 });
     } else if (k === 'nade') {
       const [, id, px, py, pz, vx, vy, vz, fu] = ev;
@@ -497,7 +497,7 @@ export class Game {
       this.grenades.remoteBoom(id, new THREE.Vector3(x, y, z));
     } else if (k === 'msg') {
       this.hud.banner(ev[1], ev[2]);
-      if (ev[1] === 'LOS!') this.audio.play('cam_beep', { volume: 0.6, reverb: 0 });
+      if (ev[1] === 'Los!') this.audio.play('cam_beep', { volume: 0.6, reverb: 0 });
     } else if (k === 'sec') {
       this.hud.secure(ev[1], ev[2]);
     } else if (k === 'round') {

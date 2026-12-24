@@ -93,7 +93,9 @@ export class Firearm {
     this.mag = Math.min(this.magMax, this.mag + (this.magMax - old > 0 ? this.magMax - old : 0));
     if (this.kit) {
       const r = this.kit.apply(bits, this.camo);
-      this.vm.adsDist = (d.adsDistance ?? 0.24) * (r.redot ? 0.74 : 1);
+      if (this.ironDrop === undefined) this.ironDrop = this.vm.adsDrop;
+      this.vm.adsDrop = r.redot ? 0 : this.ironDrop;      // Rotpunkt genau in der Bildmitte, offene Kimme knapp darunter (Ziel bleibt frei)
+      this.vm.adsDist = r.redot ? (d.dotDistance ?? (this.pistol ? 0.3 : 0.235)) : (d.adsDistance ?? 0.24);
     }
     return this;
   }

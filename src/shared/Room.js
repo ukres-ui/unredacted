@@ -42,7 +42,7 @@ export const MODES = {
   dom: { name: 'Eroberung', short: 'EROBERUNG', teams: true, fill: 8, max: 12, respawn: 4, scoreLimit: 150, timeLimit: 600, domTick: 1.5, domRadius: 5, domTime: 5 },
   gun: { name: 'Waffenspiel', short: 'WAFFENSPIEL', teams: false, fill: 6, max: 12, respawn: 3, timeLimit: 600, ladder: GUN_LADDER },
 };
-export const TEAM_NAME = { A: 'SEK', B: 'BANDE' };
+export const TEAM_NAME = { A: 'SEK', B: 'Bande' };
 // 12 klar unterscheidbare Spielerfarben (gut lesbar auf dunklem Bild). Index = `farbe` im Meta.
 export const PLAYER_COLORS = [
   '#ff4d4d', // 0 Rot
@@ -243,7 +243,7 @@ export class Room {
   _toWait() {
     this.phase = 'wait';
     this.phaseT = 0;
-    this._msg('WARTE AUF GEGNER', 'Freies Spiel, bis in beiden Teams jemand ist');
+    this._msg('Warte auf Gegner', 'Freies Spiel, bis in beiden Teams jemand ist');
     for (const e of this.ents.values()) if (!e.alive) this._spawn(e);
     this._sendMeta(true);
   }
@@ -858,7 +858,7 @@ export class Room {
   _startRound(first = false) {
     if (first) { this.resetMatch(); }
     this.round++;
-    if (this.round === this.mode.swap + 1 && !this.swapped) { this.swapped = true; this._msg('SEITENWECHSEL'); }
+    if (this.round === this.mode.swap + 1 && !this.swapped) { this.swapped = true; this._msg('Seitenwechsel'); }
     this.phase = 'prep';
     this.phaseT = this.mode.prep;
     this.secure = { A: 0, B: 0 };
@@ -873,7 +873,7 @@ export class Room {
     for (const e of this.ents.values()) this._spawn(e);
     const att = this.attackers();
     this._botPlan = { obj: pick(this.M.OBJECTIVES).id };
-    this._msg(`RUNDE ${this.round}`, `${TEAM_NAME[att]} greift an · ${TEAM_NAME[att === 'A' ? 'B' : 'A']} verteidigt`);
+    this._msg(`Runde ${this.round}`, `${TEAM_NAME[att]} greift an, ${TEAM_NAME[att === 'A' ? 'B' : 'A']} verteidigt`);
     this._sendMeta(true);
   }
 
@@ -893,7 +893,7 @@ export class Room {
     this.phase = 'post';
     this.phaseT = this.mode.post;
     this._strikes = [];
-    this._msg(`${TEAM_NAME[winner]} GEWINNT DIE RUNDE`, `${why} · ${TEAM_NAME.A} ${this.score.A} : ${this.score.B} ${TEAM_NAME.B}`);
+    this._msg(`${TEAM_NAME[winner]} gewinnt die Runde`, `${why}, ${TEAM_NAME.A} ${this.score.A} : ${this.score.B} ${TEAM_NAME.B}`);
     this.events.push(['round', winner]);
     // Verteidiger, die bis zum Ablauf der Zeit durchhalten
     if (winner !== this.attackers() && why === 'Zeit abgelaufen') for (const e of this.ents.values()) if (e.alive && e.team === winner) this._xp(e, XP.defend, 'defend');
@@ -907,7 +907,7 @@ export class Room {
     this.phaseT = 12;
     this._strikes = [];
     const w = typeof winner === 'string' ? TEAM_NAME[winner] : (this.ents.get(winner)?.name || null);
-    this._msg(w ? `${w} GEWINNT DAS SPIEL` : 'UNENTSCHIEDEN', 'Neues Spiel in 12 Sekunden');
+    this._msg(w ? `${w} gewinnt das Spiel` : 'Unentschieden', 'Neues Spiel in 12 Sekunden');
     this.events.push(['match', winner ?? 0]);
     // Sieg- und Teilnahme-Punkte (zaehlen nicht in die Rangliste)
     const T = this.time;
@@ -958,7 +958,7 @@ export class Room {
         if (this._canStart()) this._startRound(true);
         else for (const e of this.ents.values()) if (!e.alive) { e.respawnT -= dt; if (e.respawnT <= 0) this._spawn(e); }
       } else if (!this._canStart() && this.phase !== 'end') this._toWait();
-      else if (this.phase === 'prep' && this.phaseT <= 0) { this.phase = 'live'; this.phaseT = M.roundTime; this._msg('LOS!', ''); this._sendMeta(true); }
+      else if (this.phase === 'prep' && this.phaseT <= 0) { this.phase = 'live'; this.phaseT = M.roundTime; this._msg('Los!', ''); this._sendMeta(true); }
       else if (this.phase === 'live') { if (this.phaseT <= 0) this._endRound(this.attackers() === 'A' ? 'B' : 'A', 'Zeit abgelaufen'); else this._checkRoundEnd(); }
       else if (this.phase === 'post' && this.phaseT <= 0) this._startRound();
       else if (this.phase === 'end' && this.phaseT <= 0) this._startRound(true);
@@ -978,7 +978,7 @@ export class Room {
       this.resetMatch();
       this.phase = 'live'; this.phaseT = M.timeLimit;
       for (const e of this.ents.values()) this._spawn(e);
-      this._msg('NEUES SPIEL', M.name);
+      this._msg('Neues Spiel', M.name);
     }
   }
 
@@ -1024,7 +1024,7 @@ export class Room {
           if (q.f >= 1) {
             q.o = t; q.f = 0; q.c = null;
             this.events.push(['cap', q.id, t]);
-            this._msg(`PUNKT ${q.id} EROBERT`, TEAM_NAME[t]);
+            this._msg(`Punkt ${q.id} erobert`, TEAM_NAME[t]);
             for (const e of who[t]) this._xp(e, XP.capture, 'capture');
             this._sendMeta(true);
           }

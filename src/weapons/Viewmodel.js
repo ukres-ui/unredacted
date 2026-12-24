@@ -176,6 +176,11 @@ export class Viewmodel {
       const pf = this.sockets.front.getWorldPosition(new THREE.Vector3()).applyMatrix4(rootInv).applyMatrix4(base);
       const dir = pf.clone().sub(pr).normalize();
       const q = new THREE.Quaternion().setFromUnitVectors(dir, new THREE.Vector3(0, 0, -1));
+      if (this.sockets.up) {      // auch um die Laufachse gerade richten: Visier steht aufrecht
+        const pu = this.sockets.up.getWorldPosition(new THREE.Vector3()).applyMatrix4(rootInv).applyMatrix4(base).sub(pr);
+        const back = dir.clone().negate(), right = new THREE.Vector3().crossVectors(pu, back).normalize();
+        if (right.lengthSq() > 0.5) q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, new THREE.Vector3().crossVectors(back, right), back)).invert();
+      }
       const t = new THREE.Vector3(0, -this.adsDrop, -this.adsDist).sub(pr.clone().applyQuaternion(q));
       const a = this.ads;
       const qa = new THREE.Quaternion().slerp(q, a);

@@ -40,15 +40,21 @@ function blade(len, w, th, m) {
   return new THREE.Mesh(g, m);
 }
 
+// Splintring oben am Zuender; verschwindet, sobald er gezogen ist
+function pinRing(g, y) {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0022, 6, 14), mats().steel);
+  ring.position.set(0.016, y, 0); ring.rotation.x = Math.PI / 2;
+  g.add(ring); g.userData.ring = ring;
+  return g;
+}
+
 const BUILD = {
   // Rauchgranate: graugruene Dose, weisses Band, Hebel und Splint
   smoke() {
     const M = mats(), g = new THREE.Group();
     add(g, cyl(0.031, 0.118, M.oliveDark), at(cyl(0.0315, 0.02, M.white), 0, 0.012, 0), at(cyl(0.033, 0.012, M.dark), 0, 0.064, 0),
       at(cyl(0.012, 0.016, M.steel, 10), 0, 0.078, 0), at(box(0.01, 0.105, 0.005, M.steel), 0.033, 0.01, 0));
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0022, 6, 14), M.steel); ring.position.set(0.016, 0.082, 0); ring.rotation.x = Math.PI / 2;
-    g.add(ring);
-    return g;
+    return pinRing(g, 0.082);
   },
   // Blendgranate: schlanke, dunkle Dose mit gelbem Band
   flash() {
@@ -60,14 +66,14 @@ const BUILD = {
       h.position.set(Math.cos(a) * 0.0265, -0.03, Math.sin(a) * 0.0265); h.rotation.set(Math.sin(a) * 1.5708, 0, -Math.cos(a) * 1.5708);
       g.add(h);
     }
-    return g;
+    return pinRing(g, 0.074);
   },
   // Schockgranate: graphitfarbene Dose, blaues Band, zwei Elektroden oben
   stun() {
     const M = mats(), g = new THREE.Group();
     add(g, cyl(0.031, 0.116, M.dark), at(cyl(0.0315, 0.022, M.blue), 0, 0.01, 0), at(cyl(0.033, 0.01, M.steel), 0, 0.06, 0),
       at(cyl(0.0035, 0.032, M.steel, 6), -0.012, 0.08, 0), at(cyl(0.0035, 0.032, M.steel, 6), 0.012, 0.08, 0), at(box(0.01, 0.1, 0.005, M.steel), 0.034, 0.008, 0));
-    return g;
+    return pinRing(g, 0.07);
   },
   // Koeder: flaches Kaestchen mit Lautsprecher und Antenne
   decoy() {

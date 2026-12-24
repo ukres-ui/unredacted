@@ -19,7 +19,7 @@ export function mountGearPick(view) {
   const slotBtn = (k) => {
     const S = SLOTS[k], id = L.gear[k], d = id === 'none' ? SLOTS.tac.empty : GEAR[id];
     return `<button class="gp-slot${k === cur ? ' open' : ''}" data-gslot="${k}">
-      <span class="t"><span>${S.title.toUpperCase()}</span><b>TASTE ${S.key}</b></span>
+      <span class="t"><span>${S.title}</span><b>Taste ${S.key}</b></span>
       <span class="r"><span class="ic">${GEAR_SVG[id] || ''}</span><span><span class="n">${esc(d.name)}</span><span class="s">${id === 'none' ? 'Leer' : `${d.count} Stück je Leben`}</span></span></span></button>`;
   };
   const item = (id, k) => {
@@ -27,7 +27,7 @@ export function mountGearPick(view) {
     const lock = id !== 'none' && !p.isGearUnlocked(id), sel = L.gear[k] === id;
     return `<button class="gp-it${sel ? ' sel' : ''}${lock ? ' lock' : ''}" data-git="${id}" ${lock ? 'aria-disabled="true"' : ''}>
       <span class="ic">${GEAR_SVG[id] || ''}</span><span class="n">${esc(d.name)}</span>
-      <span class="m">${lock ? `FREI AB STUFE ${d.level}` : id === 'none' ? 'KEINE' : `${d.count} STÜCK${d.level > 1 ? ` · STUFE ${d.level}` : ''}`}</span>
+      <span class="m">${lock ? `Ab Stufe ${d.level}` : id === 'none' ? 'Nichts mitnehmen' : `${d.count} Stück je Leben`}</span>
       <span class="d">${esc(d.desc)}</span></button>`;
   };
   const S = SLOTS[cur];

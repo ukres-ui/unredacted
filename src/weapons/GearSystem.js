@@ -97,9 +97,9 @@ export class GearSystem {
     const g = this.game, t = now();
     return !!kind && (this.counts[kind] | 0) > 0 && t >= this.cdAll && t >= (this.cdUntil[kind] || 0) && !g.player.dead && g.state === 'play' && g.modeId !== 'gun';
   }
-  denied(kind, why) { if (why === 'zeit') return; this._feed(why === 'leer' ? 'LEER' : 'NICHT MÖGLICH'); }
+  denied(kind, why) { if (why === 'zeit') return; this._feed(why === 'leer' ? 'Leer' : 'Geht gerade nicht'); }
   _feed(t) { if (this.game.hud && this.game.hud.feed) this.game.hud.feed(t); }
-  noRoom() { const t = now(); if (t - this._noRoomT > 0.8) { this._noRoomT = t; this._feed('KEIN PLATZ'); } }
+  noRoom() { const t = now(); if (t - this._noRoomT > 0.8) { this._noRoomT = t; this._feed('Kein Platz'); } }
 
   _cool(kind) {
     const t = now(), d = GEAR[kind];
@@ -398,7 +398,7 @@ export class GearSystem {
         if (m.kind) { this.counts[m.kind] = m.left | 0; this.cdUntil[m.kind] = 0; this.cdAll = 0; }
         this._applyItems();
         if (m.why === 'ort' || m.why === 'wand' || m.why === 'platz') this.noRoom();
-        else if (m.why === 'phase') this._feed('JETZT NICHT');
+        else if (m.why === 'phase') this._feed('Jetzt noch nicht');
         break;
       }
       case 'fl': {
@@ -429,10 +429,10 @@ export class GearSystem {
       case 'mark':
         this.marks = m.l.map((p) => ({ id: p[0], x: p[1], y: p[2], z: p[3], until: t + p[4] }));
         break;
-      case 'marked': this._feed('MARKIERT'); g.audio.play('cam_beep', { volume: 0.4, rate: 0.7, reverb: 0 }); break;
+      case 'marked': this._feed('Markiert'); g.audio.play('cam_beep', { volume: 0.4, rate: 0.7, reverb: 0 }); break;
       case 'take':
-        if (m.kind === 'ammo') { this.weapons.refillAmmo(); this._feed('MUNITION'); g.audio.play('cloth', { volume: 0.6 }); }
-        else { this._feed('VERBAND'); g.audio.play('med_bandage', { volume: 0.6 }); g.player.damageFlash = 0; }
+        if (m.kind === 'ammo') { this.weapons.refillAmmo(); this._feed('Munition aufgefüllt'); g.audio.play('cloth', { volume: 0.6 }); }
+        else { this._feed('Verband'); g.audio.play('med_bandage', { volume: 0.6 }); g.player.damageFlash = 0; }
         break;
       case 'sync':
         for (const o of m.l) {

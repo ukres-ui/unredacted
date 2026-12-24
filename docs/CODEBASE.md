@@ -474,3 +474,13 @@ Wo dieser Abschnitt älteren widerspricht, gilt dieser.
 - **Hüllen statt nackter Quader:** `src/world/Dress.js`. `dressBox` baut aus Quadern der Kartendaten Container, Kisten und Stahlkisten, `rubble` legt Brocken auf abgebrochene Mauern (Quader mit `crown`), `weeds` setzt Grasbüschel, `patchShape` franst Wege aus. Kollision bleibt immer der Quader.
 - **Horizont:** `src/world/Backdrop.js`, zwei gemalte Bänder (Waldrand, dahinter Häuser und Masten) für Karten mit `ENV.backdrop`.
 - **Drohne:** Das Flugverhalten ist reine Rechnung in `src/weapons/droneFlight.js` (Werte in `FLIGHT`, Test `node tools/test_flight.mjs`). Unter `crash` (8,5 m/s senkrecht) prallt sie ab, darüber zündet sie. Der Server (`drones.js`) lässt enge Bögen um Ecken zu (`around`) und sprengt erst, wenn die Drohne 6 Meldungen lang hinter einer Wand steckt.
+
+## 24. Oberfläche als Akte, Visiere, Hände (24.12.2026)
+Wo dieser Abschnitt älteren widerspricht, gilt dieser (vor allem Farben und Aufbau aus Abschnitt 18 ff.).
+- **Bildsprache:** freigegebene Akte vor der Bodycam-Aufnahme. Papier und Tinte = Inhalt, Textmarker-Gelb (`--mark`, #ffe24a) = gewählt oder bereit, schwarzer Balken = gesperrt (Name beim Zeigen lesbar) oder Knopf, Stempelrot = Warnung. Blau und Rot nur für die Teams. Keine Großschreibung, keine Sperrschrift.
+- **Menü (`menu.css`):** links Aktendeckel mit Seiten und Spielerkarte, daneben das Blatt, dahinter das Bild. Die Farben des Blatts sind als Variablen auf `.screen` überschrieben; im Spiel gelten die aus `style.css`. Pfeil hoch/runter wechselt die Seite, Pfeil rechts springt ins Blatt.
+- **Anzeige im Spiel (`hud.css`):** Punktetafel und Endbildschirm sind Papier und setzen eigene, dunklere Teamfarben. Beim Start stehen nur `START_KEYS`, mit H die ganze Liste (`Hud.js`).
+- **Meldungen** aus `Room.js` stehen in normaler Schreibweise. `Game.js` erkennt den Rundenstart am Text `Los!`.
+- **Zielen:** `FIT` in `GunModels.js` hat je Waffe `adsDist`, `adsDrop`, `dotDist`, `sightR`, `railLift`. `Viewmodel` richtet beim Zielen auch nach `sockets.up` aus, die Waffe steht also aufrecht. `_rig()` im `WeaponManager` gibt immer eine Kopie zurück, sonst erben Waffen Teile voneinander.
+- **Hände:** `src/weapons/HandPose.js`. `Hand` legt Finger rechnerisch um Zylinder oder Kugel, `ThrowArms` führt Halten, Splint ziehen, Ausholen, Werfen. Griff je Gegenstand in `GRIPS`. Neuer Gegenstand: dort eintragen. Geworfen wird frühestens `PIN_T` + 0,03 s nach dem Drücken.
+- **Mindestlicht:** `Turbo.js` (Stufe Niedrig) hellt Waffe und Hände direkt vor der Kamera in dunklen Räumen auf.

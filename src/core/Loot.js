@@ -118,7 +118,7 @@ export class Loot {
       g.weapons.refillAmmo();
       this.crateCool = 20;
       g.audio.play('ak_reload', { volume: 0.4, reverb: 0.05 });
-      g.hud.feed('MUNITION AUFGEFÜLLT');
+      g.hud.feed('Munition aufgefüllt');
     }
     if (this.crateLight) this.crateLight.intensity = this.crateCool > 0 ? 0.6 : 2.5;
   }

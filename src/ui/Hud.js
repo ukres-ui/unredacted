@@ -19,6 +19,8 @@ const fmt = (n) => Math.round(n).toLocaleString('de-DE');
 const wname = (id) => (id === 'fall' ? 'Sturz' : (WD[id] && WD[id].name) || id || '');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+// das Nötigste für die ersten Sekunden im Spiel, der Rest steht hinter H
+const START_KEYS = [['Rechte Maus', 'Zielen'], ['R', 'Nachladen'], ['Umschalt', 'Sprinten, dann Strg zum Rutschen'], ['Q / E', 'Um die Ecke spähen'], ['G', 'Granate werfen'], ['J', 'Drohne starten'], ['H', 'Alle Tasten zeigen']];
 export const CONTROLS = [
   ['W A S D', 'Gehen'], ['Umschalt', 'Sprinten'], ['Alt (halten)', 'Schleichen'], ['C', 'Ducken an/aus (im Sprint: Rutschen)'],
   ['Strg (halten)', 'Ducken halten, im Sprint: Rutschen'], ['X', 'Hinlegen / Kriechen'], ['Leertaste', 'Springen / Überklettern'],
@@ -116,7 +118,7 @@ export class Hud {
       this.el.board.classList.add('hidden');
       this.el.end.classList.add('hidden'); this.endShown = false; this.lastPh = '';
       this.el.secure.classList.remove('show');
-      this.el.spec.textContent = ''; this.el.hint.textContent = '';
+      this._w(this.el.spec, ''); this._w(this.el.hint, '', 'innerHTML');
       this.el.death.classList.remove('show'); this.deathInfo = null; this.deadSeen = false;
       this.el.xp.classList.remove('show'); this.xpSum = 0; this.xpMap.clear();
       this.el.lvl.classList.remove('show'); this.lvQueue = []; this.lvBusy = 0;
@@ -329,7 +331,7 @@ export class Hud {
 
   // ------------------------------------------------------------------ Punktetafel (Tab) und Endbildschirm
   _rows(list, myId) {
-    return list.map((e) => `<tr class="${e[0] === myId ? 'me' : ''}${e[6] ? '' : ' dead'}"><td><span class="pc" style="background:${PCOL[e[11]] || 'var(--mute)'}"></span>${esc(e[1])}${e[3] ? '<i>BOT</i>' : ''}<span class="lvl">${e[10] ? 'Stufe ' + e[10] : ''}</span></td><td>${e[4]}</td><td>${e[5]}</td><td>${e[9] != null ? e[9] : 0}</td><td>${e[7]}</td><td>${e[3] ? '–' : e[8] + ' ms'}</td></tr>`).join('');
+    return list.map((e) => `<tr class="${e[0] === myId ? 'me' : ''}${e[6] ? '' : ' dead'}"><td><span class="pc" style="background:${PCOL[e[11]] || 'var(--mute)'}"></span>${esc(e[1])}${e[3] ? '<i>Bot</i>' : ''}<span class="lvl">${e[10] ? 'Stufe ' + e[10] : ''}</span></td><td>${e[4]}</td><td>${e[5]}</td><td>${e[9] != null ? e[9] : 0}</td><td>${e[7]}</td><td>${e[3] ? '–' : e[8] + ' ms'}</td></tr>`).join('');
   }
   _board() {
     const m = this.m, g = this.game;
@@ -338,9 +340,9 @@ export class Hud {
     const sort = (a, b) => b[7] - a[7] || b[4] - a[4];
     let html = '';
     if (m.mode === 'ffa' || m.mode === 'gun') html = `<table class="sb">${head}${this._rows(m.list.slice().sort(sort), g.net.myId)}</table>`;
-    else for (const t of ['A', 'B']) html += `<h3 class="t${t}">${TEAM_NAME[t]} <small>${m.mode === 'rounds' || m.mode === 'dom' ? this._teamScore(m, t) + ' Punkte' : ''}${g.myTeam === t ? ', dein Team' : ''}</small></h3><table class="sb">${head}${this._rows(m.list.filter((e) => e[2] === t).sort(sort), g.net.myId)}</table>`;
+    else for (const t of ['A', 'B']) html += `<h3 class="t${t}">${TEAM_NAME[t]} <small>${[g.myTeam === t ? 'Dein Team' : '', m.mode === 'rounds' || m.mode === 'dom' ? this._teamScore(m, t) + ' Punkte' : ''].filter(Boolean).join(', ')}</small></h3><table class="sb">${head}${this._rows(m.list.filter((e) => e[2] === t).sort(sort), g.net.myId)}</table>`;
     this.el.boardT.textContent = `${g.serverName || ''}, ${g.mode ? g.mode.name : ''}, ${g.level ? g.level.M.NAME : ''}`;
-    this.el.boardB.innerHTML = html + '<p class="foot">Tab loslassen zum Schließen, ausgegraut = ausgeschaltet</p>';
+    this.el.boardB.innerHTML = html + '<p class="foot">Wer grau ist, ist gerade ausgeschaltet.</p>';
   }
   endMatch(m) {
     if (m) this.m = m;
@@ -372,16 +374,15 @@ export class Hud {
       const before = this.lvStart, after = p.level;
       const fb = before >= 60 ? 1 : (this.xpStart - xpToReach(before)) / Math.max(1, xpToReach(before + 1) - xpToReach(before));
       const fa = p.level >= 60 ? 1 : p.xpInLevel / Math.max(1, p.xpForLevel);
-      lv = `<div class="lvl2"><span>Stufe ${before}${after > before ? ` → <b>${after}</b>` : ''}</span><span>${rankOf(after).name}</span></div>
+      lv = `<div class="lvl2"><span>Stufe ${after}${after > before ? `, vorher ${before}` : ''}</span><span>${rankOf(after).name}</span></div>
         <div class="lvbar"><i class="n" style="width:${Math.round((after > before ? 1 : fa) * 100)}%"></i><i class="o" style="width:${Math.round((after > before ? 0 : fb) * 100)}%"></i></div>`;
     }
-    this.el.end.innerHTML = `<div class="case">Aufnahme beendet</div>
-      <div class="eh"><span class="res${win ? ' win' : ''}">${res}</span><span class="sub">${esc(sub)}</span></div>
+    this.el.end.innerHTML = `<div class="eh"><span class="res${win ? ' win' : ''}">${res}</span><span class="sub">${esc(sub)}</span></div>
       <div class="eb">
         <div><h4>Tabelle</h4><table class="sb"><tr><th>Name</th><th>Abschüsse</th><th>Tode</th><th>Hilfe</th><th>Punkte</th><th></th></tr>${this._rows(all.slice(0, 10), my).replace(/<td>(–|\d+ ms)<\/td>/g, '<td></td>')}</table></div>
         <div><div class="place">Platz ${place || '–'} <small>von ${all.length}</small></div>
           <h4>Erfahrung dieser Runde</h4>
-          ${groups.map(([n, v]) => `<div class="xb"><span>${n}</span><b>+${fmt(v)}</b><div class="tr"><i style="width:${Math.round(v / mx * 100)}%"></i></div></div>`).join('') || '<p style="color:rgba(236,232,219,0.6);font-size:calc(var(--u)*15)">Noch keine XP gesammelt.</p>'}
+          ${groups.map(([n, v]) => `<div class="xb"><span>${n}</span><b>+${fmt(v)}</b><div class="tr"><i style="width:${Math.round(v / mx * 100)}%"></i></div></div>`).join('') || '<p class="none">Noch keine XP gesammelt.</p>'}
           <div class="xtot"><span>Gesamt</span><b>+${fmt(total)} XP</b></div>${lv}</div>
       </div>`;
   }
@@ -452,7 +453,7 @@ export class Hud {
       const lowAmmo = cur.mag !== undefined && cur.data && cur.mag <= Math.max(3, Math.ceil(cur.data.magSize * 0.2));
       this._cls(E.ammo, 'low', lowAmmo && cur.mag > 0);
       this._cls(E.ammo, 'empty', cur.mag === 0);
-      // Magazinstreifen: ein Strich je Patrone, beim Nachladen läuft er blau voll
+      // Magazinstreifen: ein Strich je Patrone, beim Nachladen läuft er gelb voll
       const rl = cur.reloading, size = cur.magMax || (cur.data && cur.data.magSize) || 0;
       const an = cur.vm && cur.vm.anim;
       const fill = rl ? (an && an.onceName === rl.name ? Math.min(1, an.onceProgress) : 1) : size ? Math.min(1, cur.mag / size) : 0;
@@ -543,8 +544,8 @@ export class Hud {
     this._w(E.spec, spec);
 
     const helpOn = this.showHelp || (now < this.hintUntil && g.settings.get('hints'));
-    const txt = helpOn ? CONTROLS.map(([k, v]) => `${k.padEnd(16)} ${v}`).join('\n') : '';
-    this._w(E.hint, txt);
+    this._cls(E.hint, 'full', this.showHelp);
+    this._w(E.hint, helpOn ? (this.showHelp ? CONTROLS : START_KEYS).map(([k, v]) => `<div><kbd>${esc(k)}</kbd><span>${esc(v)}</span></div>`).join('') : '', 'innerHTML');
   }
 
   _hotbar(now) {

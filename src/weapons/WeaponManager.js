@@ -49,9 +49,9 @@ export class WeaponManager {
 
   // Ego-Rig bereitstellen: das erste Mal das Original, danach Kopien (mehrere Waffen teilen sich ein Rig)
   _rig(kind) {
-    const r = this.rigs[kind];
-    if (!r.used) { r.used = true; return r.g; }
-    return rigClone(r.g);
+    // immer eine frische Kopie: das Original bleibt leer. Frueher bekam die erste Waffe das Original selbst,
+    // und jede spaetere Waffe erbte beim Kopieren deren Teile und Aufsaetze (zwei Visiere ineinander).
+    return rigClone(this.rigs[kind].g);
   }
 
   async load() {
@@ -63,8 +63,10 @@ export class WeaponManager {
     this.g17G = g17G;
     this.akHQ = akHQ;
     this.m67G = m67G;
+    // Handschuhe und Aermel des Messer-Rigs sind blauschwarz, die der Schusswaffen khaki: angleichen, sonst wechselt man beim Granatenziehen die Kleidung
+    knifeG.scene.traverse((o) => { if (o.isMesh && /arms/i.test(o.material.name)) o.material.color.setRGB(2.1, 1.7, 1.08); });
     this.knifeG = knifeG;          // Arm-Rig fuer die Zusatz-Gegenstaende (GearSystem.install)
-    this.rigs = { pistol: { g: pistolG, used: false }, rifle: { g: akG, used: false } };
+    this.rigs = { pistol: { g: pistolG }, rifle: { g: akG } };
     // Das Messer-Rig hat keinen Kamera-Knochen: Augenpunkt ueber den Schultern (Rig in cm, Arme zeigen nach +Z)
     const KNIFE_CAM = { pos: [1, 25, -35], fwd: [0, -0.06, 1], scale: 0.01 };
     const knifeVm = new Viewmodel(this.game, knifeG, { gunBone: (n) => /^R_wrist/i.test(n), camFrame: KNIFE_CAM, rename: (n) => n.split('|').pop() });
@@ -279,7 +281,7 @@ export class WeaponManager {
       vm.addSocket('lamp', bones.PBody, c.clone().addScaledVector(L, ll1 - c.dot(L) + len * 0.01), L);
     }
     // Waffe minimal unter die Augenlinie: Korn steht sichtbar in der Kimme
-    vm.adsDrop = 0.0010;
+    vm.adsDrop = 0.0018;
     const data = W.g17;
     const fire = new Firearm(this, 'g17', vm, data, { idle: 'idle', walk: 'walk', fire: 'fire', reload: 'reload', reloadEmpty: 'reload_empty' });
     // Aufsaetze: Rotpunkt auf dem Schlitten (35 % von hinten), Daempfer an der Muendung
@@ -358,7 +360,7 @@ export class WeaponManager {
     // tiefer und etwas weiter weg aus der Huefte, leicht gekantet (wie bei Bodycam-Aufnahmen): Gehaeuse verdeckt nicht mehr das halbe Bild
     vm.hipPos.set(0.012, -0.038, -0.03);
     vm.hipRot.set(0.02, 0, 0.06);
-    vm.adsDrop = 0.0012;
+    vm.adsDrop = 0.0026;
     const ak = new Firearm(this, 'ak74m', vm, W.ak74m, { idle: 'idle', walk: 'walk', run: 'run', fire: 'fire', reload: 'reload', reloadAlt: 'reload_var2', reloadEmpty: 'reload_empty', draw: 'draw' });
     // Aufsaetze: Punkte aus den Handpunkten des Rigs (Griff = Mitte Pistolengriff des HQ-Modells)
     const F = this.akFrame;
@@ -395,7 +397,7 @@ export class WeaponManager {
     const nL = mainAxis(np);
     const nc = centroid(np);
     if (barrel.length && centroid(barrel).sub(nc).dot(nL) < 0) nL.negate();
-    let nU = nm.length ? nc.clone().sub(centroid(nm)) : new THREE.Vector3(0, 1, 0);
+    const nU = new THREE.Vector3(0, 1, 0);      // Modell steht aufrecht (y = oben). Frueher aus der Magazin-Mitte geschaetzt: die Waffe lag leicht gekippt
     nU.addScaledVector(nL, -nU.dot(nL)).normalize();
     const nR = new THREE.Vector3().crossVectors(nL, nU).normalize();
     const [b0, b1] = project(np, nL);
@@ -495,7 +497,8 @@ export class WeaponManager {
       if (n > most) { most = n; body = o; }
     });
     const F = this.akFrame || akRigFrame(vm, body);
-    const sock = ud.sockets;
+    const tune = FIT[id] || {}, sock = { ...ud.sockets };
+    if (tune.sightR) for (const k of ['rear', 'front']) sock[k] = [sock[k][0], sock[k][1], tune.sightR];      // Kimme sitzt am Modell nicht genau mittig
     const fit = fitLong(F, sock.fore);
     const bones = {
       body: vm.findBone((n) => /^PBody/.test(n)),
@@ -516,7 +519,6 @@ export class WeaponManager {
       rs.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; res.placed.push(o); o.userData.role = 'sight'; } });
     }
     const pts = addGunSockets(vm, sock, fit.M, bones, F);
-    const tune = FIT[id] || {};
     if (tune.hip) vm.hipPos.set(...tune.hip); else vm.hipPos.set(0.012, -0.038, -0.03);
     if (tune.hipRot) vm.hipRot.set(...tune.hipRot); else vm.hipRot.set(0.02, 0, 0.06);
     vm.adsDrop = tune.adsDrop ?? 0.0012;
@@ -528,9 +530,10 @@ export class WeaponManager {
     vm.rigFrame = F;      // Achsen des Rigs (fuer Verschluss-/Magazinbewegung beim Nachladen, ReloadStyles.js)
     const data = { ...W[id] };
     if (tune.adsDist) data.adsDistance = tune.adsDist;
+    if (tune.dotDist) data.dotDistance = tune.dotDist;
     const f = new Firearm(this, id, vm, data, { idle: 'idle', walk: 'walk', run: 'run', fire: 'fire', reload: 'reload', reloadAlt: 'reload_var2', reloadEmpty: 'reload_empty', draw: 'draw' });
     f.kit = new Kit(this.game, vm, { bones: { body: bones.body }, frame: { L: F.L, U: F.U, R: F.R, k: fit.k }, kind: 'long', gunMeshes: vm.gunMeshes, magMeshes: vm.magMeshes,
-      anchors: { rail: pts.rail, muzzle: pts.muzzle, under: pts.under }, suppLen: id === 'sv98' ? 0.26 : 0.2 });
+      anchors: { rail: pts.rail, muzzle: pts.muzzle, under: pts.under }, suppLen: id === 'sv98' ? 0.26 : 0.2, railLift: tune.railLift || 0 });
     return f;
   }
 
@@ -577,6 +580,7 @@ export class WeaponManager {
     vm.rigPerM = fit.k;
     const data = { ...W[id] };
     if (tune.adsDist) data.adsDistance = tune.adsDist;
+    if (tune.dotDist) data.dotDistance = tune.dotDist;
     const f = new Firearm(this, id, vm, data, { idle: 'idle', walk: 'walk', fire: 'fire', reload: 'reload', reloadEmpty: 'reload_empty' });
     f.kit = new Kit(this.game, vm, { bones: { body: bones.body, rail: bones.bolt }, frame: { L: F.L, U: F.U, R: F.R, k: fit.k }, kind: 'pistol', gunMeshes: vm.gunMeshes, magMeshes: vm.magMeshes,
       anchors: { rail: pts.rail, muzzle: pts.muzzle, under: null } });

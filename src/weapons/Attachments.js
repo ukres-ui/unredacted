@@ -35,26 +35,26 @@ export function makeRedDot(game, style = 0) {
   const metal = new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: 0.48, metalness: 0.6 });
   const metal2 = new THREE.MeshStandardMaterial({ color: 0x2a2c30, roughness: 0.4, metalness: 0.75 });
   const D = SIGHT_DIM[style] || SIGHT_DIM[0];
-  const W = 0.034 * D[0], Ln = 0.056 * D[2], yc = SIGHT_YC;      // Punkt bleibt immer auf derselben Hoehe (Zielbild unveraendert)
-  const H = Math.min(0.032 * D[1], (yc - 0.004) * 2), base = yc - H / 2;
+  const W = 0.037 * D[0], Ln = 0.022 * D[2], yc = SIGHT_YC;      // Punkt bleibt immer auf derselben Hoehe (Zielbild unveraendert)
+  const H = Math.min(0.034 * D[1], (yc - 0.004) * 2), base = yc - H / 2;
   // Fuss mit Klemmbacken
-  const foot = new THREE.Mesh(new RoundedBoxGeometry(0.040, base, 0.066, 2, 0.0015), metal2);
+  const foot = new THREE.Mesh(new RoundedBoxGeometry(0.030, base, 0.046, 2, 0.0015), metal2);
   foot.position.set(0, base / 2, 0.0); g.add(foot);
   for (const sx of [-1, 1]) {
     const cl = new THREE.Mesh(new RoundedBoxGeometry(0.006, 0.012, 0.022, 2, 0.001), metal);
-    cl.position.set(sx * 0.0225, 0.004, 0.0); g.add(cl);
+    cl.position.set(sx * 0.0175, 0.004, 0.0); g.add(cl);
     const sc = new THREE.Mesh(new THREE.CylinderGeometry(0.0034, 0.0034, 0.004, 12), metal2);
-    sc.rotation.z = Math.PI / 2; sc.position.set(sx * 0.0268, 0.005, 0.0); g.add(sc);
+    sc.rotation.z = Math.PI / 2; sc.position.set(sx * 0.0218, 0.005, 0.0); g.add(sc);
   }
   // Gehaeuse als Rahmen (Fenster vorn und hinten offen)
   const rr = (w, h, r) => { const s = new THREE.Shape(); const x = -w / 2, y = -h / 2; s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h); s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y); return s; };
   const shape = rr(W, H, 0.006);
-  const hole = rr(W - 0.0075, H - 0.0075, 0.004); shape.holes.push(new THREE.Path(hole.getPoints(16).reverse()));
+  const hole = rr(W - 0.0036, H - 0.0036, 0.0048); shape.holes.push(new THREE.Path(hole.getPoints(16).reverse()));
   const frame = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: Ln, bevelEnabled: true, bevelSize: 0.0009, bevelThickness: 0.0009, bevelSegments: 2, curveSegments: 8 }), metal);
   frame.position.set(0, yc, -Ln / 2); g.add(frame);   // Extrusion laeuft von z=0 nach +Z
   // Haube oben vorn (Schutzdach)
-  const hood = new THREE.Mesh(new RoundedBoxGeometry(W - 0.002, 0.0035, 0.016, 2, 0.001), metal);
-  hood.position.set(0, yc + H / 2 + 0.0012, -Ln / 2 + 0.008); g.add(hood);
+  const hood = new THREE.Mesh(new RoundedBoxGeometry(W - 0.004, 0.0022, 0.012, 2, 0.0008), metal);
+  hood.position.set(0, yc + H / 2 + 0.0006, -Ln / 2 + 0.007); g.add(hood);
   // Batteriekappe + Helligkeitsknopf
   const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0048, 0.0048, 0.0045, 16), metal2);
   cap.rotation.z = Math.PI / 2; cap.position.set(W / 2 + 0.0015, yc - 0.002, -0.006); g.add(cap);
@@ -62,7 +62,7 @@ export function makeRedDot(game, style = 0) {
   knob.position.set(0, yc + H / 2 + 0.0006, 0.012); g.add(knob);
   // Glas (leicht blaeulich, nur mit Grafikkarte)
   if (!turbo(game)) {
-    const glass = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.0076, H - 0.0076), new THREE.MeshBasicMaterial({ color: 0x7fb4ff, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide }));
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.0045, H - 0.0045), new THREE.MeshBasicMaterial({ color: 0x7fb4ff, transparent: true, opacity: 0.05, depthWrite: false, side: THREE.DoubleSide }));
     glass.position.set(0, yc, -Ln / 2 + 0.006); glass.rotation.y = 0; glass.renderOrder = 3; g.add(glass);
   }
   // Leuchtpunkt: kleine Scheibe auf der Sichtlinie, zeigt nach hinten (+Z). Nicht vom Licht abhaengig.
@@ -86,11 +86,10 @@ export function makeRearSight(type, height) {
   const base = new THREE.Mesh(new RoundedBoxGeometry(0.024, 0.006, 0.030, 2, 0.001), m);
   base.position.y = 0.003; g.add(base);
   if (type === 'aperture') {
-    const post = new THREE.Mesh(new RoundedBoxGeometry(0.013, height - 0.004 - 0.003, 0.007, 2, 0.0012), m);
-    post.position.y = 0.006 + (height - 0.007) / 2 - 0.0005; g.add(post);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0058, 0.0016, 8, 20), m);
+    const post = new THREE.Mesh(new RoundedBoxGeometry(0.0075, height - 0.0135, 0.006, 2, 0.001), m);
+    post.position.y = 0.005 + (height - 0.0135) / 2; g.add(post);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0086, 0.0012, 10, 32), m);
     ring.position.set(0, height, 0); g.add(ring);
-    for (const sx of [-1, 1]) { const ear = new THREE.Mesh(new RoundedBoxGeometry(0.0028, 0.015, 0.008, 2, 0.0006), m); ear.position.set(sx * 0.0105, height - 0.002, 0); g.add(ear); }
   } else {
     for (const sx of [-1, 1]) {
       const blade = new THREE.Mesh(new RoundedBoxGeometry(0.0036, height - 0.002, 0.0055, 2, 0.0006), m);
@@ -230,6 +229,14 @@ export class Kit {
     this.frame = cfg.frame; this.k = cfg.frame.k;
     this.on = {};                      // aktive Aufsaetze: name -> Group
     this.base = { rear: vm.sockets.rear, front: vm.sockets.front, muzzle: vm.sockets.muzzle };
+    // Oben-Punkt ueber der Kimme: damit steht die Waffe beim Zielen gerade und kippt nicht zur Seite (Viewmodel.update)
+    if (this.base.rear) {
+      const up = new THREE.Object3D(); up.name = 'socket_up';
+      vm.root.updateMatrixWorld(true);
+      up.position.copy(vm.root.worldToLocal(this.base.rear.getWorldPosition(new THREE.Vector3()))).addScaledVector(this.frame.U, 0.05 * this.k);
+      vm.root.add(up); up.updateMatrixWorld(true); this.base.rear.parent.attach(up);
+      this.base.up = up; vm.sockets.up = up;
+    }
     this.bits = 0; this.camo = 'none';
     this.vis = sanitizeVis(null); this.engr = ''; this.vkey = '';
     vm.root.updateMatrixWorld(true);
@@ -312,14 +319,20 @@ export class Kit {
     if (want.redot && !this.on.redot) {
       this.dotObj = this.dotObj || makeRedDot(game, sSight);
       const g = this.dotObj.group;
-      this._place(g, c.anchors.rail, c.bones.rail);
+      const lift = c.railLift || 0;           // Waffen mit hoher Kimme: Visier auf einem Sockel, damit die Kimme nicht im Fenster steht
+      if (lift && !this.dotObj.riser) {
+        const rs = new THREE.Mesh(new RoundedBoxGeometry(0.026, lift + 0.002, 0.044, 2, 0.0012), new THREE.MeshStandardMaterial({ color: 0x232529, roughness: 0.45, metalness: 0.7 }));
+        rs.position.set(0, -lift / 2, 0); g.add(rs); this.dotObj.riser = rs;
+      }
+      this._place(g, lift ? this._off(c.anchors.rail, 0, lift, 0) : c.anchors.rail, c.bones.rail);
       const mk = (name, p) => { const o = new THREE.Object3D(); o.name = 'socket_' + name; o.position.copy(p); g.add(o); o.updateMatrixWorld(true); return o; };
-      this.dotSock = { rear: mk('rear_dot', this.dotObj.rear), front: mk('front_dot', this.dotObj.front) };
+      this.dotSock = { rear: mk('rear_dot', this.dotObj.rear), front: mk('front_dot', this.dotObj.front), up: mk('up_dot', this.dotObj.rear.clone().add(new THREE.Vector3(0, 0.05, 0))) };
       this.on.redot = g;
     } else if (!want.redot) this._remove('redot');
     if (vm.foldSight) vm.foldSight.visible = !want.redot;      // Klappkimme weg, sonst steht sie vor dem Rotpunkt
     vm.sockets.rear = want.redot ? this.dotSock.rear : this.base.rear;
     vm.sockets.front = want.redot ? this.dotSock.front : this.base.front;
+    vm.sockets.up = want.redot ? this.dotSock.up : this.base.up;
     // Schalldaempfer
     if (want.supp && !this.on.supp) {
       const SS = SUPP_STYLES[sSupp] || SUPP_STYLES[0];

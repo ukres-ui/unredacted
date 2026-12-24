@@ -12,19 +12,19 @@
 // ---------------------------------------------------------------- Werte (auch fuer Menue und Anzeige)
 // slot: 'throw' | 'tac'. level = Spielerstufe zum Freischalten. count = Stueck je Leben. cd = Abklingzeit (s) nur fuer diesen Gegenstand.
 export const GEAR = {
-  m67:        { slot: 'throw', level: 1,  count: 3, name: 'Splittergranate', short: 'SPLITTER', desc: 'Explodiert nach vier Sekunden. Tödlich im Umkreis von fünf Metern, Splitter bis fünfzehn.' },
-  smoke:      { slot: 'throw', level: 1,  count: 2, cd: 1.2, fuse: 2.0, dur: 14.5, radius: 4.4, name: 'Rauchgranate', short: 'RAUCH', desc: 'Dichte Wolke für etwa vierzehn Sekunden. Versperrt Spielern und Bots die Sicht, stoppt aber keine Kugeln.' },
-  flash:      { slot: 'throw', level: 4,  count: 2, cd: 1.2, fuse: 1.6, radius: 20, name: 'Blendgranate', short: 'BLEND', desc: 'Grelles Licht und Pfeifen. Wer hinschaut, sieht bis zu fünf Sekunden fast nichts. Trifft auch dich und deine Mitspieler.' },
-  stun:       { slot: 'throw', level: 8,  count: 2, cd: 1.2, fuse: 1.9, radius: 7, name: 'Schockgranate', short: 'SCHOCK', desc: 'Elektrische Entladung: Gegner in sieben Metern werden langsam, Bild und Anzeige flackern. Kein Schaden.' },
-  decoy:      { slot: 'throw', level: 12, count: 1, cd: 1.2, fuse: 1.4, dur: 11, name: 'Köder', short: 'KÖDER', desc: 'Macht elf Sekunden lang Schüsse und Schritte. Lockt Gegner und Bots an die falsche Stelle.' },
-  tknife:     { slot: 'throw', level: 16, count: 3, cd: 0.9, name: 'Wurfmesser', short: 'WURFMESSER', desc: 'Leise und schnell, bis etwa zwanzig Meter. Kopf tödlich, Körper 65 Schaden. Drei Stück.' },
-  paint:      { slot: 'throw', level: 22, count: 1, cd: 1.2, fuse: 2.5, radius: 3.4, name: 'Farbkugel', short: 'FARBKUGEL', desc: 'Platzt beim Aufprall. Gegner im Farbnebel sind sieben Sekunden lang für dein Team markiert, auch durch Wände.' },
-  adrenaline: { slot: 'tac',   level: 1,  count: 1, name: 'Adrenalinspritze', short: 'ADRENALIN', desc: 'Stich ins Bein: acht Sekunden schneller und schnelle Erholung. Danach drei Sekunden Nachwirkung (langsamer).' },
-  medbag:     { slot: 'tac',   level: 1,  count: 1, dur: 70, name: 'Verbandtasche', short: 'VERBAND', desc: 'Wird abgelegt. Du und deine Mitspieler heilen sich im Vorbeigehen um 45 Leben. Drei Anwendungen.' },
-  glow:       { slot: 'tac',   level: 3,  count: 3, dur: 90, name: 'Leuchtstab', short: 'LEUCHTSTAB', desc: 'Knicken und ablegen: markiert Wege und Räume in deiner Teamfarbe. Jeder sieht ihn.' },
-  ammo:       { slot: 'tac',   level: 6,  count: 1, dur: 70, name: 'Munitionstasche', short: 'MUNITION', desc: 'Wird abgelegt. Du und deine Mitspieler füllen im Vorbeigehen die Munition auf. Drei Anwendungen.' },
-  sensor:     { slot: 'tac',   level: 10, count: 1, dur: 40, radius: 13, name: 'Bewegungsmelder', short: 'MELDER', desc: 'Zeigt dir vierzig Sekunden lang Bewegung und Schüsse im Umkreis von dreizehn Metern auf Mini-Karte und Karte.' },
-  shield:     { slot: 'tac',   level: 14, count: 1, dur: 30, name: 'Stellschild', short: 'SCHILD', desc: 'Dreißig Sekunden lang Deckung, 1,1 m hoch. Stoppt Kugeln, nicht aber Schüsse von oben. Explosionen zerstören es.' },
+  m67:        { slot: 'throw', level: 1,  count: 3, name: 'Splittergranate', short: 'Splitter', desc: 'Explodiert nach vier Sekunden. Tödlich im Umkreis von fünf Metern, Splitter bis fünfzehn.' },
+  smoke:      { slot: 'throw', level: 1,  count: 2, cd: 1.2, fuse: 2.0, dur: 14.5, radius: 4.4, name: 'Rauchgranate', short: 'Rauch', desc: 'Dichte Wolke für etwa vierzehn Sekunden. Versperrt Spielern und Bots die Sicht, stoppt aber keine Kugeln.' },
+  flash:      { slot: 'throw', level: 4,  count: 2, cd: 1.2, fuse: 1.6, radius: 20, name: 'Blendgranate', short: 'Blend', desc: 'Grelles Licht und Pfeifen. Wer hinschaut, sieht bis zu fünf Sekunden fast nichts. Trifft auch dich und deine Mitspieler.' },
+  stun:       { slot: 'throw', level: 8,  count: 2, cd: 1.2, fuse: 1.9, radius: 7, name: 'Schockgranate', short: 'Schock', desc: 'Elektrische Entladung: Gegner in sieben Metern werden langsam, Bild und Anzeige flackern. Kein Schaden.' },
+  decoy:      { slot: 'throw', level: 12, count: 1, cd: 1.2, fuse: 1.4, dur: 11, name: 'Köder', short: 'Köder', desc: 'Macht elf Sekunden lang Schüsse und Schritte. Lockt Gegner und Bots an die falsche Stelle.' },
+  tknife:     { slot: 'throw', level: 16, count: 3, cd: 0.9, name: 'Wurfmesser', short: 'Wurfmesser', desc: 'Leise und schnell, bis etwa zwanzig Meter. Kopf tödlich, Körper 65 Schaden. Drei Stück.' },
+  paint:      { slot: 'throw', level: 22, count: 1, cd: 1.2, fuse: 2.5, radius: 3.4, name: 'Farbkugel', short: 'Farbkugel', desc: 'Platzt beim Aufprall. Gegner im Farbnebel sind sieben Sekunden lang für dein Team markiert, auch durch Wände.' },
+  adrenaline: { slot: 'tac',   level: 1,  count: 1, name: 'Adrenalinspritze', short: 'Adrenalin', desc: 'Stich ins Bein: acht Sekunden schneller und schnelle Erholung. Danach drei Sekunden Nachwirkung (langsamer).' },
+  medbag:     { slot: 'tac',   level: 1,  count: 1, dur: 70, name: 'Verbandtasche', short: 'Verband', desc: 'Wird abgelegt. Du und deine Mitspieler heilen sich im Vorbeigehen um 45 Leben. Drei Anwendungen.' },
+  glow:       { slot: 'tac',   level: 3,  count: 3, dur: 90, name: 'Leuchtstab', short: 'Leuchtstab', desc: 'Knicken und ablegen: markiert Wege und Räume in deiner Teamfarbe. Jeder sieht ihn.' },
+  ammo:       { slot: 'tac',   level: 6,  count: 1, dur: 70, name: 'Munitionstasche', short: 'Munition', desc: 'Wird abgelegt. Du und deine Mitspieler füllen im Vorbeigehen die Munition auf. Drei Anwendungen.' },
+  sensor:     { slot: 'tac',   level: 10, count: 1, dur: 40, radius: 13, name: 'Bewegungsmelder', short: 'Melder', desc: 'Zeigt dir vierzig Sekunden lang Bewegung und Schüsse im Umkreis von dreizehn Metern auf Mini-Karte und Karte.' },
+  shield:     { slot: 'tac',   level: 14, count: 1, dur: 30, name: 'Stellschild', short: 'Schild', desc: 'Dreißig Sekunden lang Deckung, 1,1 m hoch. Stoppt Kugeln, nicht aber Schüsse von oben. Explosionen zerstören es.' },
 };
 export const GEAR_THROW = ['m67', 'smoke', 'flash', 'stun', 'decoy', 'tknife', 'paint'];
 export const GEAR_TAC = ['adrenaline', 'medbag', 'glow', 'ammo', 'sensor', 'shield'];

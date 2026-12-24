@@ -93,7 +93,7 @@ export class MiniMap {
         label(dp.id, px(dp.p[0]), pz(dp.p[2]), mine ? '#8db4d3' : theirs ? '#d49c82' : '#c9c5b5', !!dp.o);
       }
     } else if (m && m.mode === 'rounds' && M.OBJECTIVES) {
-      for (const o of M.OBJECTIVES) label(o.id, px((o.min[0] + o.max[0]) / 2), pz((o.min[2] + o.max[2]) / 2), '#4c9dff', false);
+      for (const o of M.OBJECTIVES) label(o.id, px((o.min[0] + o.max[0]) / 2), pz((o.min[2] + o.max[2]) / 2), '#ffe24a', false);
     }
     // Mitspieler und Gegner
     const t = now;
@@ -127,7 +127,7 @@ export class MiniMap {
     // ich selbst (Spitze zeigt nach oben)
     ctx.restore();
     ctx.save(); ctx.translate(S / 2, S / 2);
-    ctx.fillStyle = '#f4efd8'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+    ctx.fillStyle = '#ffe24a'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
     const r = S * 0.05;
     ctx.beginPath(); ctx.moveTo(0, -r * 1.3); ctx.lineTo(r, r); ctx.lineTo(0, r * 0.4); ctx.lineTo(-r, r); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
@@ -138,9 +138,9 @@ export class MiniMap {
     ctx.save(); ctx.translate(S / 2, S / 2); ctx.rotate(rot);
     ctx.translate(0, -(S / 2 - S * 0.07)); ctx.rotate(-rot);
     ctx.fillStyle = 'rgba(6,8,7,0.75)'; ctx.fillRect(-S * 0.05, -S * 0.05, S * 0.1, S * 0.1);
-    ctx.fillStyle = '#4c9dff'; ctx.font = `800 ${Math.round(S * 0.075)}px Quantico, sans-serif`; ctx.fillText('N', 0, 1);
+    ctx.fillStyle = '#ffe24a'; ctx.font = `800 ${Math.round(S * 0.075)}px Quantico, sans-serif`; ctx.fillText('N', 0, 1);
     ctx.restore();
     // Aufklärer-Rand
-    if (uav) { ctx.strokeStyle = 'rgba(76,157,255,0.8)'; ctx.lineWidth = 3; ctx.strokeRect(1.5, 1.5, S - 3, S - 3); }
+    if (uav) { ctx.strokeStyle = 'rgba(255,226,74,0.95)'; ctx.lineWidth = 3; ctx.strokeRect(1.5, 1.5, S - 3, S - 3); }
   }
 }

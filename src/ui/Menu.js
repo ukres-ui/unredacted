@@ -10,8 +10,8 @@ import { rankBadge } from './icons.js';
 import { LoadoutView, fmt } from './Loadout.js';
 import { renderCareer } from './Career.js';
 
-// Hauptmenü und Pausemenü: ein Gerüst. Oben die Reiter, links der Inhalt, dahinter ein bildfüllendes Szenenbild, in der Ausrüstung das Waffen-Studio (MenuScene.js), unten rechts die Spielerkarte.
-// Bedienbar mit Maus und Tastatur (Pfeile links/rechts in den Reitern, Tab, Enter, Esc).
+// Hauptmenü und Pausemenü: ein Gerüst. Links der Aktendeckel mit den Seiten und der Spielerkarte, daneben das Blatt mit dem Inhalt, dahinter ein bildfüllendes Szenenbild, in der Ausrüstung das Waffen-Studio (MenuScene.js).
+// Bedienbar mit Maus und Tastatur (Pfeile hoch/runter in den Seiten, Tab, Enter, Esc).
 const { SERVERS, MODES } = ROOM;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -118,7 +118,7 @@ export class Menu {
           <div class="xpbar"><i id="id-xp"></i></div>
           <div class="xpl" id="id-xpl"></div></div>
       </aside>
-      <footer class="keys"><span><kbd>←</kbd> <kbd>→</kbd> Reiter</span><span><kbd>Enter</kbd> bestätigen</span><span><kbd>Esc</kbd> zurück</span><button class="lnk" id="btn-credits">Quellen und Dank</button></footer>`;
+      <footer class="keys"><span><kbd>↑</kbd> <kbd>↓</kbd> Seite wählen</span><span><kbd>Enter</kbd> öffnen</span><span><kbd>Esc</kbd> zurück</span><button class="lnk" id="btn-credits">Quellen und Dank</button></footer>`;
     $('btn-credits').onclick = () => { if (this.ready_) this.open('credits'); };
     const nm = $('name');
     nm.value = localStorage.getItem('unredacted.name') || 'Spieler' + Math.floor(100 + Math.random() * 900);
@@ -151,12 +151,12 @@ export class Menu {
     on.style.backgroundImage = `url('${asset(`modes/${id}.jpg`)}')`;
     on.classList.add('on'); off.classList.remove('on');
   }
-  // Leuchtstrich unter dem gewählten Reiter gleitet zum neuen Platz
+  // Textmarker gleitet zur gewählten Seite
   _ink() {
     const n = $('nav'), i = n && n.querySelector('.ink'), b = n && n.querySelector('[aria-current="page"]');
     if (!i) return;
     if (!b) { i.style.opacity = 0; return; }
-    i.style.opacity = 1; i.style.width = b.offsetWidth + 'px'; i.style.transform = `translateX(${b.offsetLeft}px)`;
+    i.style.opacity = 1; i.style.height = b.offsetHeight + 'px'; i.style.transform = `translateY(${b.offsetTop}px)`;
   }
 
   _navItems() {
@@ -179,10 +179,11 @@ export class Menu {
     nav.querySelectorAll('button').forEach((b) => { b.onclick = (e) => this._navClick(b.dataset.v, e.detail === 0); });
   }
   _navKeys(e) {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft' && e.key !== 'Home' && e.key !== 'End') return;
+    if (e.key === 'ArrowRight') { const f = $('view').querySelector('button:not(:disabled), input, select'); if (f) { e.preventDefault(); f.focus(); } return; }      // nach rechts ins Blatt
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
     const bs = [...$('nav').querySelectorAll('button:not(:disabled)')];
     const i = bs.indexOf(document.activeElement);
-    const n = e.key === 'Home' ? 0 : e.key === 'End' ? bs.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + bs.length) % bs.length;
+    const n = e.key === 'Home' ? 0 : e.key === 'End' ? bs.length - 1 : (i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length;
     e.preventDefault();
     bs[n].focus();
   }
@@ -320,11 +321,11 @@ export class Menu {
       if (k === this.listKey) return;
       this.listKey = k;
     }
-    this.online = r.online;
+    this.online = r.online; this.listed = true;
     this.list = r.list;
     if (!this.list.find((s) => s.id === this.sel)) this.sel = (this.list.find((s) => s.players < s.max) || this.list[0] || {}).id || null;
     this.base = r.online ? ''
-      : 'Der Online-Server ist gerade nicht erreichbar. Du kannst trotzdem gegen Bots spielen: gleiche Regeln, gleiche Karten.';
+      : (this.view === 'play' ? '' : 'Der Online-Server ist gerade nicht erreichbar. Du kannst trotzdem gegen Bots spielen: gleiche Regeln, gleiche Karten.');
     this._conn();
     this._serverArea(); this._cards(); this._live();
     if (!quiet || !r.online !== !!this.wasOff) this._show(this.base, false);
@@ -347,7 +348,7 @@ export class Menu {
       <div id="lobby-status" role="status"></div>
       <section id="live" aria-label="Server"></section>`;
     const rows = [...el.querySelectorAll('.mrow')];
-    const pick = (b) => { this.pickMode = b.dataset.m; rows.forEach((r) => r.classList.toggle('sel', r === b)); $('mdesc').textContent = b.dataset.sub; this._art(b.dataset.m); };
+    const pick = (b) => { this.pickMode = b.dataset.m; rows.forEach((r) => r.classList.toggle('sel', r === b)); $('mdesc').innerHTML = `<span>${esc(b.dataset.sub)}</span>`; this._art(b.dataset.m); };
     rows.forEach((b, i) => {
       b.onpointerenter = () => pick(b); b.onfocus = () => pick(b);
       b.onkeydown = (e) => { const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (d) { e.preventDefault(); rows[(i + d + rows.length) % rows.length].focus(); } };
@@ -355,7 +356,7 @@ export class Menu {
     });
     pick(rows.find((r) => r.dataset.m === this.pickMode) || rows[0]);
     this._cards(); this._live();
-    if (this.lastMsg) this._show(this.lastMsg.t, this.lastMsg.warn); else this._show(this.base || 'Suche Server …');
+    if (this.lastMsg) this._show(this.lastMsg.t, this.lastMsg.warn); else this._show(this.base || (this.listed ? '' : 'Suche Server …'));
     this._invite();
   }
   // wie viele echte Spieler gerade in einem Modus sind
@@ -366,21 +367,18 @@ export class Menu {
       e.textContent = this.online && m !== 'train' && n ? `${n} online` : '';
     });
   }
-  // Startseite rechts: wie viele echte Spieler online sind, auf welchem Server, ein Klick tritt bei
+  // Zettel rechts oben: wie viele echte Spieler online sind und wo. Nur die vollsten Server, der Rest steht auf der Seite "Server".
   _live() {
     const box = $('live');
     if (!box) return;
-    const n = this.list.reduce((a, s) => a + (s.players || 0), 0), had = document.activeElement?.dataset?.join, top = box.querySelector('.lv-list')?.scrollTop || 0;
-    const L = [...this.list].sort((a, b) => (b.players > 0) - (a.players > 0) || b.players - a.players || 0);
-    box.innerHTML = `<header><b>${this.online ? n : '–'}</b><span>${!this.online ? 'Online-Server nicht erreichbar' : n === 1 ? 'echter Spieler online' : 'echte Spieler online'}</span></header>
-      <div class="lv-list">${L.map((s) => {
-        const full = s.players >= s.max, who = (s.names || []).map(esc).join(', ');
-        return `<button data-join="${esc(s.id)}" class="${s.players ? 'live' : ''}" ${full || !this.online ? 'disabled' : ''}>
-          <i>${this.online ? s.players : '–'}</i><span><b>${esc(s.name)}</b><small>${esc(s.modeName || modeName(s.mode))}, ${esc(getMap(s.map).NAME)}${this._serverBots(s) ? '' : ', ohne Bots'}</small>${who ? `<em>${who}</em>` : ''}</span>
-          <u>${full ? 'Voll' : 'Beitreten'}</u></button>`;
-      }).join('')}</div>`;
-    box.querySelector('.lv-list').scrollTop = top;
+    const n = this.list.reduce((a, s) => a + (s.players || 0), 0), had = document.activeElement?.dataset?.join;
+    if (!this.online) { box.innerHTML = '<header><span>Online-Server gerade nicht erreichbar. Gegen Bots spielen geht trotzdem.</span></header>'; return; }
+    const L = [...this.list].filter((s) => s.players > 0 && s.players < s.max).sort((a, b) => b.players - a.players).slice(0, 4);
+    box.innerHTML = `<header><b>${n}</b><span>Spieler online</span></header>
+      ${L.map((s) => `<button data-join="${esc(s.id)}" class="live"><span><b>${esc(s.modeName || modeName(s.mode))}</b><small>${esc(getMap(s.map).NAME)}, ${esc(s.name)}</small>${(s.names || []).length ? `<em>${s.names.map(esc).join(', ')}</em>` : ''}</span><i>${s.players}</i></button>`).join('')}
+      <button class="all" id="lv-all">Alle Server ansehen</button>`;
     box.querySelectorAll('[data-join]').forEach((b) => { b.onclick = () => { this.sel = b.dataset.join; this._joinSel(); }; if (b.dataset.join === had) b.focus(); });
+    $('lv-all').onclick = () => this.open('servers');
   }
   playMode(m) {
     if (!this.online) return this.join(`offline:${m}:${this.game.level ? this.game.level.mapId : 'ruine'}`);

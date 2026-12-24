@@ -67,7 +67,7 @@ export class LoadoutView {
     const atts = attachmentsFor(id).map((a) => {
       const un = p.isAttUnlocked(id, a), on = p.hasAtt(id, a.id);
       return `<button class="att${un ? '' : ' locked'}" data-att="${a.id}" aria-pressed="${on}" ${un ? '' : 'aria-disabled="true"'}>
-        <b>${a.name}</b><small>${a.desc}</small><span class="st">${un ? (on ? 'AN' : 'AUS') : `<span class="lockbar">Waffenstufe ${a.lvl}</span>`}</span></button>`;
+        <b>${a.name}</b><small>${a.desc}</small><span class="st">${un ? (on ? 'Dran' : 'Anbauen') : `<span class="lockbar">Waffenstufe ${a.lvl}</span>`}</span></button>`;
     }).join('');
     const camos = CAMOS.map((c) => {
       const un = p.isCamoUnlocked(id, c.id), on = (L.camo[id] || 'none') === c.id;
